@@ -27,10 +27,6 @@ jobs:
             artifact: windows-x64
             targets: x86_64-pc-windows-msvc
             args: ''
-          - platform: macos-14
-            artifact: macos-arm64
-            targets: aarch64-apple-darwin
-            args: --target aarch64-apple-darwin
           - platform: macos-13
             artifact: macos-x64
             targets: x86_64-apple-darwin
