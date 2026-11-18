@@ -56,6 +56,8 @@ tsconfig.tsbuildinfo
 /ARCHITECTURE.md
 /IMPLEMENTATION_PROGRESS.md
 /SYSTEM_AUTH_BRANDING_DOSSIER.md
+# internal architecture/design dossiers (any name, any depth)
+*_DOSSIER.md
 /Caddyfile
 /skills-lock.json
 
