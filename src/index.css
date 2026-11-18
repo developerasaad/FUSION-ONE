@@ -1,0 +1,166 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Roboto", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+
+  /* ── Skeleton system surface (the ONE source for every placeholder) ──
+   * base: the single placeholder surface (slate-100). One tone for every
+   * loading region — buttons and other interactive chrome never get a
+   * stronger "emphasis" surface; real disabled controls are used instead. */
+  --color-skeleton: #f1f5f9;
+}
+
+@layer base {
+  /* The authenticated shell owns the viewport: html/body/#root form a
+     full-height chain so AppShell's h-[100dvh] + overflow-hidden keeps the
+     browser document from scrolling during normal app use. The shell's
+     <main> is the only normal page scroll owner. (Auth pages use
+     min-h-dvh instead and are outside this shell.) */
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+  }
+
+  * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  *::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * Global motion language (FUSIONONE motion + loading UX rules)
+ *
+ *   ANIMATION COMMUNICATES CHANGE. It must never make the user wait for the
+ *   interface to look ready.
+ *
+ *   - Dialogs/menus enter with a quick opacity-only fade (no scale, no
+ *     translation, no blur animation). Content is present on frame 1 — the
+ *     fade is a 100–120ms compositor-only nicety.
+ *   - Skeleton motion is ONE synchronized highlight sweep per loading
+ *     surface (the `skeleton-shimmer` class), never per bar, never
+ *     independent per-bar phases.
+ *─────────────────────────────────────────────────────────────────────────── */
+
+@keyframes fo-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Dialog surfaces (modal + backdrop) — quick, restrained enter. */
+@utility dialog-fade-in {
+  animation: fo-fade-in 120ms ease-out both;
+}
+
+/* Anchored menus/popovers (dropdowns, option lists) — near-immediate. */
+@utility menu-fade-in {
+  animation: fo-fade-in 100ms ease-out both;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * Skeleton system — the ONE central placeholder definition.
+ *
+ *   .skeleton-bar        a placeholder surface. Geometry (height/width/
+ *                        radius) always comes from the call site's classes
+ *                        so each bar matches the exact geometry of the real
+ *                        UI it replaces. NEVER animates on its own. One tone
+ *                        only — interactive-looking chrome (buttons, inputs,
+ *                        badges) is rendered as REAL disabled controls, never
+ *                        as a stronger placeholder surface.
+ *   .skeleton-shimmer    apply ONCE to a loading surface's container (a
+ *                        card body, a sidebar, a table's rows region): ONE
+ *                        synchronized highlight sweep travels across the
+ *                        whole surface — a single coherent phase, not many
+ *                        unrelated gradients. The sweep slides INSIDE the
+ *                        container's box (animated background-position — no
+ *                        overflow dependency), so it works on plain divs and
+ *                        table row groups alike. Gate it with the 150ms
+ *                        threshold (`useSkeletonDelay`/`SkeletonGroup`) so a
+ *                        fast load never flashes shimmer at all.
+ *
+ *   PREMIUM SHIMMER: low contrast, slow, calm. ONE soft, wide highlight
+ *   travels across the surface — never aggressive brightness, never a rapid
+ *   pulse. It exists only to communicate "this region is loading"; small/
+ *   atomic values should not carry a bar at all (prefer a static "—" and
+ *   reserved space). See src/components/ui/Skeleton.tsx for the full
+ *   contract.
+ *─────────────────────────────────────────────────────────────────────────── */
+
+@keyframes fo-skeleton-sweep {
+  0% { background-position: 150% 0; }
+  60%, 100% { background-position: -50% 0; }
+}
+
+/* All skeleton classes live in the components layer so Tailwind utility
+ * classes (rounded-md, h-4, bg-*, …) at call sites always win over these
+ * defaults — geometry stays owned by the call site. */
+@layer components {
+  .skeleton-bar {
+    background: var(--color-skeleton);
+    border-radius: 0.25rem;
+  }
+
+  .skeleton-shimmer {
+    position: relative;
+  }
+
+  .skeleton-shimmer::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    background-image: linear-gradient(100deg, transparent 40%, rgb(255 255 255 / 0.32) 50%, transparent 60%);
+    background-size: 220% 100%;
+    background-repeat: no-repeat;
+    background-position: 150% 0;
+    animation: fo-skeleton-sweep 3.6s ease-in-out infinite;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * Reduced motion — prefers-reduced-motion: reduce
+ *
+ *   - Nonessential transitions and enter fades become instant.
+ *   - Skeleton/shimmer motion is disabled (static placeholders remain —
+ *     they still communicate structure, which is their only job).
+ *   - Functional loading indicators (spinners) are PRESERVED: they are
+ *     essential feedback, not decoration.
+ *─────────────────────────────────────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* Shimmer/skeleton motion off — the static geometry still reads as
+     "loading" and keeps its layout-stability role. */
+  .animate-pulse {
+    animation: none !important;
+  }
+
+  .skeleton-shimmer::after {
+    content: none;
+  }
+
+  /* Essential feedback preserved: functional loading indicators keep
+     spinning (higher specificity than the blanket rule above). */
+  .animate-spin {
+    animation-duration: 1s !important;
+    animation-iteration-count: infinite !important;
+  }
+}
