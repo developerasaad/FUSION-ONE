@@ -60,14 +60,13 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: ${{ format('FUSION ONE {0}', github.ref_name) }}
           releaseBody: |
-            FUSION ONE desktop — Windows x64.
+            FUSION ONE desktop — Windows x64 (NSIS installer).
 
-            Installers attached:
-            - `.msi` (Windows Installer)
-            - `.exe` (NSIS setup)
+            Single setup executable: `FusionOne_<version>_x64-setup.exe`.
 
-            The installer places a FUSION ONE shortcut on the Desktop and in
-            the Start Menu, and removes them on uninstall.
+            The installer and its uninstaller share the same FUSION ONE
+            branding, and the setup places a shortcut on the Desktop and in
+            the Start Menu, both removed on uninstall.
 
             Requirements: Windows 10/11 x64 with the WebView2 runtime
             (preinstalled on Windows 11; the setup bundles the bootstrapper).
