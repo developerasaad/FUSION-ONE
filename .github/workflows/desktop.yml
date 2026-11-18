@@ -62,7 +62,7 @@ jobs:
           releaseBody: |
             FUSION ONE desktop — Windows x64 (NSIS installer).
 
-            Single setup executable: `FusionOne_<version>_x64-setup.exe`.
+            Single setup executable: `FUSION ONE_<version>_x64-setup.exe`.
 
             The installer and its uninstaller share the same FUSION ONE
             branding, and the setup places a shortcut on the Desktop and in
