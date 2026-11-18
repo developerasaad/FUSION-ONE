@@ -63,3 +63,6 @@ tsconfig.tsbuildinfo
 
 # Tauri/Rust build output
 /src-tauri/target/
+
+# source logo artwork (derive installer art from it; keep the binary out of git)
+/Logo_Rounded-2.png
