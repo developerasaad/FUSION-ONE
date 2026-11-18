@@ -1,11 +1,21 @@
+use tauri::Manager;
+use tauri_plugin_window_state::{StateFlags, WindowExt};
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
-    // Window state persistence: records size, position, maximised and
-    // fullscreen state on exit and restores them on the next launch.
-    // Default StateFlags::all() also covers VISIBLE/DECORATIONS, so a window
-    // that was maximised (or moved to a second monitor) reopens that way.
-    .plugin(tauri_plugin_window_state::Builder::default().build())
+    // Window state persistence: size, position, maximised and fullscreen state
+    // are recorded on exit and restored on the next launch.
+    //
+    // VISIBLE is excluded deliberately: the window is created hidden
+    // (tauri.conf.json `visible: false`) and shown only after the saved
+    // geometry is applied in `setup`, so the user never sees a default-sized
+    // window snap into its remembered size/position.
+    .plugin(
+      tauri_plugin_window_state::Builder::default()
+        .with_state_flags(StateFlags::all() & !StateFlags::VISIBLE)
+        .build(),
+    )
     .setup(|app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(
@@ -14,6 +24,15 @@ pub fn run() {
             .build(),
         )?;
       }
+
+      // Restore geometry while the window is still hidden, then reveal it once.
+      // (Idempotent: the plugin also restores when the window is created.)
+      if let Some(window) = app.get_webview_window("main") {
+        let _ = window.restore_state(StateFlags::all() & !StateFlags::VISIBLE);
+        let _ = window.show();
+        let _ = window.set_focus();
+      }
+
       Ok(())
     })
     .run(tauri::generate_context!())
