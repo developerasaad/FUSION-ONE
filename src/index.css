@@ -26,6 +26,22 @@
     margin: 0;
   }
 
+  /* AppShell mounts this class on <html>. While the authenticated shell is
+     alive the DOCUMENT must not scroll: its <main> (or the page-owned
+     list/PDF viewport) is the only scroll owner. Without this, any element
+     that escapes the 100dvh box — a body-portalled modal, a toast stack, a
+     dropdown — leaves the document scrollable by a few pixels, so reaching
+     the end of a page drags the WHOLE layout (header + sidebar) with it and
+     the view snaps/stitches back.
+
+     Auth pages render outside the shell, so they keep normal document
+     scrolling and are unaffected. */
+  html.app-shell-locked,
+  html.app-shell-locked body {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
   * {
     scrollbar-width: none;
     -ms-overflow-style: none;
