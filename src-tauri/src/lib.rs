@@ -1,6 +1,51 @@
 use tauri::Manager;
 use tauri_plugin_window_state::{StateFlags, WindowExt};
 
+/// WebView2 hardening — the desktop window must not behave like Edge.
+///
+/// tauri.conf.json already drops Edge's own chrome through
+/// `additionalBrowserArgs` (msWebOOUI / msPdfOOUI / msSmartScreenProtection,
+/// plus OverscrollHistoryNavigation so a horizontal swipe cannot navigate back,
+/// and --disable-pinch). What browser flags cannot reach is the settings object
+/// inside the running WebView2, so it is configured here once, on the UI thread:
+///
+///   * browser accelerator keys off — F5 / Ctrl+R (reload the whole app),
+///     Ctrl+F (Edge find bar), Ctrl+P (print dialog), Ctrl+U;
+///   * zoom control off — Ctrl+wheel and pinch otherwise rescale the entire
+///     layout, which reads as a broken/reflowed window rather than a resize;
+///   * password-save and address autofill off — browser affordances with no
+///     place in a business app.
+///
+/// Best-effort by design: every COM call result is ignored, so a WebView2
+/// runtime that lacks a given settings interface still starts normally.
+#[cfg(windows)]
+fn harden_webview2(window: &tauri::WebviewWindow) {
+  use webview2_com::Microsoft::Web::WebView2::Win32::{
+    ICoreWebView2Settings3, ICoreWebView2Settings4,
+  };
+  use windows_core::Interface;
+
+  let _ = window.with_webview(|webview| {
+    // SAFETY: WebView2 COM calls run on the UI thread with a live controller.
+    unsafe {
+      let Ok(core) = webview.controller().CoreWebView2() else {
+        return;
+      };
+      let Ok(settings) = core.Settings() else { return };
+
+      let _ = settings.SetIsZoomControlEnabled(false.into());
+
+      if let Ok(settings3) = settings.cast::<ICoreWebView2Settings3>() {
+        let _ = settings3.SetAreBrowserAcceleratorKeysEnabled(false.into());
+      }
+      if let Ok(settings4) = settings.cast::<ICoreWebView2Settings4>() {
+        let _ = settings4.SetIsPasswordAutosaveEnabled(false.into());
+        let _ = settings4.SetIsGeneralAutofillEnabled(false.into());
+      }
+    }
+  });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
@@ -29,6 +74,9 @@ pub fn run() {
       // (any later launch) is applied by restore_state immediately below and
       // therefore wins over this default.
       if let Some(window) = app.get_webview_window("main") {
+        #[cfg(windows)]
+        harden_webview2(&window);
+
         if let Ok(Some(monitor)) = window.current_monitor() {
           let area = monitor.size();
           let width = (area.width as f64 * 0.70).round() as u32;

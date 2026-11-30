@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "FUSION ONE",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "identifier": "com.fusiongadgets.fusionone",
   "build": {
     "frontendDist": "../dist",
@@ -18,7 +18,10 @@
         "resizable": true,
         "fullscreen": false,
         "visible": false,
-        "center": true
+        "center": true,
+        "zoomHotkeysEnabled": false,
+        "devtools": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,OverscrollHistoryNavigation --disable-pinch"
       }
     ],
     "security": {

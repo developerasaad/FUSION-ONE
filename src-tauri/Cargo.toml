@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "2.0.5"
+version = "2.0.6"
 description = "A Tauri App"
 authors = ["you"]
 license = ""
@@ -25,3 +25,10 @@ tauri = { version = "2.12.6", features = [] }
 tauri-plugin-log = "2"
 # Persists window size, position, maximised/fullscreen state across launches.
 tauri-plugin-window-state = "2"
+
+# WebView2 hardening (see harden_webview2 in src/lib.rs). Both versions match
+# what tauri 2.12 already resolves, so the COM types are the same types — a
+# different major here would create two incompatible copies of ICoreWebView2*.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"

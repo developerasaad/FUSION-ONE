@@ -223,6 +223,24 @@ export default function AppShell({ children }: { children?: ReactNode }) {
   useMainScrollReset(mainRef)
   useMainScrollRestoration(mainRef)
 
+  /**
+   * Lock the document while the shell is mounted.
+   *
+   * The shell box is 100dvh + overflow-hidden, but the DOCUMENT is a separate
+   * scrolling context: anything that escapes the box (body-portalled modals,
+   * toasts, dropdown menus) makes <html> scrollable by a few pixels. The
+   * symptom is that scrolling to the end of a page drags the whole layout —
+   * header and sidebar included — and it snaps/stitches back when released.
+   *
+   * Class is toggled on <html> rather than baked into base CSS so the auth
+   * pages (which render outside this shell) keep normal document scrolling.
+   */
+  useEffect(() => {
+    const root = document.documentElement
+    root.classList.add('app-shell-locked')
+    return () => root.classList.remove('app-shell-locked')
+  }, [])
+
   // Prewarm the invoice viewer's pdf.js module + worker once the app is
   // idle: the FIRST invoice open of a session then skips the measured
   // ~200ms module/worker startup. Best-effort only — the viewer loads
@@ -260,13 +278,13 @@ export default function AppShell({ children }: { children?: ReactNode }) {
             // page fills this box and owns its single scroll container.
             // The page re-establishes the standard padding + its own
             // <PageContainer> width inside.
-            <main ref={mainRef} className="flex-1 overflow-hidden">{children ?? <Outlet />}</main>
+            <main ref={mainRef} className="flex-1 overflow-hidden overscroll-contain">{children ?? <Outlet />}</main>
           ) : (
             // Normal pages: the shell's <main> is the ONE page scroller.
             // No max-width here — each page wraps its content in
             // <PageContainer variant="standard|wide|full"> to own its
             // horizontal measure (consistent scale across viewports).
-            <main ref={mainRef} className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 md:p-8">
+            <main ref={mainRef} className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain p-4 sm:p-6 md:p-8">
               {children ?? <Outlet />}
             </main>
           )}
