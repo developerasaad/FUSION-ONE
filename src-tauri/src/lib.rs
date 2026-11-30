@@ -13,6 +13,8 @@ use tauri_plugin_window_state::{StateFlags, WindowExt};
 ///     Ctrl+F (Edge find bar), Ctrl+P (print dialog), Ctrl+U;
 ///   * zoom control off — Ctrl+wheel and pinch otherwise rescale the entire
 ///     layout, which reads as a broken/reflowed window rather than a resize;
+///   * swipe-to-navigate off — a horizontal trackpad gesture must not walk
+///     through the app history;
 ///   * password-save and address autofill off — browser affordances with no
 ///     place in a business app.
 ///
@@ -21,26 +23,43 @@ use tauri_plugin_window_state::{StateFlags, WindowExt};
 #[cfg(windows)]
 fn harden_webview2(window: &tauri::WebviewWindow) {
   use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2Settings3, ICoreWebView2Settings4,
+    ICoreWebView2Settings3, ICoreWebView2Settings4, ICoreWebView2Settings5, ICoreWebView2Settings6,
   };
   use windows_core::Interface;
 
   let _ = window.with_webview(|webview| {
     // SAFETY: WebView2 COM calls run on the UI thread with a live controller.
+    // Every result is ignored — an older runtime lacking a settings interface
+    // must still start normally.
     unsafe {
       let Ok(core) = webview.controller().CoreWebView2() else {
         return;
       };
       let Ok(settings) = core.Settings() else { return };
 
-      let _ = settings.SetIsZoomControlEnabled(false.into());
+      // Settings (v1): zoom via ctrl+wheel / pinch would rescale the whole
+      // layout, which reads as a reflowed window rather than a resize.
+      let _ = settings.SetIsZoomControlEnabled(false);
 
+      // Settings3: F5 / Ctrl+R (reload the app), Ctrl+F (find bar),
+      // Ctrl+P (print), Ctrl+U (view source).
       if let Ok(settings3) = settings.cast::<ICoreWebView2Settings3>() {
-        let _ = settings3.SetAreBrowserAcceleratorKeysEnabled(false.into());
+        let _ = settings3.SetAreBrowserAcceleratorKeysEnabled(false);
       }
+
+      // Settings4: "save password?" and address autofill prompts.
       if let Ok(settings4) = settings.cast::<ICoreWebView2Settings4>() {
-        let _ = settings4.SetIsPasswordAutosaveEnabled(false.into());
-        let _ = settings4.SetIsGeneralAutofillEnabled(false.into());
+        let _ = settings4.SetIsPasswordAutosaveEnabled(false);
+        let _ = settings4.SetIsGeneralAutofillEnabled(false);
+      }
+
+      // Settings5/6: pinch zoom and swipe-to-navigate (the latter also covered
+      // by OverscrollHistoryNavigation in additionalBrowserArgs).
+      if let Ok(settings5) = settings.cast::<ICoreWebView2Settings5>() {
+        let _ = settings5.SetIsPinchZoomEnabled(false);
+      }
+      if let Ok(settings6) = settings.cast::<ICoreWebView2Settings6>() {
+        let _ = settings6.SetIsSwipeNavigationEnabled(false);
       }
     }
   });
