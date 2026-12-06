@@ -62,11 +62,11 @@ jobs:
           releaseBody: |
             FUSION ONE desktop — Windows x64 (NSIS installer).
 
-            Single setup executable: `FUSION ONE_<version>_x64-setup.exe`.
+            Download the setup executable from **Assets** below.
 
             The installer and its uninstaller share the same FUSION ONE
-            branding, and the setup places a shortcut on the Desktop and in
-            the Start Menu, both removed on uninstall.
+            branding. Setup places a shortcut on the Desktop and in the Start
+            Menu, both removed on uninstall.
 
             Requirements: Windows 10/11 x64 with the WebView2 runtime
             (preinstalled on Windows 11; the setup bundles the bootstrapper).
