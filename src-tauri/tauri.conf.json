@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "FUSION ONE",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "identifier": "com.fusiongadgets.fusionone",
   "build": {
     "frontendDist": "../dist",
@@ -21,7 +21,8 @@
         "center": true,
         "zoomHotkeysEnabled": false,
         "devtools": false,
-        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,OverscrollHistoryNavigation --disable-pinch"
+        "backgroundColor": "#f8fafc",
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,OverscrollHistoryNavigation,CalculateNativeWinOcclusion --disable-pinch"
       }
     ],
     "security": {
