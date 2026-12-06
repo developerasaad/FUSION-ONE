@@ -40,26 +40,27 @@ tsconfig.tsbuildinfo
 # root-level Go dev-server pid (runtime artifact)
 /go-server.pid
 
-# ── desktop-app repository scope ─────────────────────────────────────────────
-# This repository publishes the SPA + Tauri shell only. The Go backend, the
-# database tooling, and internal operational material (which carry live
-# credentials and business data) are deliberately NOT published.
-/server/
-/database/
+# ── repository scope ─────────────────────────────────────────────────────────
+# The full source tree is published (SPA, Tauri shell, Go backend, database
+# tooling, docs). Excluded: downloaded artefacts, live credentials, internal
+# dossiers, compiled binaries and dependency/build trees.
+
+# downloads / large generated artefacts
 /download/
-/audit/
-/reimplementation/
-/tools/
-/.zscripts/
-/scripts/
+
+# live credentials — never publish (contains real Supabase + DB secrets)
 /DEV_CREDENTIALS.md
-/ARCHITECTURE.md
-/IMPLEMENTATION_PROGRESS.md
-/SYSTEM_AUTH_BRANDING_DOSSIER.md
 # internal architecture/design dossiers (any name, any depth)
 *_DOSSIER.md
-/Caddyfile
-/skills-lock.json
+
+# compiled Go binary (built by the build script / CI, ~25 MB)
+/server/fusionone
+
+# database tooling dependencies
+/database/tools/node_modules/
+
+# authenticated API session captured by scripts/dev-session.ts
+/scripts/.session.json
 
 # Tauri/Rust build output
 /src-tauri/target/

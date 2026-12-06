@@ -1,0 +1,309 @@
+{
+  "manifestVersion": 1,
+  "sharedConstants": {
+    "footerText": "FUSION GADGETS",
+    "payNowButtonText": "Pay now",
+    "payNowActionPayload": "payment_details",
+    "documentHeaderFormat": "DOCUMENT"
+  },
+  "templates": [
+    {
+      "logicalKey": "sale_invoice",
+      "metaTemplateName": "fusionone_sale_invoice_v1",
+      "version": 1,
+      "language": "en_US",
+      "category": "UTILITY",
+      "body": "Hi {{1}},\n\nYour invoice {{2}} is attached for your records.\n\nTotal: ₹{{3}}\nBalance due: ₹{{4}}\n\nThank you for your business.",
+      "variables": [
+        {
+          "name": "party_name",
+          "sample": "Rahul Sharma"
+        },
+        {
+          "name": "invoice_number",
+          "sample": "SAL-1048"
+        },
+        {
+          "name": "grand_total",
+          "sample": "18,500.00"
+        },
+        {
+          "name": "balance_due",
+          "sample": "7,500.00"
+        }
+      ],
+      "footer": "FUSION GADGETS",
+      "hasPayButton": false
+    },
+    {
+      "logicalKey": "sale_invoice_payable",
+      "metaTemplateName": "fusionone_sale_invoice_payable_v1",
+      "version": 1,
+      "language": "en_US",
+      "category": "UTILITY",
+      "body": "Hi {{1}},\n\nYour invoice {{2}} is attached for your records.\n\nTotal: ₹{{3}}\nBalance due: ₹{{4}}\n\nTap Pay now below to view the available payment options.",
+      "variables": [
+        {
+          "name": "party_name",
+          "sample": "Rahul Sharma"
+        },
+        {
+          "name": "invoice_number",
+          "sample": "SAL-1048"
+        },
+        {
+          "name": "grand_total",
+          "sample": "18,500.00"
+        },
+        {
+          "name": "balance_due",
+          "sample": "7,500.00"
+        }
+      ],
+      "footer": "FUSION GADGETS",
+      "hasPayButton": true
+    },
+    {
+      "logicalKey": "purchase_bill",
+      "metaTemplateName": "fusionone_purchase_bill_v1",
+      "version": 1,
+      "language": "en_US",
+      "category": "UTILITY",
+      "body": "Hi {{1}},\n\nPurchase bill {{2}} is attached for your records.\n\nTotal: ₹{{3}}\n\nThank you.",
+      "variables": [
+        {
+          "name": "party_name",
+          "sample": "Priya Electronics"
+        },
+        {
+          "name": "invoice_number",
+          "sample": "PUR-2031"
+        },
+        {
+          "name": "grand_total",
+          "sample": "42,000.00"
+        }
+      ],
+      "footer": "FUSION GADGETS",
+      "hasPayButton": false
+    },
+    {
+      "logicalKey": "proforma_quotation",
+      "metaTemplateName": "fusionone_proforma_quotation_v1",
+      "version": 1,
+      "language": "en_US",
+      "category": "UTILITY",
+      "body": "Hi {{1}},\n\nYour quotation {{2}} is attached.\n\nEstimated total: ₹{{3}}\n\nPlease review the attached quotation for complete details.",
+      "variables": [
+        {
+          "name": "party_name",
+          "sample": "Rahul Sharma"
+        },
+        {
+          "name": "invoice_number",
+          "sample": "PRO-1155"
+        },
+        {
+          "name": "grand_total",
+          "sample": "18,500.00"
+        }
+      ],
+      "footer": "FUSION GADGETS",
+      "hasPayButton": false
+    },
+    {
+      "logicalKey": "payment_received",
+      "metaTemplateName": "fusionone_payment_received_v1",
+      "version": 1,
+      "language": "en_US",
+      "category": "UTILITY",
+      "body": "Hi {{1}},\n\nWe have received ₹{{2}} on {{3}} against invoice {{4}}.\n\nRemaining balance: ₹{{5}}\n\nYour payment receipt is attached. Thank you.",
+      "variables": [
+        {
+          "name": "party_name",
+          "sample": "Rahul Sharma"
+        },
+        {
+          "name": "payment_amount",
+          "sample": "5,000.00"
+        },
+        {
+          "name": "payment_date",
+          "sample": "05/11/2026"
+        },
+        {
+          "name": "invoice_number",
+          "sample": "SAL-1048"
+        },
+        {
+          "name": "balance_due",
+          "sample": "2,500.00"
+        }
+      ],
+      "footer": "FUSION GADGETS",
+      "hasPayButton": false
+    },
+    {
+      "logicalKey": "payment_sent",
+      "metaTemplateName": "fusionone_payment_sent_v1",
+      "version": 1,
+      "language": "en_US",
+      "category": "UTILITY",
+      "body": "Hi {{1}},\n\nThis confirms a payment of ₹{{2}} made to you on {{3}} against bill {{4}}.\n\nRemaining balance: ₹{{5}}\n\nThe payment receipt is attached for your records.",
+      "variables": [
+        {
+          "name": "party_name",
+          "sample": "Priya Electronics"
+        },
+        {
+          "name": "payment_amount",
+          "sample": "10,000.00"
+        },
+        {
+          "name": "payment_date",
+          "sample": "05/11/2026"
+        },
+        {
+          "name": "invoice_number",
+          "sample": "PUR-2031"
+        },
+        {
+          "name": "balance_due",
+          "sample": "4,000.00"
+        }
+      ],
+      "footer": "FUSION GADGETS",
+      "hasPayButton": false
+    },
+    {
+      "logicalKey": "payment_reminder",
+      "metaTemplateName": "fusionone_payment_reminder_v1",
+      "version": 1,
+      "language": "en_US",
+      "category": "UTILITY",
+      "body": "Hi {{1}},\n\nThis is a reminder that ₹{{2}} is still due on invoice {{3}}, dated {{4}}.\n\nThe current invoice is attached for reference.\n\nPlease complete the payment when convenient.",
+      "variables": [
+        {
+          "name": "party_name",
+          "sample": "Rahul Sharma"
+        },
+        {
+          "name": "balance_due",
+          "sample": "7,500.00"
+        },
+        {
+          "name": "invoice_number",
+          "sample": "SAL-1048"
+        },
+        {
+          "name": "invoice_date",
+          "sample": "28/10/2026"
+        }
+      ],
+      "footer": "FUSION GADGETS",
+      "hasPayButton": false
+    },
+    {
+      "logicalKey": "payment_reminder_payable",
+      "metaTemplateName": "fusionone_payment_reminder_payable_v1",
+      "version": 1,
+      "language": "en_US",
+      "category": "UTILITY",
+      "body": "Hi {{1}},\n\nThis is a reminder that ₹{{2}} is still due on invoice {{3}}, dated {{4}}.\n\nThe current invoice is attached for reference.\n\nTap Pay now below to view the available payment options.",
+      "variables": [
+        {
+          "name": "party_name",
+          "sample": "Rahul Sharma"
+        },
+        {
+          "name": "balance_due",
+          "sample": "7,500.00"
+        },
+        {
+          "name": "invoice_number",
+          "sample": "SAL-1048"
+        },
+        {
+          "name": "invoice_date",
+          "sample": "28/10/2026"
+        }
+      ],
+      "footer": "FUSION GADGETS",
+      "hasPayButton": true
+    },
+    {
+      "logicalKey": "payment_statement_in",
+      "metaTemplateName": "fusionone_payment_statement_in_v1",
+      "version": 1,
+      "language": "en_US",
+      "category": "UTILITY",
+      "body": "Hi {{1}},\n\nYour payment statement for invoice {{2}} is attached.\n\nTotal paid: ₹{{3}}\nBalance due: ₹{{4}}\n\nPlease review the attached statement for complete details.",
+      "variables": [
+        {
+          "name": "party_name",
+          "sample": "Rahul Sharma"
+        },
+        {
+          "name": "invoice_number",
+          "sample": "SAL-1048"
+        },
+        {
+          "name": "total_paid",
+          "sample": "11,000.00"
+        },
+        {
+          "name": "balance_due",
+          "sample": "7,500.00"
+        }
+      ],
+      "footer": "FUSION GADGETS",
+      "hasPayButton": false
+    },
+    {
+      "logicalKey": "payment_statement_out",
+      "metaTemplateName": "fusionone_payment_statement_out_v1",
+      "version": 1,
+      "language": "en_US",
+      "category": "UTILITY",
+      "body": "Hi {{1}},\n\nThe payment statement for bill {{2}} is attached.\n\nTotal paid: ₹{{3}}\nBalance due: ₹{{4}}\n\nPlease review the attached statement for complete details.",
+      "variables": [
+        {
+          "name": "party_name",
+          "sample": "Priya Electronics"
+        },
+        {
+          "name": "invoice_number",
+          "sample": "PUR-2031"
+        },
+        {
+          "name": "total_paid",
+          "sample": "38,000.00"
+        },
+        {
+          "name": "balance_due",
+          "sample": "4,000.00"
+        }
+      ],
+      "footer": "FUSION GADGETS",
+      "hasPayButton": false
+    },
+    {
+      "logicalKey": "auth_otp",
+      "metaTemplateName": "fusionone_auth_otp_v1",
+      "version": 1,
+      "language": "en_US",
+      "category": "AUTHENTICATION",
+      "body": "{{1}} is your FUSION ONE verification code. For your security, do not share it with anyone.",
+      "variables": [
+        {
+          "name": "otp_code",
+          "sample": "493721"
+        }
+      ],
+      "footer": "",
+      "hasPayButton": false,
+      "hasOtpButton": true,
+      "otpButtonText": "Copy code"
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+# FUSION ONE sandbox — gateway topology reference.
+#
+# The RUNTIME gateway config is the immutable platform file /app/Caddyfile
+# (root-owned); this file mirrors it as documentation (it is not executed in
+# the dev sandbox). Topology for the FUSION ONE dev environment:
+#
+#   Caddy :81  →  localhost:3000  (Vite dev server, workspace root)
+#
+#     /                    → frontend SPA (browser origin)
+#     any path + ?XTransformPort=3001
+#                          → localhost:3001 (the FUSION ONE Go server, path
+#                            preserved). This is the SPA's API transport in
+#                            the sandbox: VITE_API_BASE_URL
+#                            (/.env.local) points at the preview origin with
+#                            the XTransformPort=3001 routing hint, so every
+#                            browser→API request is same-origin through the
+#                            gateway (see src/platform/api/config.ts — query
+#                            hints from the base URL merge into every
+#                            request). There is NO Vite dev-server proxy.
+#     any path + ?XTransformPort=<other port>
+#                          → localhost:<port> (platform multi-port mechanism)
+#
+:81 {
+        @transform_port_query {
+                query XTransformPort=*
+        }
+
+        handle @transform_port_query {
+                reverse_proxy localhost:{query.XTransformPort} {
+                        header_up Host {host}
+                        header_up X-Forwarded-For {remote_host}
+                        header_up X-Forwarded-Proto {scheme}
+                        header_up X-Real-IP {remote_host}
+                }
+        }
+
+        handle {
+                reverse_proxy localhost:3000 {
+                        header_up Host {host}
+                        header_up X-Forwarded-For {remote_host}
+                        header_up X-Forwarded-Proto {scheme}
+                        header_up X-Real-IP {remote_host}
+                }
+        }
+}

@@ -1,0 +1,587 @@
+// Pre-authentication transactions and OTP challenges: the server-side
+// security-operation state machine behind the short-lived HttpOnly
+// preauth cookie. The raw preauth token exists ONLY in the browser
+// cookie; the database stores its SHA-256 digest (the same proven design
+// as app_sessions). A preauth token grants ZERO application permissions —
+// it never authenticates a business endpoint and is never upgraded into
+// a session; a completed MFA verification consumes the transaction and
+// mints a completely independent app_session.
+//
+// Challenge lifecycle (channel-agnostic by design): at most ONE active
+// challenge per transaction (a partial unique index enforces it) and the
+// challenge owns ONE code — the code is DETERMINISTICALLY DERIVED from
+// the challenge id (HMAC-SHA256 with the backend-only key), so it is
+// recomputable for re-delivery but is never stored in any form. A
+// delivery through another verified transport re-delivers the SAME
+// still-active code: no new challenge, no expiry reset, no attempt
+// reset, no widened brute-force budget. A NEW code is minted only when
+// the current challenge is unusable (expired, exhausted, superseded) or
+// none exists. Every delivery attempt is recorded in
+// auth_challenge_deliveries (transport, masked destination, provider
+// message id, status — never the OTP); challenge verification never
+// depends on delivery rows. Verification is race-safe (SELECT … FOR
+// UPDATE serializes concurrent attempts, the atomic consume plus the
+// transaction's completed_at guard allow exactly one session from one
+// completed transaction). The transaction-wide attempt budget (sum of
+// burned attempts across every challenge of the transaction) bounds the
+// total guess surface however many challenges are issued.
+package authentication
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	apperrors "fusionone.com/server/internal/platform/errors"
+)
+
+// preauthTxn is a resolved auth_transactions row.
+type preauthTxn struct {
+	ID                 string
+	UserID             string
+	Purpose            string
+	PasswordVerified   bool
+	SendsUsed          int
+	ExpiresAt          time.Time
+	CompletedAt        sql.NullTime
+	CancelledAt        sql.NullTime
+	PendingDestination *string // contact-change transactions: the NEW contact awaiting proof
+}
+
+// authChallenge is an auth_challenges row.
+type authChallenge struct {
+	ID              string
+	TransactionID   string
+	Channel         string
+	DestinationMask string
+	OTPMac          string
+	ExpiresAt       time.Time
+	Attempts        int
+	MaxAttempts     int
+	ConsumedAt      sql.NullTime
+	SupersededAt    sql.NullTime
+	DeliveryStatus  string
+	CreatedAt       time.Time
+}
+
+// generatePreauthToken returns (rawToken, digest). The raw token exists
+// only in the cookie.
+func generatePreauthToken() (string, string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", "", err
+	}
+	raw := hex.EncodeToString(buf)
+	return raw, preauthDigest(raw), nil
+}
+
+func preauthDigest(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
+}
+
+// canonicalUUID formats 32 hex characters into PostgreSQL's canonical
+// dashed UUID form (8-4-4-4-12, lowercase) so a client-generated id and
+// the same id read back from a uuid column are byte-identical.
+func canonicalUUID(hex32 string) string {
+	if len(hex32) != 32 {
+		return hex32
+	}
+	return hex32[0:8] + "-" + hex32[8:12] + "-" + hex32[12:16] + "-" + hex32[16:20] + "-" + hex32[20:32]
+}
+
+// errPreauthInvalid is the uniform fail-closed preauth error (expired,
+// unknown, completed, cancelled — indistinguishable by design).
+var errPreauthInvalid = apperrors.New("PREAUTH_INVALID", 401, apperrors.CategoryAuthentication,
+	"This security operation has expired or is no longer valid. Start again.")
+
+// errChallengeInvalid is the uniform wrong/expired/exhausted-code error.
+var errChallengeInvalid = apperrors.New("OTP_INVALID", 400, apperrors.CategoryAuthentication,
+	"That code is incorrect or has expired. Request a new code and try again.")
+
+// createPreauthTxn opens a new pre-auth transaction and returns the raw
+// cookie token. Any earlier still-open transaction of the same purpose
+// for the user is cancelled (one live operation per purpose).
+func (s *Service) createPreauthTxn(ctx context.Context, userID, purpose, ip, userAgent string) (string, *preauthTxn, error) {
+	raw, digest, err := generatePreauthToken()
+	if err != nil {
+		return "", nil, apperrors.InternalError().WithCause(err)
+	}
+	expires := time.Now().Add(s.otp.TransactionTTL)
+	var txn preauthTxn
+	err = s.pool.WithTransaction(ctx, func(tx pgx.Tx) error {
+		// Cancel earlier live transactions of the same purpose (a fresh
+		// attempt supersedes the old browser state).
+		if _, err := tx.Exec(ctx, `
+                        UPDATE public.auth_transactions
+                           SET cancelled_at = now(), completion_reason = 'superseded', updated_at = now()
+                         WHERE user_id = $1 AND purpose = $2
+                           AND completed_at IS NULL AND cancelled_at IS NULL`,
+			userID, purpose); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `
+                        INSERT INTO public.auth_transactions (user_id, purpose, token_digest, expires_at, requester_ip, user_agent)
+                        VALUES ($1, $2, $3, $4, $5, $6)
+                        RETURNING id, user_id, purpose, expires_at`,
+			userID, purpose, digest, expires, ip, userAgent).
+			Scan(&txn.ID, &txn.UserID, &txn.Purpose, &txn.ExpiresAt)
+	})
+	if err != nil {
+		return "", nil, apperrors.InternalError().WithCause(err)
+	}
+	txn.SendsUsed = 0
+	return raw, &txn, nil
+}
+
+// resolvePreauthTxn resolves the raw cookie token to a LIVE (unexpired,
+// uncompleted, uncanceled) transaction of the expected purpose.
+func (s *Service) resolvePreauthTxn(ctx context.Context, rawToken, expectedPurpose string) (*preauthTxn, error) {
+	var txn preauthTxn
+	err := s.pool.QueryRow(ctx, `
+                SELECT id, user_id, purpose,
+                       (password_verified_at IS NOT NULL), sends_used, expires_at,
+                       completed_at, cancelled_at, pending_destination
+                  FROM public.auth_transactions
+                 WHERE token_digest = $1`,
+		preauthDigest(rawToken)).Scan(
+		&txn.ID, &txn.UserID, &txn.Purpose, &txn.PasswordVerified, &txn.SendsUsed,
+		&txn.ExpiresAt, &txn.CompletedAt, &txn.CancelledAt, &txn.PendingDestination)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errPreauthInvalid
+	}
+	if err != nil {
+		return nil, apperrors.InternalError().WithCause(err)
+	}
+	if txn.Purpose != expectedPurpose || txn.CompletedAt.Valid || txn.CancelledAt.Valid || !time.Now().Before(txn.ExpiresAt) {
+		return nil, errPreauthInvalid
+	}
+	return &txn, nil
+}
+
+// markPasswordVerified records the password proof inside the transaction
+// (login/reset flows verify the password BEFORE the OTP step).
+func (s *Service) markPasswordVerified(ctx context.Context, txnID string) error {
+	_, err := s.pool.Exec(ctx, `
+                UPDATE public.auth_transactions
+                   SET password_verified_at = now(), updated_at = now()
+                 WHERE id = $1 AND completed_at IS NULL AND cancelled_at IS NULL`, txnID)
+	if err != nil {
+		return apperrors.InternalError().WithCause(err)
+	}
+	return nil
+}
+
+// activeChallenge loads the transaction's single active challenge.
+func (s *Service) activeChallenge(ctx context.Context, txnID string) (*authChallenge, error) {
+	var ch authChallenge
+	err := s.pool.QueryRow(ctx, `
+                SELECT id, transaction_id, channel, destination_masked, otp_mac,
+                       expires_at, attempts, max_attempts, consumed_at, superseded_at,
+                       delivery_status, created_at
+                  FROM public.auth_challenges
+                 WHERE transaction_id = $1 AND consumed_at IS NULL AND superseded_at IS NULL`,
+		txnID).Scan(
+		&ch.ID, &ch.TransactionID, &ch.Channel, &ch.DestinationMask, &ch.OTPMac,
+		&ch.ExpiresAt, &ch.Attempts, &ch.MaxAttempts, &ch.ConsumedAt, &ch.SupersededAt,
+		&ch.DeliveryStatus, &ch.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, apperrors.InternalError().WithCause(err)
+	}
+	return &ch, nil
+}
+
+// deliverCode delivers the transaction's CURRENT code through the
+// requested channel: if a USABLE active challenge exists (unexpired,
+// unexhausted) and mintFresh is false, the SAME code is re-delivered —
+// transport switching never mints a new OTP, never resets expiry, never
+// resets attempts, never widens the brute-force budget; only the delivery
+// counter advances. If the active challenge is UNUSABLE (expired or
+// exhausted), none exists, or mintFresh is true (contact-PROOF
+// transactions — onboarding, email/phone change — where choosing a
+// DIFFERENT contact to prove is a new proof, not a transport switch of
+// the same verification), a NEW challenge is minted (a fresh derived
+// code, fresh expiry, fresh attempt allowance — bounded by the
+// transaction-wide attempt budget) after superseding the unusable row.
+//
+// Same-code multi-delivery is SOUND exactly because login/reset/step-up
+// deliver only to VERIFIED contacts: both endpoints were already proven.
+// Contact-proof transactions pass mintFresh=true when switching target —
+// the code that proves a NEW destination must never have been deliverable
+// to an already-trusted one.
+//
+// Delivery happens FIRST (synchronously), then the database commit: a
+// committed challenge whose delivery failed outright would strand the
+// user without a code; a delivered code without a committed delivery row
+// is harmless. Delivery failure aborts the send (no budget consumed; a
+// failed delivery row is recorded best-effort for telemetry). A
+// concurrent send that loses the cooldown re-check under the transaction
+// lock commits nothing — its already-delivered code is harmlessly
+// duplicated; exactly one live challenge survives.
+func (s *Service) deliverCode(ctx context.Context, txn *preauthTxn, channel, destination, destinationMasked string, mintFresh bool) (*authChallenge, error) {
+	// Cheap pre-checks (read-only): budget and cooldown. Both are
+	// re-checked under the write lock inside the transaction below.
+	if txn.SendsUsed >= s.otp.MaxSendsPerTxn {
+		return nil, apperrors.New("OTP_SEND_LIMIT", 429, apperrors.CategoryAuthentication,
+			"Too many codes requested. Start again.").WithRetryable(true)
+	}
+	existing, err := s.activeChallenge(ctx, txn.ID)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		if lastDelivery, ok, err := s.lastDeliveryAt(ctx, txn.ID); err != nil {
+			return nil, err
+		} else if ok && time.Since(lastDelivery) < s.otp.ResendCooldown {
+			return nil, apperrors.New("OTP_RESEND_COOLDOWN", 429, apperrors.CategoryAuthentication,
+				"Please wait before requesting another code.").WithRetryable(true)
+		}
+	}
+
+	// Decide the delivery mode OUTSIDE the write transaction (the
+	// provider call must never hold row locks): same-code re-delivery
+	// of the usable active challenge, or a fresh challenge.
+	var code string
+	var sameCode bool
+	var deliverChallengeID string
+	if !mintFresh && existing != nil && time.Now().Before(existing.ExpiresAt) && existing.Attempts < existing.MaxAttempts {
+		code = s.mac.DeriveCode(existing.ID)
+		sameCode = true
+		deliverChallengeID = existing.ID
+	} else {
+		buf := make([]byte, 16)
+		if _, randErr := rand.Read(buf); randErr != nil {
+			return nil, apperrors.InternalError().WithCause(randErr)
+		}
+		// The id is formatted in PostgreSQL's canonical dashed UUID
+		// form: the value read back from the uuid column must be
+		// BYTE-IDENTICAL to the value the MAC was computed over (the
+		// challenge id is the MAC context — an undashed hex string
+		// would come back dashed and every verification would fail).
+		deliverChallengeID = canonicalUUID(hex.EncodeToString(buf))
+		code = s.mac.DeriveCode(deliverChallengeID)
+	}
+
+	providerMessageID, deliveryErr := s.deliverOTP(ctx, txn, channel, destination, code)
+	if deliveryErr != nil {
+		// Telemetry only (best effort): record the failed attempt —
+		// never the code, never the provider text.
+		s.recordFailedDelivery(ctx, deliverChallengeID, channel, destinationMasked, deliveryErr)
+		return nil, deliveryErr
+	}
+
+	var ch authChallenge
+	err = s.pool.WithTransaction(ctx, func(tx pgx.Tx) error {
+		// Lock the transaction row: concurrent sends/verifications of the
+		// same transaction serialize here.
+		var sends int
+		if err := tx.QueryRow(ctx, `
+                        SELECT sends_used FROM public.auth_transactions
+                         WHERE id = $1 FOR UPDATE`, txn.ID).Scan(&sends); err != nil {
+			return err
+		}
+		// Budget check under the write lock.
+		if sends >= s.otp.MaxSendsPerTxn {
+			return apperrors.New("OTP_SEND_LIMIT", 429, apperrors.CategoryAuthentication,
+				"Too many codes requested. Start again.").WithRetryable(true)
+		}
+		// Cooldown re-check under the lock: the latest delivery of the
+		// transaction (ANY challenge) must be older than the cooldown.
+		// This closes the concurrent-send race — the loser rolls back
+		// without committing anything.
+		var lastDelivery sql.NullTime
+		if err := tx.QueryRow(ctx, `
+                        SELECT max(d.attempted_at)
+                          FROM public.auth_challenge_deliveries d
+                          JOIN public.auth_challenges c ON c.id = d.challenge_id
+                         WHERE c.transaction_id = $1`, txn.ID).Scan(&lastDelivery); err != nil {
+			return err
+		}
+		if lastDelivery.Valid && time.Since(lastDelivery.Time) < s.otp.ResendCooldown {
+			return apperrors.New("OTP_RESEND_COOLDOWN", 429, apperrors.CategoryAuthentication,
+				"Please wait before requesting another code.").WithRetryable(true)
+		}
+		// Transaction-wide attempt budget: the total guesses available
+		// across every challenge of this transaction are bounded here —
+		// however many challenges are issued, the sum of burned attempts
+		// never exceeds MaxAttemptsPerTxn plus the current challenge's
+		// remaining allowance.
+		var totalAttempts sql.NullInt64
+		if err := tx.QueryRow(ctx, `
+                        SELECT coalesce(sum(attempts), 0) FROM public.auth_challenges
+                         WHERE transaction_id = $1`, txn.ID).Scan(&totalAttempts); err != nil {
+			return err
+		}
+		if totalAttempts.Valid && int(totalAttempts.Int64) >= s.otp.MaxAttemptsPerTxn {
+			return apperrors.New("OTP_ATTEMPT_LIMIT", 429, apperrors.CategoryAuthentication,
+				"Too many incorrect codes. Start again.").WithRetryable(true)
+		}
+
+		if sameCode {
+			// The active challenge must still be the one the code was
+			// derived from (a concurrent consumer/superseder changed
+			// the state underneath us → fail cleanly).
+			var liveID string
+			err := tx.QueryRow(ctx, `
+                                SELECT id FROM public.auth_challenges
+                                 WHERE transaction_id = $1 AND consumed_at IS NULL AND superseded_at IS NULL
+                                 FOR UPDATE`, txn.ID).Scan(&liveID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errChallengeInvalid
+			}
+			if err != nil {
+				return err
+			}
+			if liveID != deliverChallengeID {
+				// A concurrent send superseded/replaced the
+				// challenge after our read: our duplicate
+				// delivery loses (uniform cooldown error).
+				return apperrors.New("OTP_RESEND_COOLDOWN", 429, apperrors.CategoryAuthentication,
+					"Please wait before requesting another code.").WithRetryable(true)
+			}
+			// SAME code through the new transport: only the
+			// delivery bookkeeping advances. Expiry, attempts,
+			// and the OTP itself are untouched.
+			if _, err := tx.Exec(ctx, `
+                                UPDATE public.auth_challenges
+                                   SET channel = $2, destination_masked = $3, delivered_at = now(),
+                                       delivery_status = 'sent', provider_message_id = $4
+                                 WHERE id = $1`,
+				deliverChallengeID, channel, destinationMasked, nullIfEmpty(providerMessageID)); err != nil {
+				return err
+			}
+		} else {
+			// Fresh challenge: supersede any (unusable) active row,
+			// then insert the new one.
+			if _, err := tx.Exec(ctx, `
+                                UPDATE public.auth_challenges
+                                   SET superseded_at = now()
+                                 WHERE transaction_id = $1 AND consumed_at IS NULL AND superseded_at IS NULL`,
+				txn.ID); err != nil {
+				return err
+			}
+			otpMac := s.mac.MAC(deliverChallengeID, code)
+			if err := tx.QueryRow(ctx, `
+                                INSERT INTO public.auth_challenges
+                                        (id, transaction_id, channel, destination_masked, otp_mac, expires_at, max_attempts, delivery_status, delivered_at, provider_message_id)
+                                VALUES ($1, $2, $3, $4, $5, $6, $7, 'sent', now(), $8)
+                                RETURNING id, transaction_id, channel, destination_masked, otp_mac, expires_at, attempts, max_attempts, consumed_at, superseded_at, delivery_status, created_at`,
+				deliverChallengeID, txn.ID, channel, destinationMasked, otpMac,
+				time.Now().Add(s.otp.CodeLifetime), s.otp.MaxAttempts, nullIfEmpty(providerMessageID)).
+				Scan(&ch.ID, &ch.TransactionID, &ch.Channel, &ch.DestinationMask, &ch.OTPMac,
+					&ch.ExpiresAt, &ch.Attempts, &ch.MaxAttempts, &ch.ConsumedAt, &ch.SupersededAt,
+					&ch.DeliveryStatus, &ch.CreatedAt); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+                        UPDATE public.auth_transactions
+                           SET sends_used = sends_used + 1, updated_at = now()
+                         WHERE id = $1`, txn.ID); err != nil {
+			return err
+		}
+		// Record the successful delivery attempt (telemetry only —
+		// never the OTP).
+		if _, err := tx.Exec(ctx, `
+                        INSERT INTO public.auth_challenge_deliveries
+                                (challenge_id, transport, destination_masked, provider_message_id, attempted_at, accepted_at, status)
+                        VALUES ($1, $2, $3, $4, now(), now(), 'sent')`,
+			deliverChallengeID, channel, destinationMasked, nullIfEmpty(providerMessageID)); err != nil {
+			return err
+		}
+		if sameCode {
+			// Re-read the surviving challenge row for the caller.
+			return tx.QueryRow(ctx, `
+                                SELECT id, transaction_id, channel, destination_masked, otp_mac,
+                                       expires_at, attempts, max_attempts, consumed_at, superseded_at,
+                                       delivery_status, created_at
+                                  FROM public.auth_challenges WHERE id = $1`, deliverChallengeID).
+				Scan(&ch.ID, &ch.TransactionID, &ch.Channel, &ch.DestinationMask, &ch.OTPMac,
+					&ch.ExpiresAt, &ch.Attempts, &ch.MaxAttempts, &ch.ConsumedAt, &ch.SupersededAt,
+					&ch.DeliveryStatus, &ch.CreatedAt)
+		}
+		return nil
+	})
+	if err != nil {
+		if apperrors.As(err) != nil {
+			return nil, err
+		}
+		return nil, apperrors.InternalError().WithCause(err)
+	}
+	return &ch, nil
+}
+
+// lastDeliveryAt reads the timestamp of the transaction's most recent
+// delivery attempt (any challenge).
+func (s *Service) lastDeliveryAt(ctx context.Context, txnID string) (time.Time, bool, error) {
+	var last sql.NullTime
+	err := s.pool.QueryRow(ctx, `
+                SELECT max(d.attempted_at)
+                  FROM public.auth_challenge_deliveries d
+                  JOIN public.auth_challenges c ON c.id = d.challenge_id
+                 WHERE c.transaction_id = $1`, txnID).Scan(&last)
+	if err != nil {
+		return time.Time{}, false, apperrors.InternalError().WithCause(err)
+	}
+	return last.Time, last.Valid, nil
+}
+
+// recordFailedDelivery writes one failed-delivery telemetry row (best
+// effort — the delivery error is already being returned; the row carries
+// a safe classification, never provider text, never the code).
+func (s *Service) recordFailedDelivery(ctx context.Context, challengeID, channel, destinationMasked string, cause error) {
+	classification := "provider_error"
+	if appErr := apperrors.As(cause); appErr != nil && appErr.Code == "OTP_DELIVERY_UNAVAILABLE" {
+		classification = "unavailable"
+	}
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	if _, err := s.pool.Exec(writeCtx, `
+                INSERT INTO public.auth_challenge_deliveries
+                        (challenge_id, transport, destination_masked, attempted_at, status, failure)
+                VALUES ($1, $2, $3, now(), 'failed', $4)`,
+		challengeID, channel, destinationMasked, classification); err != nil {
+		s.log.Warn("failed-delivery telemetry write failed", "cause", err.Error())
+	}
+}
+
+func nullIfEmpty(v string) any {
+	if v == "" {
+		return nil
+	}
+	return v
+}
+
+// verifyChallenge atomically verifies the candidate code against the
+// transaction's active challenge. Wrong codes burn an attempt (race-safe
+// AND durable — the burn COMMITS, so the attempt budget actually
+// depletes: returning the error from inside the transaction closure
+// would roll the increment back and give an attacker unbounded guesses);
+// a correct code consumes the challenge and completes the transaction —
+// exactly once (concurrent winners serialize; the loser sees the
+// completed transaction).
+//
+// An EMPTY submission is rejected before any database work and burns
+// NOTHING (an accidental submit must not consume an attempt); every
+// non-empty wrong code burns exactly one.
+//
+// Outcome mapping: the closure returns nil for every VERDICT (wrong
+// code, expired, exhausted, no challenge, already completed) after
+// recording it in outcomeErr so the transaction COMMITS the state the
+// verdict describes; only genuine database errors roll back.
+func (s *Service) verifyChallenge(ctx context.Context, txn *preauthTxn, code string) (*authChallenge, error) {
+	if code == "" {
+		return nil, errChallengeInvalid
+	}
+	var consumed *authChallenge
+	var outcomeErr error
+	err := s.pool.WithTransaction(ctx, func(tx pgx.Tx) error {
+		// Lock the transaction row: concurrent verifications of the same
+		// transaction serialize here.
+		var completed sql.NullTime
+		if err := tx.QueryRow(ctx, `
+                        SELECT completed_at FROM public.auth_transactions
+                         WHERE id = $1 FOR UPDATE`, txn.ID).Scan(&completed); err != nil {
+			return err
+		}
+		if completed.Valid {
+			outcomeErr = errPreauthInvalid // already consumed — one session per txn
+			return nil
+		}
+
+		var ch authChallenge
+		err := tx.QueryRow(ctx, `
+                        SELECT id, transaction_id, channel, destination_masked, otp_mac,
+                               expires_at, attempts, max_attempts, consumed_at, superseded_at,
+                               delivery_status, created_at
+                          FROM public.auth_challenges
+                         WHERE transaction_id = $1 AND consumed_at IS NULL AND superseded_at IS NULL
+                         FOR UPDATE`,
+			txn.ID).Scan(
+			&ch.ID, &ch.TransactionID, &ch.Channel, &ch.DestinationMask, &ch.OTPMac,
+			&ch.ExpiresAt, &ch.Attempts, &ch.MaxAttempts, &ch.ConsumedAt, &ch.SupersededAt,
+			&ch.DeliveryStatus, &ch.CreatedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			outcomeErr = errChallengeInvalid
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !time.Now().Before(ch.ExpiresAt) || ch.Attempts >= ch.MaxAttempts {
+			outcomeErr = errChallengeInvalid
+			return nil
+		}
+		if !s.mac.Equal(ch.ID, code, ch.OTPMac) {
+			// Wrong code: burn one attempt — the transaction COMMITS the
+			// burn (returning the error here would roll it back).
+			if _, err := tx.Exec(ctx, `
+                                UPDATE public.auth_challenges SET attempts = attempts + 1 WHERE id = $1`, ch.ID); err != nil {
+				return err
+			}
+			outcomeErr = errChallengeInvalid
+			return nil
+		}
+		// Correct code: consume the challenge and complete the
+		// transaction atomically.
+		tag, err := tx.Exec(ctx, `
+                        UPDATE public.auth_challenges SET consumed_at = now() WHERE id = $1 AND consumed_at IS NULL`, ch.ID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			outcomeErr = errChallengeInvalid
+			return nil
+		}
+		tag, err = tx.Exec(ctx, `
+                        UPDATE public.auth_transactions
+                           SET completed_at = now(), updated_at = now()
+                         WHERE id = $1 AND completed_at IS NULL AND cancelled_at IS NULL`, txn.ID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			outcomeErr = errPreauthInvalid
+			return nil
+		}
+		consumed = &ch
+		return nil
+	})
+	if err != nil {
+		if apperrors.As(err) != nil {
+			return nil, err
+		}
+		return nil, apperrors.InternalError().WithCause(err)
+	}
+	return consumed, outcomeErr
+}
+
+// completeTransactionWithReason terminalizes a transaction (cancel paths).
+func (s *Service) cancelPreauthTxn(ctx context.Context, txnID, reason string) error {
+	_, err := s.pool.Exec(ctx, `
+                UPDATE public.auth_transactions
+                   SET cancelled_at = now(), completion_reason = $2, updated_at = now()
+                 WHERE id = $1 AND completed_at IS NULL AND cancelled_at IS NULL`, txnID, reason)
+	if err != nil {
+		return apperrors.InternalError().WithCause(err)
+	}
+	return nil
+}
+
+// cleanupExpiredAuthTxns is the idempotent retention sweep (terminal and
+// long-expired rows). Called opportunistically by the runtime — no
+// scheduler infrastructure.
+func (s *Service) cleanupExpiredAuthTxns(ctx context.Context) {
+	if _, err := s.pool.Exec(ctx, `SELECT public.cleanup_auth_transactions(now() - interval '1 day')`); err != nil {
+		s.log.Warn("authentication retention sweep failed (will retry on the next trigger)", "cause", err.Error())
+	}
+}

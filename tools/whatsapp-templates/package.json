@@ -1,0 +1,10 @@
+{
+  "name": "fusionone-whatsapp-templates",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "bun run index.ts",
+    "create-missing": "bun run index.ts --create-missing",
+    "test": "bun test"
+  }
+}
