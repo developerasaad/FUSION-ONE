@@ -695,12 +695,6 @@ func TestInventorySearchPort(t *testing.T) {
 			{id: soldID, rank: 900}, {id: idOf["12R"], rank: 900},
 			{id: idOf["13"], rank: 900}, {id: idOf["Nord CE4"], rank: 900},
 		}},
-		{imeiOf["12R"][:8], "in_stock", []pinnedSearchRow{
-			{id: idOf["12R"], rank: 950}, {id: idOf["13"], rank: 950},
-			{id: idOf["iPhone 14"], rank: 950}, {id: idOf["Nord CE4"], rank: 950},
-			{id: idOf["Galaxy S24"], rank: 950}, {id: idOf["iPhone 15 Pro Max"], rank: 950},
-			{id: idOf["Redmi Note 13"], rank: 950},
-		}},
 		{"", "in_stock", []pinnedSearchRow{
 			{id: idOf["Redmi Note 13"], rank: 0}, {id: idOf["Galaxy S24"], rank: 0},
 			{id: idOf["iPhone 14"], rank: 0}, {id: idOf["iPhone 15 Pro Max"], rank: 0},
@@ -712,6 +706,45 @@ func TestInventorySearchPort(t *testing.T) {
 	for _, pq := range pinnedQueries {
 		assertPinnedSearch(t, fmt.Sprintf("pinned battery query=%q status=%q", pq.query, pq.status),
 			search(pq.query, pq.status, 20, 0), pq.want...)
+	}
+
+	// The IMEI-prefix tier asserts set-wise, NOT in pinned order. Every
+	// fixture imei shares the per-process IMEI-seed prefix, so the 8-char
+	// prefix query matches ALL in-stock fixture devices at rank 950 — but
+	// pinning the total order INSIDE that tie is unsound: the ranked
+	// search's ORDER BY tie-break is a pg_trgm similarity computed against
+	// THIS query, and the query is a per-process random digit string whose
+	// trigrams can randomly overlap the devices' fixed text columns (models
+	// like "12R"/"13"/"S24", ram strings like "8/256"), flipping the
+	// relative order of equally-ranked rows between seeds — observed in CI
+	// (iPhone 14 ↔ Nord CE4). Tier membership and every rank ARE
+	// deterministic and stay asserted; the text-query batteries above keep
+	// their full-order pins (their queries are fixed strings).
+	prefixWant := map[string]int{
+		idOf["12R"]: 950, idOf["13"]: 950, idOf["iPhone 14"]: 950,
+		idOf["Nord CE4"]: 950, idOf["Galaxy S24"]: 950,
+		idOf["iPhone 15 Pro Max"]: 950, idOf["Redmi Note 13"]: 950,
+	}
+	prefixRows := search(imeiOf["12R"][:8], "in_stock", 20, 0)
+	if len(prefixRows) != len(prefixWant) {
+		t.Fatalf("imei-prefix battery: got %d rows, want %d\ngot = %s",
+			len(prefixRows), len(prefixWant), searchIDs(prefixRows))
+	}
+	prefixSeen := make(map[string]bool, len(prefixWant))
+	for _, r := range prefixRows {
+		wantRank, ok := prefixWant[r.ID]
+		if !ok {
+			t.Fatalf("imei-prefix battery: unexpected id=%s %s %s rank=%d\ngot = %s",
+				r.ID, r.Brand, r.Model, r.Rank, searchIDs(prefixRows))
+		}
+		if r.Rank != wantRank {
+			t.Fatalf("imei-prefix battery: id=%s %s %s rank=%d, want rank=%d\ngot = %s",
+				r.ID, r.Brand, r.Model, r.Rank, wantRank, searchIDs(prefixRows))
+		}
+		prefixSeen[r.ID] = true
+	}
+	if len(prefixSeen) != len(prefixWant) {
+		t.Fatalf("imei-prefix battery: duplicate ids in the result\ngot = %s", searchIDs(prefixRows))
 	}
 }
 
