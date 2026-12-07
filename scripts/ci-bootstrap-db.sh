@@ -63,15 +63,23 @@ echo "2/8 canonical migration chain"
 ( cd database/tools && FUSIONONE_ADMIN_DB_URL="$ADMIN_DSN" bun run apply.ts ) \
   || fail "the migration chain failed"
 
-# ── 3. The runtime role password ────────────────────────────────────────────
-echo "3/8 fusion_app role password"
+# ── 3. The CI environment files ─────────────────────────────────────────────
+# Written FIRST: the database tools hard-require database/tools/.env to
+# exist (set-role-password.ts reads it unconditionally).
+echo "3/8 CI server/.env + database/tools/.env"
+cat > database/tools/.env <<EOF
+TEST_SUPABASE_DB_URL=${ADMIN_DSN}
+TEST_SUPABASE_URL=https://ci.invalid
+TEST_SUPABASE_SECRET_KEY=ci-placeholder
+EOF
+
+# ── 4. The runtime role password ────────────────────────────────────────────
+echo "4/8 fusion_app role password"
 ( cd database/tools && \
     FUSIONONE_ADMIN_DB_URL="$ADMIN_DSN" ROLE=fusion_app \
     FUSIONONE_ROLE_PASSWORD="$APP_ROLE_PASSWORD" \
     bun run set-role-password.ts ) || fail "the role password failed"
 
-# ── 5. The CI environment files ─────────────────────────────────────────────
-echo "5/8 CI server/.env + database/tools/.env"
 RUNTIME_DSN="postgresql://fusion_app:${APP_ROLE_PASSWORD}@${PGHOST}:${PGPORT}/${PGDB}"
 cat > server/.env <<EOF
 FUSIONONE_APP_ENV=development
@@ -93,11 +101,6 @@ R2_PUBLIC_BUCKET=fusionone-assets
 R2_PRIVATE_BUCKET=fusionone-private
 R2_PUBLIC_BASE_URL=https://ci-assets.invalid
 DOCUMENTS_MASTER_KEY=${DOCS_MASTER_KEY_B64}
-EOF
-cat > database/tools/.env <<EOF
-TEST_SUPABASE_DB_URL=${ADMIN_DSN}
-TEST_SUPABASE_URL=https://ci.invalid
-TEST_SUPABASE_SECRET_KEY=ci-placeholder
 EOF
 
 # ── 6. The Go server (booted against the CI database) ────────────────────────
