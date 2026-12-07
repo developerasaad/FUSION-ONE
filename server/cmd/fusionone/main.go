@@ -33,10 +33,10 @@ import (
 	"fusionone.com/server/internal/domain/store"
 	"fusionone.com/server/internal/domain/users"
 
-	"fusionone.com/server/internal/integrations/brevo"
 	"fusionone.com/server/internal/integrations/email"
 	"fusionone.com/server/internal/integrations/meta"
 	"fusionone.com/server/internal/integrations/objectstorage"
+	"fusionone.com/server/internal/integrations/resend"
 	"fusionone.com/server/internal/platform/authorization"
 	"fusionone.com/server/internal/platform/brandingcache"
 	"fusionone.com/server/internal/platform/clock"
@@ -93,23 +93,21 @@ func run() error {
 	}
 	logger.Info("schema compatibility verified", "requiredSchema", database.RequiredSchemaVersion)
 
-	// Email delivery: Brevo HTTPS for ALL application email — the
-	// security/OTP template sends and the users-domain notification text
-	// sends ride the SAME transport (one client, two senders above it).
-	// Unconfigured Brevo selects the development log outbox (never in
+	// Email delivery: Resend HTTPS for ALL application email — one
+	// canonical template-driven sender (security OTP codes, users-domain
+	// notifications and the durable alert email outbox ride the SAME
+	// sender; the published Resend templates own presentation).
+	// Unconfigured Resend selects the development log outbox (never in
 	// production — config validation enforces that).
 	logf := func(format string, args ...any) { logger.Info(fmt.Sprintf(format, args...)) }
-	var notifications email.Sender
-	var securityCodes email.SecurityCodeSender
-	if cfg.Brevo.Configured() && cfg.BrevoSecurityTemplateID > 0 {
-		brevoClient := brevo.NewClient(cfg.Brevo)
-		securityCodes = email.NewBrevoSecurityCodes(brevoClient, cfg.BrevoSecurityTemplateID, logger)
-		notifications = email.NewBrevoNotifications(brevoClient, logger)
-		logger.Info("email: Brevo HTTPS transport active (security codes + user notifications)")
+	var mailer email.Sender
+	if cfg.Resend.Configured() {
+		resendClient := resend.NewClient(cfg.Resend)
+		mailer = email.NewResendSender(resendClient, logger)
+		logger.Info("email: Resend HTTPS template transport active")
 	} else {
-		securityCodes = email.NewDevOutboxSecurityCodes(logf)
-		notifications = email.NewLogSender(logf)
-		logger.Warn("Brevo is not configured — application email goes to the development log outbox")
+		mailer = email.NewLogSender(logf)
+		logger.Warn("Resend is not configured — application email goes to the development log outbox")
 	}
 	// The ONE trusted-origin authority: it drives BOTH the central
 	// credentialled CORS middleware (httpapi.Handler wires it as the
@@ -129,7 +127,7 @@ func run() error {
 	sessions := authorization.NewSessionService(pool.Pool)
 
 	// The OTP delivery boundary: production delivers through the
-	// security-email sender (Brevo HTTPS) and the ONE WhatsApp sender;
+	// security-email sender (Resend HTTPS) and the ONE WhatsApp sender;
 	// development captures the SAME real codes in memory (the dev-only
 	// capture endpoint retrieves them — no bypass exists).
 	metaCfg := meta.Config{
@@ -157,10 +155,10 @@ func run() error {
 			logger.Warn("AUTH_OTP_HMAC_KEY unset — an ephemeral key was derived (in-flight challenges do not survive a restart; development only)")
 		}
 	} else {
-		otpDelivery = authentication.NewProductionOTPDelivery(securityCodes, whatsappSender, messages.AuthOTPTemplate)
+		otpDelivery = authentication.NewProductionOTPDelivery(mailer, whatsappSender, messages.AuthOTPTemplate)
 	}
 	authnService := authentication.NewService(pool, sessions, cfg.OTP.OTPHMACKey, otpDelivery, otpCapture, logger)
-	usersService := users.NewService(pool, notifications, cfg.AppOrigin)
+	usersService := users.NewService(pool, mailer, cfg.AppOrigin)
 
 	// Routes.
 	router := httpapi.NewRouter()
@@ -381,7 +379,7 @@ func run() error {
 		"alerts.read": permissionGate("alerts.read"),
 	})
 	alertsHandler.RegisterRoutes(router, originCheck)
-	alertEmailWorker := alerts.NewEmailWorker(pool, notifications, logger, cfg.AppOrigin)
+	alertEmailWorker := alerts.NewEmailWorker(pool, mailer, logger, cfg.AppOrigin)
 
 	// Boot the messaging runtime (dispatcher + LISTEN only with SEND;
 	// webhook processing + recovery always).

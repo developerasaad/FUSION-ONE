@@ -11,8 +11,9 @@ package users
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
-	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -213,9 +214,13 @@ func (s *Service) RequestPasswordReset(ctx context.Context, actorID, targetID st
 		return err
 	}
 
-	body := "Hello,\n\nAn administrator requested a password reset for your FUSION ONE account.\n\n" +
-		"Open FUSION ONE and choose Forgot password on the sign-in page to reset it with a verification code.\n\n\u2014 FUSION ONE"
-	if err := s.mail.Send(ctx, email.Message{To: emailAddr, Subject: "Reset your FUSION ONE password", Text: body}); err != nil {
+	// Each notification is an INTENTIONAL new email (a fresh delivery
+	// identity — never a retry of an earlier send).
+	intent, intentErr := email.NewPasswordResetNotification(emailAddr, s.setupURL(), s.newDeliveryIdentity())
+	if intentErr != nil {
+		return intentErr
+	}
+	if _, err := s.mail.Send(ctx, intent); err != nil {
 		// The audit trail already records the administrative intent; the
 		// delivery failure is surfaced to the operator.
 		return apperrors.New("EMAIL_DELIVERY_FAILED", 502, apperrors.CategoryDependency,
@@ -331,9 +336,7 @@ func (s *Service) Provision(ctx context.Context, actorID, rawEmail, rawPhone, ro
 	// (delivery is not transactional). A delivery failure is surfaced so
 	// the operator can resend — the account exists and stays fail-closed
 	// without a password.
-	return s.sendAccountSetupNotification(ctx, userID, emailAddr,
-		"Your FUSION ONE account is ready",
-		"An account has been created for you on FUSION ONE. Open the app and choose Account Setup on the sign-in page to verify your email and create your password:")
+	return s.sendAccountSetupNotification(ctx, emailAddr, false)
 }
 
 // ResendInvite re-sends the account-setup notification for a genuinely
@@ -365,9 +368,8 @@ func (s *Service) ResendInvite(ctx context.Context, actorID, targetID string) er
 		return err
 	}
 
-	return s.sendAccountSetupNotification(ctx, targetID, emailAddr,
-		"Your FUSION ONE account is ready",
-		"This is a reminder that an account is waiting for you on FUSION ONE. Open the app and choose Account Setup on the sign-in page to verify your email and create your password:")
+	// The reminder is an INTENTIONAL new email (a fresh identity).
+	return s.sendAccountSetupNotification(ctx, emailAddr, true)
 }
 
 // Remove permanently deletes a managed user's account. Shared business
@@ -449,33 +451,52 @@ func loadManagedUser(tx pgx.Tx, ctx context.Context, targetID string) (*managedU
 	return &u, nil
 }
 
-// sendAccountSetupNotification emails the account-setup pointer (a
-// STATIC route — no token, no secret in any URL). Delivery failures
-// surface to the operator.
-func (s *Service) sendAccountSetupNotification(ctx context.Context, userID, emailAddr, subject, intro string) error {
-	setupURL := s.appOrigin
-	if setupURL == "" {
-		setupURL = "http://localhost:3000"
+// sendAccountSetupNotification delivers the account-setup pointer (a
+// STATIC route — no token, no secret in any URL) through the published
+// account-setup / account-setup-reminder templates. Delivery failures
+// surface to the operator; the committed user mutation is NEVER falsely
+// implied to have rolled back.
+func (s *Service) sendAccountSetupNotification(ctx context.Context, emailAddr string, reminder bool) error {
+	var (
+		intent email.Delivery
+		err    error
+	)
+	if reminder {
+		intent, err = email.NewAccountSetupReminder(emailAddr, s.setupURL(), s.newDeliveryIdentity())
+	} else {
+		intent, err = email.NewAccountSetup(emailAddr, s.setupURL(), s.newDeliveryIdentity())
 	}
-	setupURL += "/account-setup"
-	body := fmt.Sprintf(`Hello,
-
-%s
-
-%s
-
-If you were not expecting this email, you can ignore it.
-
-— FUSION ONE`, intro, setupURL)
-	if err := s.mail.Send(ctx, email.Message{
-		To:      emailAddr,
-		Subject: subject,
-		Text:    body,
-	}); err != nil {
+	if err != nil {
+		return err
+	}
+	if _, err := s.mail.Send(ctx, intent); err != nil {
 		return apperrors.New("EMAIL_DELIVERY_FAILED", 502, apperrors.CategoryDependency,
 			"The notification email could not be sent.")
 	}
 	return nil
+}
+
+// setupURL is the STATIC /account-setup route on the configured
+// application origin (never a tokenized URL).
+func (s *Service) setupURL() string {
+	base := s.appOrigin
+	if base == "" {
+		base = "http://localhost:3000"
+	}
+	return strings.TrimRight(base, "/") + "/account-setup"
+}
+
+// newDeliveryIdentity mints one fresh identity for an intentional new
+// synchronous email (users-domain notifications are never automated
+// retries of an earlier send).
+func (s *Service) newDeliveryIdentity() string {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		// Degenerate randomness is a startup-class failure; the intent
+		// validation path surfaces it to the operator.
+		return ""
+	}
+	return "notify:" + hex.EncodeToString(buf)
 }
 
 // normalizeInviteEmail canonicalizes and validates a provisioning address

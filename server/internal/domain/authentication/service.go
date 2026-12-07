@@ -63,21 +63,22 @@ func NewService(pool *database.Pool, sessions *authorization.SessionService, otp
 
 // deliverOTP routes one generated code through the active delivery
 // boundary (production providers; development captures the same real
-// code). Returns the provider message id ("" when none).
-func (s *Service) deliverOTP(ctx context.Context, txn *preauthTxn, channel, destination, code string) (string, error) {
+// code). expiryMinutes is the ACTUAL remaining validity to advertise;
+// deliveryID is the durable identity of this individual send intent.
+// Returns the provider acceptance id ("" when none).
+func (s *Service) deliverOTP(ctx context.Context, txn *preauthTxn, channel, destination, code, purpose string, expiryMinutes int, deliveryID string) (string, error) {
 	if s.deliver == nil {
 		return "", apperrors.New("OTP_DELIVERY_UNAVAILABLE", 503, apperrors.CategoryDependency,
 			"OTP delivery is not configured.")
 	}
-	purpose := purposeLabel(txn.Purpose)
-	messageID, err := s.deliver.Deliver(ctx, channel, destination, code, purpose)
+	messageID, err := s.deliver.Deliver(ctx, channel, destination, code, purpose, expiryMinutes, deliveryID)
 	if err != nil {
 		return "", err
 	}
 	// Development capture: record the SAME real code for the current
 	// transaction (in-memory only; expires with the challenge).
 	if s.capture != nil {
-		s.capture.Record(txn.ID, channel, code, s.otp.CodeLifetime)
+		s.capture.Record(txn.ID, channel, code, time.Duration(expiryMinutes)*time.Minute)
 	}
 	return messageID, nil
 }

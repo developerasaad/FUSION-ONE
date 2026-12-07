@@ -1,3 +1,8 @@
+import postgres from 'postgres'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 /**
  * FUSIONONE database migration runner.
  *
@@ -18,9 +23,10 @@
  * --production is NOT set). NEVER commit credentials.
  *
  * --to=<filename> stops the chain after applying that file; --production
-relaxes the guard that refuses a non-empty schema_migrations on an already-
-migrated database (for re-running a chain over an existing baseline). Both
-flags are generic runner options.
+ * relaxes the guard that refuses a non-empty schema_migrations on an already-
+ * migrated database (for re-running a chain over an existing baseline). Both
+ * flags are generic runner options.
+ */
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 

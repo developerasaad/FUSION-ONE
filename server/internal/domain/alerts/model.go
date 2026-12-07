@@ -14,7 +14,7 @@
 //   - authorization: the alerts.read permission gate plus the
 //     sensitive-domain (users / integrations) owner-only restriction,
 //     enforced BOTH here (role check) and in PostgreSQL RLS;
-//   - durable administrator email delivery through the existing Brevo
+//   - durable administrator email delivery through the existing Resend
 //     transport (the alert_email_deliveries outbox: claim/lease/retry/
 //     recovery, incident consolidation, loop suppression).
 //

@@ -30,9 +30,22 @@ if (!DB_URL) {
 // known project reference. hahrncmeccjaxekydpsn (oregon) is the LIVE VM's
 // database (real business activity + real WhatsApp deliveries) — same
 // never-touch discipline as production jzdnesudczqksghosmmx.
+// --local-isolated: explicit opt-in for a disposable ISOLATED LOCAL
+// PostgreSQL database (localhost DSN required) built from the canonical
+// migration chain via apply.ts + the platform shim. LIVE refs stay refused.
+const LOCAL_ISOLATED = process.argv.includes('--local-isolated')
 const TEST_REF = 'egdrnhtmclvhsfjvhyam'
 const LIVE_REFS = ['hahrncmeccjaxekydpsn', 'jzdnesudczqksghosmmx']
-if (!DB_URL.includes(TEST_REF)) {
+const isLocalHostDSN = (dsn: string): boolean => {
+  const host = (dsn.match(/@([^:/@]+)[:/]/) || [])[1] || ''
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1'
+}
+if (LOCAL_ISOLATED) {
+  if (!isLocalHostDSN(DB_URL)) {
+    throw new Error('SAFETY ABORT: --local-isolated requires a localhost DSN (the disposable isolated database).')
+  }
+  console.log('[local-isolated] verified disposable local database target:', DB_URL)
+} else if (!DB_URL.includes(TEST_REF)) {
   throw new Error('SAFETY ABORT: the connection is not the isolated TEST project (egdrnhtmclvhsfjvhyam).')
 }
 for (const ref of LIVE_REFS) {

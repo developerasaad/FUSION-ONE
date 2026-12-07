@@ -40,16 +40,37 @@ const env = loadEnv()
 const DB_URL = process.env.FUSIONONE_ADMIN_DB_URL || env.TEST_SUPABASE_DB_URL
 const SB_URL = env.TEST_SUPABASE_URL
 const SECRET = env.TEST_SUPABASE_SECRET_KEY
-if (!DB_URL || !SB_URL || !SECRET) {
-  throw new Error('TEST_SUPABASE_DB_URL / TEST_SUPABASE_URL / TEST_SUPABASE_SECRET_KEY required in .env')
+// --local-isolated: explicit opt-in for a disposable ISOLATED LOCAL
+// PostgreSQL database (localhost DSN) built from the canonical chain via
+// apply.ts + the platform shim. The Supabase platform API purges
+// (auth-users Admin API, storage-object API) are local-mode no-ops: those
+// platform services do not exist locally, and the SQL wipes cover the
+// application data. LIVE/production refs stay refused.
+const LOCAL_ISOLATED = process.argv.includes('--local-isolated')
+const isLocalHostDSN = (dsn: string): boolean => {
+  const host = (dsn.match(/@([^:/@]+)[:/]/) || [])[1] || ''
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1'
 }
-// SAFETY (spec §12.3): positively assert the exact TEST project reference
-// before ANY destructive operation, and refuse the production reference.
-if (!DB_URL.includes('egdrnhtmclvhsfjvhyam')) {
-  throw new Error('SAFETY ABORT: the connection is not the TEST project (egdrnhtmclvhsfjvhyam).')
+if (LOCAL_ISOLATED) {
+  if (!isLocalHostDSN(DB_URL)) {
+    throw new Error('SAFETY ABORT: --local-isolated requires a localhost DSN (the disposable isolated database).')
+  }
+  console.log('[local-isolated] verified disposable local database target:', DB_URL)
+} else {
+  if (!DB_URL || !SB_URL || !SECRET) {
+    throw new Error('TEST_SUPABASE_DB_URL / TEST_SUPABASE_URL / TEST_SUPABASE_SECRET_KEY required in .env')
+  }
+  // SAFETY (spec §12.3): positively assert the exact TEST project reference
+  // before ANY destructive operation, and refuse the production reference.
+  if (!DB_URL.includes('egdrnhtmclvhsfjvhyam')) {
+    throw new Error('SAFETY ABORT: the connection is not the TEST project (egdrnhtmclvhsfjvhyam).')
+  }
 }
-if (DB_URL.includes('jzdnesudczqksghosmmx') || SB_URL.includes('jzdnesudczqksghosmmx')) {
+if (DB_URL.includes('jzdnesudczqksghosmmx') || (SB_URL || '').includes('jzdnesudczqksghosmmx')) {
   throw new Error('SAFETY ABORT: the PRODUCTION project reference is configured — refusing to reset.')
+}
+if (DB_URL.includes('hahrncmeccjaxekydpsn')) {
+  throw new Error('SAFETY ABORT: the LIVE VM database reference is configured — refusing to reset.')
 }
 
 const sql = postgres(DB_URL, { max: 1, prepare: false, idle_timeout: 5 })
@@ -148,6 +169,12 @@ async function main() {
   console.log(`truncated ${BUSINESS_TABLES.length} business tables`)
 
   // ── 2. Remove ALL auth users (Admin API; public.users cascades) ───────
+  if (LOCAL_ISOLATED) {
+    // No hosted GoTrue in the isolated local platform shim: auth.users is
+    // SQL-owned here (and empty of legacy rows); the TRUNCATE above already
+    // wiped public.users.
+    console.log('[local-isolated] skipping the Supabase Auth Admin API purge (no hosted platform)')
+  } else {
   const { json: list } = await admin('/auth/v1/admin/users?per_page=1000', 'GET')
   const users: Array<{ id: string; email: string }> = list?.users ?? []
   console.log(`auth users to remove: ${users.length}${users.length ? ` (${users.map((u) => u.email).join(', ')})` : ''}`)
@@ -175,10 +202,17 @@ async function main() {
     }
     await new Promise((r) => setTimeout(r, 500))
   }
+  }
 
   // Storage objects belonging to app data (buckets/policies survive).
   // Supabase protects storage tables from direct SQL deletes — use the
   // Storage API per object when any exist.
+  if (LOCAL_ISOLATED) {
+    // No hosted Storage service in the isolated local platform shim: the
+    // objects table (if any rows) is SQL-owned and safe to empty directly.
+    const left = await sql`DELETE FROM storage.objects`
+    console.log(`[local-isolated] removed ${left.count} local storage shim objects`)
+  } else {
   const objs = await sql`SELECT bucket_id, name FROM storage.objects ORDER BY created_at`
   for (const o of objs) {
     const res = await fetch(`${SB_URL}/storage/v1/object/${o.bucket_id}/${o.name}`, {
@@ -188,6 +222,7 @@ async function main() {
     console.log(`  deleted storage object ${o.bucket_id}/${o.name} → ${res.status}`)
   }
   console.log(`deleted ${objs.length} storage objects`)
+  }
 
   // ── 3. Post-reset verification ────────────────────────────────────────
   // The Admin API acknowledges before the auth-schema rows physically

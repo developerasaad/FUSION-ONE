@@ -30,12 +30,12 @@ import (
 // captureMailer records sent messages (the test double for the
 // users-domain notification sender).
 type captureMailer struct {
-	Messages []email.Message
+	Deliveries []email.Delivery
 }
 
-func (m *captureMailer) Send(_ context.Context, message email.Message) error {
-	m.Messages = append(m.Messages, message)
-	return nil
+func (m *captureMailer) Send(_ context.Context, delivery email.Delivery) (string, error) {
+	m.Deliveries = append(m.Deliveries, delivery)
+	return "test-acceptance", nil
 }
 
 // connectPool opens the runtime pool against the TEST database using the

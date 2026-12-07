@@ -19,12 +19,12 @@ const (
 
 // captureMailer records sent messages.
 type captureMailer struct {
-	Messages []email.Message
+	Deliveries []email.Delivery
 }
 
-func (m *captureMailer) Send(_ context.Context, message email.Message) error {
-	m.Messages = append(m.Messages, message)
-	return nil
+func (m *captureMailer) Send(_ context.Context, delivery email.Delivery) (string, error) {
+	m.Deliveries = append(m.Deliveries, delivery)
+	return "test-acceptance", nil
 }
 
 func connectPool(t *testing.T) *database.Pool {
@@ -176,15 +176,15 @@ func TestUserManagementFlows(t *testing.T) {
 
 	// 6. Administrative password reset sends exactly one reset email to
 	// the target user.
-	mailer.Messages = nil
+	mailer.Deliveries = nil
 	if err := service.RequestPasswordReset(ctx, ownerID, staffID); err != nil {
 		t.Fatalf("administrative reset: %v", err)
 	}
-	if len(mailer.Messages) != 1 {
-		t.Fatalf("expected exactly one reset email, got %d", len(mailer.Messages))
+	if len(mailer.Deliveries) != 1 {
+		t.Fatalf("expected exactly one reset email, got %d", len(mailer.Deliveries))
 	}
-	if mailer.Messages[0].To != staffEmail {
-		t.Fatalf("reset email went to %s", mailer.Messages[0].To)
+	if mailer.Deliveries[0].To != staffEmail {
+		t.Fatalf("reset email went to %s", mailer.Deliveries[0].To)
 	}
 
 	// 7. The audit trail recorded the administrative actions.
@@ -208,13 +208,20 @@ func TestUserManagementFlows(t *testing.T) {
 
 // requireSetupURL asserts that a notification email points at the STATIC
 // account-setup route and carries NO token/query secret of any kind.
-func requireSetupURL(t *testing.T, body string) {
+func requireSetupURL(t *testing.T, delivery email.Delivery) {
 	t.Helper()
-	if !strings.Contains(body, "/account-setup") {
-		t.Fatalf("notification email must point at /account-setup, got %q", body)
+	// The account-setup pointers ride the APP_URL template variable —
+	// the STATIC /account-setup route, never a tokenized URL.
+	appURL, _ := delivery.Variables["APP_URL"].(string)
+	if !strings.Contains(appURL, "/account-setup") {
+		t.Fatalf("notification email must point at /account-setup, got %q", appURL)
 	}
-	if strings.Contains(body, "token=") || strings.Contains(body, "?") {
-		t.Fatalf("notification email must carry no URL secret, got %q", body)
+	if strings.Contains(appURL, "token=") || strings.Contains(appURL, "?") {
+		t.Fatalf("notification email must carry no URL secret, got %q", appURL)
+	}
+	if delivery.Template != email.TemplateAccountSetup && delivery.Template != email.TemplateAccountSetupReminder &&
+		delivery.Template != email.TemplatePasswordResetNotification {
+		t.Fatalf("unexpected notification template %q", delivery.Template)
 	}
 }
 
@@ -298,14 +305,14 @@ func TestInviteResendRemoveLifecycle(t *testing.T) {
 	// 1. Provision creates the managed user (passwordless, unverified)
 	//    and sends the account-setup notification to the canonical
 	//    address — a static route, no token.
-	mailer.Messages = nil
+	mailer.Deliveries = nil
 	if err := service.Provision(ctx, ownerID, "  Invitee.E2E@FusionOne.test  ", "", "", ""); err != nil {
 		t.Fatalf("provision: %v", err)
 	}
-	if len(mailer.Messages) != 1 || mailer.Messages[0].To != inviteeEmail {
-		t.Fatalf("provision email must go to the canonical address, got %+v", mailer.Messages)
+	if len(mailer.Deliveries) != 1 || mailer.Deliveries[0].To != inviteeEmail {
+		t.Fatalf("provision email must go to the canonical address, got %+v", mailer.Deliveries)
 	}
-	requireSetupURL(t, mailer.Messages[0].Text)
+	requireSetupURL(t, mailer.Deliveries[0])
 	inviteeID := userIDByEmail(t, pool, inviteeEmail)
 
 	users, err := service.List(ctx, ownerID)
@@ -379,14 +386,14 @@ func TestInviteResendRemoveLifecycle(t *testing.T) {
 
 	// 7. Resend on the pending invitee re-sends the account-setup
 	//    notification (static route, no token — nothing to supersede).
-	mailer.Messages = nil
+	mailer.Deliveries = nil
 	if err := service.ResendInvite(ctx, ownerID, inviteeID); err != nil {
 		t.Fatalf("resend: %v", err)
 	}
-	if len(mailer.Messages) != 1 || mailer.Messages[0].To != inviteeEmail {
-		t.Fatalf("resend email must go to the invitee, got %+v", mailer.Messages)
+	if len(mailer.Deliveries) != 1 || mailer.Deliveries[0].To != inviteeEmail {
+		t.Fatalf("resend email must go to the invitee, got %+v", mailer.Deliveries)
 	}
-	requireSetupURL(t, mailer.Messages[0].Text)
+	requireSetupURL(t, mailer.Deliveries[0])
 
 	// 8. Removal deletes the account; sessions and tokens cascade.
 	if _, err := pool.Exec(ctx, `

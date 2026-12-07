@@ -12,12 +12,13 @@ import (
 // persistence (public.alerts + the private.* lifecycle helpers the
 // domain services call inside their transactions) and 0068 established
 // the baseline alert occurrences through those same helpers — the server
-// build requires both. 0069 retires the obsolete Notices runtime objects
-// (public.notices_feed(), the notices.read permission and its grants/
-// policy); this build no longer contains any Notices route or reference,
-// so it requires the database to be in the same canonical end-state —
-// the cleaned architecture boots only where the cutover completed.
-const RequiredSchemaVersion = "0069_retire_notices.sql"
+// build requires both. 0069 retired the obsolete Notices runtime objects.
+// 0072 evolved the durable alert email outbox to the canonical
+// Resend template intent (claim fencing, exhaustion-aware retry,
+// idempotency window discipline) and added the authentication delivery
+// reservation states — this build's email architecture requires that
+// schema exactly.
+const RequiredSchemaVersion = "0072_resend_email_outbox.sql"
 
 // VerifySchema performs the READ-ONLY startup schema compatibility check
 // against public.schema_migrations. It never creates, repairs, or migrates

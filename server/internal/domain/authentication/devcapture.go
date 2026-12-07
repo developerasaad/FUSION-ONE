@@ -109,11 +109,11 @@ func NewDevCaptureDelivery(log func(format string, args ...any)) OTPDelivery {
 	return &devCaptureDelivery{log: log}
 }
 
-// Deliver implements otpDelivery: dev-outbox log only. The raw code NEVER
+// Deliver implements OTPDelivery: dev-outbox log only. The raw code NEVER
 // enters standard logs — the development capture ENDPOINT is the one
 // sanctioned retrieval path (in-memory, preauth-cookie-scoped).
-func (d *devCaptureDelivery) Deliver(_ context.Context, channel, destination, code, purposeLabel string) (string, error) {
-	d.log("dev outbox OTP delivered → purpose=%s channel=%s destination=%s (code available through the dev capture endpoint)",
-		purposeLabel, channel, maskedDestination(channel, destination))
-	return "", nil
+func (d *devCaptureDelivery) Deliver(_ context.Context, channel, destination, code, purposeLabel string, expiryMinutes int, deliveryID string) (string, error) {
+	d.log("dev outbox OTP delivered → purpose=%s channel=%s destination=%s expiryMinutes=%d intent=%s (code available through the dev capture endpoint)",
+		purposeLabel, channel, maskedDestination(channel, destination), expiryMinutes, deliveryID)
+	return "dev-outbox:" + deliveryID, nil
 }

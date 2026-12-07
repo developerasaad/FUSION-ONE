@@ -17,8 +17,8 @@ import (
 	"strconv"
 	"strings"
 
-	"fusionone.com/server/internal/integrations/brevo"
 	"fusionone.com/server/internal/integrations/objectstorage"
+	"fusionone.com/server/internal/integrations/resend"
 	"fusionone.com/server/internal/platform/origin"
 )
 
@@ -72,17 +72,12 @@ type Config struct {
 	// frontend/backend pairs; forces the Secure attribute).
 	CookieSameSite string
 
-	// Brevo is the HTTPS transactional-email transport for ALL
-	// application email (security/OTP codes through the template path;
-	// users-domain notifications through the text path). Unconfigured
-	// Brevo selects the development outbox in development and fails
-	// closed at startup in production.
-	Brevo brevo.Config
-
-	// BrevoSecurityTemplateID is the operator-created Brevo template for
-	// security/OTP mail (one reusable template; the purpose rides as a
-	// parameter).
-	BrevoSecurityTemplateID int64
+	// Resend is the HTTPS transactional-email transport for ALL
+	// application email (one published-template transport: security
+	// OTP codes, users-domain notifications and the durable alert
+	// outbox). Unconfigured Resend selects the development outbox in
+	// development and fails closed at startup in production.
+	Resend resend.Config
 
 	// OTP carries the authentication OTP configuration (mandatory OTP
 	// MFA with pre-auth transactions).
@@ -271,33 +266,21 @@ func Load(envFile string) (*Config, error) {
 		issues = append(issues, fmt.Sprintf("FUSIONONE_COOKIE_SAMESITE must be \"lax\" or \"none\", got %q", cfg.CookieSameSite))
 	}
 
-	// ── Brevo HTTPS email (all application email) ──────────────────────────────
-	cfg.Brevo = brevo.Config{
-		APIKey:      strings.TrimSpace(get("BREVO_API_KEY")),
-		SenderEmail: strings.TrimSpace(get("BREVO_SENDER_EMAIL")),
-		SenderName:  strings.TrimSpace(get("BREVO_SENDER_NAME")),
-		Endpoint:    strings.TrimRight(strings.TrimSpace(get("BREVO_ENDPOINT")), "/"),
+	// ── Resend HTTPS email (all application email) ────────────────────────────
+	cfg.Resend = resend.Config{
+		APIKey:   strings.TrimSpace(get("RESEND_API_KEY")),
+		Endpoint: strings.TrimRight(strings.TrimSpace(get("RESEND_ENDPOINT")), "/"),
 	}
-	brevoTemplateRaw := strings.TrimSpace(get("BREVO_SECURITY_TEMPLATE_ID"))
-	if cfg.Brevo.APIKey != "" || cfg.Brevo.SenderEmail != "" || brevoTemplateRaw != "" {
-		// Any Brevo piece set → the full triple must be present.
-		if !cfg.Brevo.Configured() || brevoTemplateRaw == "" {
-			issues = append(issues, "Brevo security email needs BREVO_API_KEY + BREVO_SENDER_EMAIL + BREVO_SECURITY_TEMPLATE_ID together")
-		} else {
-			id, idErr := strconv.ParseInt(brevoTemplateRaw, 10, 64)
-			if idErr != nil || id <= 0 {
-				issues = append(issues, fmt.Sprintf("BREVO_SECURITY_TEMPLATE_ID must be a positive integer, got %q", brevoTemplateRaw))
-			} else {
-				cfg.BrevoSecurityTemplateID = id
-			}
+	if cfg.Resend.Endpoint != "" {
+		if u, err := url.Parse(cfg.Resend.Endpoint); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			issues = append(issues, fmt.Sprintf("RESEND_ENDPOINT must be an origin like https://api.resend.com, got %q", cfg.Resend.Endpoint))
 		}
 	}
-
-	// Brevo is the only production email transport: email verification is
-	// mandatory for application readiness, so an unconfigured Brevo fails
-	// closed at startup.
-	if cfg.IsProduction() && !cfg.Brevo.Configured() {
-		issues = append(issues, "BREVO_API_KEY and BREVO_SENDER_EMAIL are required in production (Brevo HTTPS is the only email transport)")
+	// Resend is the only production email transport: email delivery is
+	// mandatory for application readiness, so an unconfigured Resend
+	// fails closed at startup.
+	if cfg.IsProduction() && !cfg.Resend.Configured() {
+		issues = append(issues, "RESEND_API_KEY is required in production (Resend HTTPS is the only email transport)")
 	}
 
 	// ── Authentication OTP (mandatory OTP MFA) ─────────────────────────────────

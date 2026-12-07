@@ -39,10 +39,12 @@ func randomSessionToken(t *testing.T) (raw, digestHex string) {
 
 // recordedCode is one captured delivery.
 type recordedCode struct {
-	Channel     string
-	Destination string
-	Code        string
-	Purpose     string
+	Channel       string
+	Destination   string
+	Code          string
+	Purpose       string
+	ExpiryMinutes int
+	Intent        string
 }
 
 // recordingDelivery is the test delivery boundary: every delivered code is
@@ -54,13 +56,14 @@ type recordingDelivery struct {
 	fail  bool
 }
 
-func (d *recordingDelivery) Deliver(_ context.Context, channel, destination, code, purposeLabel string) (string, error) {
+func (d *recordingDelivery) Deliver(_ context.Context, channel, destination, code, purposeLabel string, expiryMinutes int, deliveryID string) (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.fail {
 		return "", apperrors.New("OTP_DELIVERY_UNAVAILABLE", 503, apperrors.CategoryDependency, "delivery forced failure")
 	}
-	d.codes = append(d.codes, recordedCode{Channel: channel, Destination: destination, Code: code, Purpose: purposeLabel})
+	d.codes = append(d.codes, recordedCode{Channel: channel, Destination: destination, Code: code, Purpose: purposeLabel,
+		ExpiryMinutes: expiryMinutes, Intent: deliveryID})
 	return "test-message-id", nil
 }
 
@@ -74,6 +77,18 @@ func (d *recordingDelivery) last() recordedCode {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.codes[len(d.codes)-1]
+}
+
+// snapshotCodes returns every delivered code (for coordination
+// assertions across concurrent sends).
+func (d *recordingDelivery) snapshotCodes() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([]string, 0, len(d.codes))
+	for _, c := range d.codes {
+		out = append(out, c.Code)
+	}
+	return out
 }
 
 // newAuthTestService wires the full stack with the recording delivery and

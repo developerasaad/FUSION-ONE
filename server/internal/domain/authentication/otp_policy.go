@@ -65,6 +65,11 @@ const (
 	recentVerificationWin = 15 * time.Minute
 	preauthCookieName     = "fusion_preauth"
 	preauthProdPrefix     = "__Host-"
+	// otpDeliveryTimeout bounds one OTP provider send (email and
+	// WhatsApp alike). The reservation sweep classifies 'sending' rows
+	// older than twice this bound as unresolved (a crashed send can no
+	// longer be resolving).
+	otpDeliveryTimeout = 15 * time.Second
 )
 
 // DefaultOTPPolicy returns the production policy.

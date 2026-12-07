@@ -19,6 +19,8 @@ import (
 	"log/slog"
 	"time"
 
+	"fusionone.com/server/internal/integrations/email"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -129,13 +131,15 @@ func OpenIntegrationIncident(ctx context.Context, db DB, integration, category, 
 		"integration_outage:"+integration).Scan(&alertID); err != nil {
 		return err
 	}
-	return enqueueEmail(ctx, db, "alert:"+alertID, alertID,
-		"FUSION ONE alert: "+integration+" message delivery interrupted",
-		fmt.Sprintf("Outbound %s message delivery is paused after a provider-wide failure: "+
-			"%s:%s — %s. Customer message jobs remain pending (none are lost); "+
-			"no messages are being sent until the integration recovers. "+
-			"Open FUSION ONE and go to Messages to review.",
-			integration, category, code, message))
+	return enqueueEmail(ctx, db, "alert:"+alertID, alertID, email.TemplateSystemAlert,
+		map[string]any{
+			"TITLE": "FUSION ONE alert: " + integration + " message delivery interrupted",
+			"MESSAGE": fmt.Sprintf("Outbound %s message delivery is paused after a provider-wide failure: "+
+				"%s:%s — %s. Customer message jobs remain pending (none are lost); "+
+				"no messages are being sent until the integration recovers. "+
+				"Open FUSION ONE and go to Messages to review.",
+				integration, category, code, message),
+		})
 }
 
 // ResolveIntegrationIncident ends the outage (a successful integration
@@ -157,10 +161,13 @@ func ResolveIntegrationIncident(ctx context.Context, db DB, integration, reason 
 	}
 	return enqueueEmail(ctx, db,
 		fmt.Sprintf("recovery:integration_outage:%s:%d", integration, occurrence), alertID,
-		"FUSION ONE: "+integration+" message delivery recovered",
-		fmt.Sprintf("Outbound %s message delivery has recovered (reason: %s). "+
-			"Pending customer messages resume automatically; review Messages for anything that still needs attention.",
-			integration, reason))
+		email.TemplateSystemAlert,
+		map[string]any{
+			"TITLE": "FUSION ONE: " + integration + " message delivery recovered",
+			"MESSAGE": fmt.Sprintf("Outbound %s message delivery has recovered (reason: %s). "+
+				"Pending customer messages resume automatically; review Messages for anything that still needs attention.",
+				integration, reason),
+		})
 }
 
 // ── Users/Security: repeated failed sign-ins ─────────────────────────────────
@@ -223,24 +230,26 @@ func ResolveAuthFailures(ctx context.Context, db DB, userID string) error {
 // opened or updated it in the same transaction). Per-occurrence dedupe:
 // a reopen is a new alert row with a new id, so a fresh email is honest.
 func EnqueueOwnerGrantEmail(ctx context.Context, db DB, userID string) error {
-	var alertID, email string
+	var alertID, ownerEmail string
 	err := db.QueryRow(ctx, `
                 SELECT a.id, coalesce(a.context->>'email', '(unknown)')
                   FROM public.alerts a
                  WHERE a.condition_key = $1 AND a.status = 'open'`,
-		"owner_role_granted:"+userID).Scan(&alertID, &email)
+		"owner_role_granted:"+userID).Scan(&alertID, &ownerEmail)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil // nothing open (role not owner) — nothing to send
 		}
 		return err
 	}
-	return enqueueEmail(ctx, db, "alert:"+alertID, alertID,
-		"FUSION ONE security alert: owner access granted",
-		fmt.Sprintf("The account %s was granted OWNER access to FUSION ONE. "+
-			"Owners have full control of the store, finances and user accounts. "+
-			"Review this change if it was not intended (Profile, then Team & access).",
-			email))
+	return enqueueEmail(ctx, db, "alert:"+alertID, alertID, email.TemplateSecurityAlert,
+		map[string]any{
+			"TITLE": "FUSION ONE security alert: owner access granted",
+			"MESSAGE": fmt.Sprintf("The account %s was granted OWNER access to FUSION ONE. "+
+				"Owners have full control of the store, finances and user accounts. "+
+				"Review this change if it was not intended (Profile, then Team & access).",
+				ownerEmail),
+		})
 }
 
 // ── Financial years: closing blockers (Payments/Accounts + FY coverage) ──────
@@ -275,22 +284,32 @@ func FYClosingBlocked(ctx context.Context, db DB, fyID, startDate, endDate strin
 // ── Email enqueue (the Go-side wrapper over the SQL outbox insert) ──────────
 
 // enqueueEmail records one deduplicated administrator email through
-// private.enqueue_alert_email (the recipient policy, the dedupe and the
-// pending-row refresh live there).
-func enqueueEmail(ctx context.Context, db DB, dedupeKey, alertID, subject, body string) error {
+// private.enqueue_alert_email (the recipient policy, the dedupe, the
+// stable delivery identity and the unattempted-row refresh live there).
+// The payload is the canonical template intent (alias + typed variables —
+// dynamic incident facts only; Resend owns the presentation).
+func enqueueEmail(ctx context.Context, db DB, dedupeKey, alertID, templateAlias string, variables map[string]any) error {
 	var alertArg any
 	if alertID != "" {
 		alertArg = alertID
 	}
-	_, err := db.Exec(ctx, `SELECT private.enqueue_alert_email($1, $2::uuid, $3, $4, now())`,
-		dedupeKey, alertArg, subject, body)
+	vars, err := json.Marshal(variables)
+	if err != nil {
+		// A non-serializable variable set is an application defect —
+		// logged loudly, never fatal to the causing transaction.
+		slog.Error("alert email enqueue failed (variable serialization)",
+			"dedupeKey", dedupeKey, "template", templateAlias, "cause", err.Error())
+		return nil
+	}
+	_, err = db.Exec(ctx, `SELECT private.enqueue_alert_email($1, $2::uuid, $3, $4::jsonb, now())`,
+		dedupeKey, alertArg, templateAlias, string(vars))
 	if err != nil {
 		// Email enqueue failure must not fail the causing operation's
 		// transaction after the alert itself succeeded: record and move
 		// on (the due-work sweep re-enqueues user-setup emails; the
 		// operator reconciliation covers the rest).
 		slog.Error("alert email enqueue failed",
-			"dedupeKey", dedupeKey, "cause", err.Error())
+			"dedupeKey", dedupeKey, "template", templateAlias, "cause", err.Error())
 	}
 	return nil
 }

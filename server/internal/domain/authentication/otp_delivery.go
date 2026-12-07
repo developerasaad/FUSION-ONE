@@ -1,8 +1,10 @@
-// OTP delivery boundary: production delivers through the security-email
-// sender (Brevo HTTPS) and the ONE WhatsApp sender; development captures
-// the same real generated codes in memory for GLM/tests. The boundary is
-// synchronous by design — auth OTPs never ride the durable business
-// messaging pipeline (message_jobs).
+// OTP delivery boundary: production delivers through the ONE canonical
+// email sender (Resend published-template transport) and the ONE WhatsApp
+// sender; development captures the same real generated codes in memory
+// for GLM/tests. The boundary is synchronous by design — auth OTPs never
+// ride the durable business messaging pipeline (message_jobs) and are
+// never queued or retried asynchronously (a user-initiated resend is the
+// retry mechanism).
 package authentication
 
 import (
@@ -14,36 +16,40 @@ import (
 )
 
 // OTPDelivery is the OTP delivery boundary: production delivers through
-// Brevo (email) and the ONE WhatsApp sender; development captures the
+// Resend (email) and the ONE WhatsApp sender; development captures the
 // same real generated codes in memory for GLM/tests.
 type OTPDelivery interface {
-	// Deliver delivers one code. The returned string is the provider
-	// message id ("" when none).
-	Deliver(ctx context.Context, channel, destination, code, purposeLabel string) (string, error)
+	// Deliver delivers one code. expiryMinutes is the ACTUAL remaining
+	// validity of the challenge (never a fresh lifetime for a redelivered
+	// code with less time left). deliveryID is the durable identity of
+	// THIS individual send intent — the provider idempotency key base; a
+	// retry of one intent reuses it, an intentional new email gets a new
+	// one. The returned string is the provider acceptance id ("" when
+	// none).
+	Deliver(ctx context.Context, channel, destination, code, purposeLabel string, expiryMinutes int, deliveryID string) (string, error)
 }
 
 // productionOTPDelivery delivers through the live providers.
 type productionOTPDelivery struct {
-	email    email.SecurityCodeSender
+	email    email.Sender
 	whatsapp *meta.Sender
 	template func() (name, language string)
 }
 
-func (d *productionOTPDelivery) Deliver(ctx context.Context, channel, destination, code, purposeLabel string) (string, error) {
+func (d *productionOTPDelivery) Deliver(ctx context.Context, channel, destination, code, purposeLabel string, expiryMinutes int, deliveryID string) (string, error) {
 	switch channel {
 	case "email":
 		if d.email == nil {
 			return "", apperrors.New("OTP_DELIVERY_UNAVAILABLE", 503, apperrors.CategoryDependency,
 				"Email delivery is not configured.")
 		}
-		if err := d.email.SendSecurityCode(ctx, email.SecurityCodeEmail{
-			To: destination, Code: code,
-			Purpose:        email.SecurityEmailPurpose(purposeLabel),
-			ExpiresMinutes: int(otpCodeLifetime.Minutes()),
-		}); err != nil {
+		// The delivery identity is the individual send intent — the OTP
+		// value and personal data never enter the key.
+		intent, err := email.NewSecurityVerification(destination, code, purposeLabel, expiryMinutes, "otp:"+deliveryID)
+		if err != nil {
 			return "", err
 		}
-		return "", nil
+		return d.email.Send(ctx, intent)
 	case "whatsapp":
 		if d.whatsapp == nil || !d.whatsapp.IsConfigured() {
 			return "", apperrors.New("OTP_DELIVERY_UNAVAILABLE", 503, apperrors.CategoryDependency,
@@ -64,6 +70,6 @@ func (d *productionOTPDelivery) Deliver(ctx context.Context, channel, destinatio
 }
 
 // NewProductionOTPDelivery wires the production delivery boundary.
-func NewProductionOTPDelivery(emailSender email.SecurityCodeSender, whatsapp *meta.Sender, template func() (name, language string)) OTPDelivery {
+func NewProductionOTPDelivery(emailSender email.Sender, whatsapp *meta.Sender, template func() (name, language string)) OTPDelivery {
 	return &productionOTPDelivery{email: emailSender, whatsapp: whatsapp, template: template}
 }

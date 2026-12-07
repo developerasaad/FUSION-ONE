@@ -193,9 +193,9 @@ database/
   Dismiss), the messaging/security/system incident helpers
   (`OpenIntegrationIncident`, `ResolveIntegrationIncident`,
   `RecordAuthFailure`, `ResolveAuthFailures`, `EnqueueOwnerGrantEmail`,
-  `FYClosingBlocked`) and the durable Brevo email worker (idempotent claim,
+  `FYClosingBlocked`) and the durable Resend template email worker (idempotent claim,
   bounded exponential backoff, restart recovery, incident consolidation
-  for shared provider outages, loop suppression when Brevo itself fails).
+  for shared provider outages, loop suppression when Resend itself fails).
   The retired `public.notices_feed()` request-time detector and the
   `notices.read` permission/grants were dropped by 0069; the active runtime
   is alerts-only. Historical applied migrations keep their notices

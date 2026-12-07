@@ -493,7 +493,7 @@ func TestSensitiveDomainRLS(t *testing.T) {
 	var staffSees int
 	err := pool.WithUserTransaction(ctx, staff, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx,
-			`SELECT count(*) FROM public.alerts WHERE condition_key='itest:sensitive:1'`).Scan(&staffSees)
+			`SELECT count(*) FROM public.alerts WHERE condition_key=$1`, itestKey("sensitive:1")).Scan(&staffSees)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -514,7 +514,7 @@ func TestSensitiveDomainRLS(t *testing.T) {
 	var ownerSees int
 	err = pool.WithUserTransaction(ctx, owner, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx,
-			`SELECT count(*) FROM public.alerts WHERE condition_key='itest:sensitive:1'`).Scan(&ownerSees)
+			`SELECT count(*) FROM public.alerts WHERE condition_key=$1`, itestKey("sensitive:1")).Scan(&ownerSees)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -538,7 +538,7 @@ func TestSensitiveDomainRLS(t *testing.T) {
 	// No app context at all (the runtime path): sensitive rows invisible.
 	var anonSees int
 	if err := pool.QueryRow(ctx,
-		`SELECT count(*) FROM public.alerts WHERE condition_key='itest:sensitive:1'`).Scan(&anonSees); err != nil {
+		`SELECT count(*) FROM public.alerts WHERE condition_key=$1`, itestKey("sensitive:1")).Scan(&anonSees); err != nil {
 		t.Fatal(err)
 	}
 	if anonSees != 0 {

@@ -86,9 +86,25 @@ const APP_ORIGIN = process.env.FUSIONONE_APP_ORIGIN || env.FUSIONONE_APP_ORIGIN 
 // carries real business activity and real WhatsApp deliveries and is
 // treated with the same never-touch discipline as production.
 // jzdnesudczqksghosmmx = production (never touch).
+//
+// --local-isolated: an explicit opt-in for a disposable ISOLATED LOCAL
+// PostgreSQL database (host must be localhost/127.0.0.1) initialized from
+// the canonical migration chain (apply.ts + the platform shim). Every
+// LIVE-ref refusal stays active; the local DSN must still be verified by
+// the operator standing it up.
+const LOCAL_ISOLATED = process.argv.includes('--local-isolated')
 const TEST_REF = 'egdrnhtmclvhsfjvhyam'
 const LIVE_REFS = ['hahrncmeccjaxekydpsn', 'jzdnesudczqksghosmmx']
-if (!DB_URL.includes(TEST_REF)) {
+const isLocalHostDSN = (dsn: string): boolean => {
+  const host = (dsn.match(/@([^:/@]+)[:/]/) || [])[1] || ''
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1'
+}
+if (LOCAL_ISOLATED) {
+  if (!isLocalHostDSN(DB_URL)) {
+    throw new Error('SAFETY ABORT: --local-isolated requires a localhost DSN (the disposable isolated database).')
+  }
+  console.log('[local-isolated] verified disposable local database target:', DB_URL)
+} else if (!DB_URL.includes(TEST_REF)) {
   throw new Error('SAFETY ABORT: the connection is not the isolated TEST project (egdrnhtmclvhsfjvhyam).')
 }
 for (const ref of LIVE_REFS) {
@@ -179,8 +195,8 @@ async function main() {
   // application (the /profile-setup guard only triggers when it is missing
   // — same convention as the legacy seed: 'Test Owner').
   await sql`
-    INSERT INTO public.users (id, email, user_type, status, display_name)
-    VALUES (gen_random_uuid(), ${OWNER_EMAIL}, 'owner', 'active', 'Test Owner')
+    INSERT INTO public.users (id, email, user_type, status, display_name, email_verified_at)
+    VALUES (gen_random_uuid(), ${OWNER_EMAIL}, 'owner', 'active', 'Test Owner', now())
     ON CONFLICT (email) DO NOTHING`
   const ownerRow = await sql`SELECT id, user_type, status, display_name FROM public.users WHERE email = ${OWNER_EMAIL}`
   const ownerId: string = ownerRow[0].id

@@ -64,7 +64,7 @@ and environment recovery in `DEV_CREDENTIALS.md`.
   dev-only endpoint (`GET /api/auth/dev/otp`, preauth-cookie-scoped,
   never registered in production) returns the same code the production
   flow would deliver; the code verifies through the normal path.
-- **Auth OTP delivery is synchronous** — email through the Brevo HTTPS
+- **Auth OTP delivery is synchronous** — email through the Resend HTTPS
   template send, WhatsApp through the ONE shared sender (one
   `META_ACCESS_TOKEN`, one `WHATSAPP_PHONE_NUMBER_ID` for authentication
   and business alike); auth OTPs NEVER touch `message_jobs`. Business
@@ -78,11 +78,11 @@ and environment recovery in `DEV_CREDENTIALS.md`.
   is the immutable object key — there is no URL fallback; the
   `logo_url`/`signature_url` columns are inert migration history.
   Supabase is PostgreSQL only (`SUPABASE_DB_URL`).
-- **Brevo HTTPS is the only email transport**: security/OTP codes ride
+- **Resend HTTPS is the only email transport**: security/OTP codes ride
   the template send; users-domain notifications (provisioning, setup
   reminders, admin reset notices) ride the text send — one transport
   client, responsibility-specific senders above it. No SMTP anywhere.
-  Production fails closed at startup without Brevo/R2 configuration.
+  Production fails closed at startup without Resend/R2 configuration.
 
 ## PDF / document model
 
