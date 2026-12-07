@@ -69,7 +69,7 @@ if ! command -v go >/dev/null 2>&1 && [ -x "$REPO_ROOT/.toolchain/go/bin/go" ]; 
   export PATH="$REPO_ROOT/.toolchain/go/bin:$PATH"
 fi
 command -v go >/dev/null 2>&1 \
-  || fail "go is not available. Install Go (server/go.mod declares 1.27.3) or make a toolchain available in PATH."
+  || fail "go is not available. Install Go (server/go.mod declares 1.27.4) or make a toolchain available in PATH."
 echo "── Go toolchain: $(go version)"
 
 # The race-detector run (check 6) requires CGO and a working C compiler.
@@ -154,7 +154,7 @@ echo "══ [6/7] go test -race (full suite again, under the race detector) ═
 CGO_ENABLED=1 go test -race -p 1 -count=1 -timeout 60m ./... \
   || fail "go test -race failed (data race, test failure, or integration failure)."
 
-GOVULNCHECK_PIN="v1.10.0" # x/tools@v0.53.0 — the oldest line that scans this Go 1.27.3 module
+GOVULNCHECK_PIN="v1.10.0" # x/tools@v0.53.0 — the oldest line that scans this Go 1.27.4 module
 
 echo ""
 echo "══ [7/7] govulncheck (pinned $GOVULNCHECK_PIN) ══════════════════════════════"

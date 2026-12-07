@@ -47,7 +47,7 @@ command -v go >/dev/null 2>&1 \
 GO_VERSION_OUT="$(go version)"
 echo "── Go toolchain: $GO_VERSION_OUT"
 
-# The toolchain must satisfy server/go.mod (go 1.27.3 → go 1.27.x or newer):
+# The toolchain must satisfy server/go.mod (go 1.27.4 → go 1.27.x or newer):
 # accept any toolchain at least as new as the module's directive, so a newer
 # stable Go stays valid while an older one is refused loudly.
 REQUIRED="$(awk '$1 == "go" { print $2; exit }' "$SERVER_DIR/go.mod")"

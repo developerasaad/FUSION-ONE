@@ -6,6 +6,9 @@
 package reports
 
 import (
+	"archive/zip"
+	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -123,5 +126,85 @@ func TestRenderedSnapshotMasthead(t *testing.T) {
 	}
 	if strings.Contains(rows[3][0], "Period:") {
 		t.Errorf("snapshot masthead must never carry a period: %q", rows[3][0])
+	}
+}
+
+// readZipEntry reads one zip entry's full content as a string.
+func readZipEntry(t *testing.T, f *zip.File) string {
+	t.Helper()
+	rc, err := f.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	content, err := io.ReadAll(rc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(content)
+}
+
+// TestWorkbookOOXMLConventions pins the ExcelJS read contract on the FINAL
+// (patched) workbook bytes — the end-to-end regression for the three
+// patchOOXML normalizations: a cp-prefixed lastModifiedBy in core.xml (the
+// unprefixed form is rejected by the reference reader), showGridLines="0"
+// (never "false") in every worksheet, and a <name> child in every <font>
+// element of styles.xml (fonts were name-less before the renderer set
+// Font.Family — a regression would read back as null font names).
+func TestWorkbookOOXMLConventions(t *testing.T) {
+	meta, reports := buildFixture(nil)
+	data, err := RenderWorkbook(meta, reports[SalesRegister])
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var core, styles string
+	worksheets := 0
+	calibriFonts := 0
+	for _, f := range zr.File {
+		switch {
+		case f.Name == "docProps/core.xml":
+			core = readZipEntry(t, f)
+		case strings.HasPrefix(f.Name, "xl/worksheets/sheet") && strings.HasSuffix(f.Name, ".xml"):
+			worksheets++
+			sheet := readZipEntry(t, f)
+			if strings.Contains(sheet, `showGridLines="false"`) {
+				t.Errorf("%s: showGridLines=\"false\" survived the patch", f.Name)
+			}
+			if !strings.Contains(sheet, `showGridLines="0"`) {
+				t.Errorf("%s: showGridLines=\"0\" missing", f.Name)
+			}
+		case f.Name == "xl/styles.xml":
+			styles = readZipEntry(t, f)
+		}
+	}
+	if core == "" {
+		t.Fatal("docProps/core.xml missing from the workbook")
+	}
+	if !strings.Contains(core, "<cp:lastModifiedBy") {
+		t.Error("core.xml: cp-prefixed lastModifiedBy missing")
+	}
+	if strings.Contains(core, "<lastModifiedBy") {
+		t.Error("core.xml: unprefixed lastModifiedBy survived the patch")
+	}
+	if worksheets == 0 {
+		t.Fatal("no worksheets in the workbook")
+	}
+	if styles == "" {
+		t.Fatal("xl/styles.xml missing from the workbook")
+	}
+	for _, font := range fontElemPattern.FindAll([]byte(styles), -1) {
+		if !bytes.Contains(font, []byte("<name ")) {
+			t.Errorf("styles.xml font element without <name>: %.80s", font)
+		}
+		if bytes.Contains(font, []byte(`<name val="Calibri"`)) {
+			calibriFonts++
+		}
+	}
+	if calibriFonts == 0 {
+		t.Error("styles.xml: no styled font carries a Calibri <name>")
 	}
 }

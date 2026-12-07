@@ -3019,8 +3019,8 @@ optimizing (Phase 0 instrumentation first).
 
 ### M3 — Go toolchain + /server foundation + runtime role
 - Outcome: Go 1.27.3 toolchain installed at `.toolchain/` (gitignored;
-  GOCACHE/GOPATH inside it; reinstall = download go1.27.3.linux-amd64.tar.gz
-  sha256 65efbc80… from go.dev, extract to .toolchain/go, run
+  GOCACHE/GOPATH inside it; reinstall = download go1.27.4.linux-amd64.tar.gz
+  sha256 7226736c… from go.dev, extract to .toolchain/go, run
   `.toolchain/go/bin/go env -w GOCACHE=…/.toolchain/gocache
   GOPATH=…/.toolchain/gopath`). `/server` created: cmd/fusionone/main.go
   (boot: config → logging → pool → schema check → HTTP → graceful
@@ -6359,3 +6359,37 @@ Before: `session → store → financial-years → construct page request → fe
 1. **Migrations 0070+0071 NOT APPLIED** — the postgres admin credential fails 28B01 on every form (pooler 5432/6543, direct, unprefixed; tools/.env recreated verbatim from DEV_CREDENTIALS.md). When repaired: `bun run apply.ts`, update `RequiredSchemaVersion` to `0071_retire_analytics_workspace.sql`, then DELETE the parity oracle + machinery + workspace_test with the drop.
 2. The 13 exact-baseline analytics/reports assertions recover automatically once the canonical restore can run.
 3. dev.log: zero errors; the vite HMR websocket through the gateway is the known dev-mode limitation (production builds ship no websocket).
+
+### Security remediation milestone (2026-12-07) — govulncheck gate cleared
+- Reproduced the failing gate exactly (pinned govulncheck v1.10.0): 8 affecting
+  findings — 7 in `github.com/xuri/excelize/v2 v2.11.0` (GO-2026-6688,
+  GO-2026-6684, GO-2026-6680, GO-2026-6678, GO-2026-6677, GO-2026-6676,
+  GO-2026-6674) + 1 stdlib `net/http` GO-2026-6859 (CVE-2026-97054, HTTP/1
+  MaxBytesReader header race) under the go1.27.3 CI toolchain.
+- Remediation (narrowly scoped, no `-u ./...`): `server/go.mod` go directive
+  1.27.3 → **1.27.4** (fixes GO-2026-6859; CI follows via `go-version-file:
+  server/go.mod`); `excelize/v2 v2.11.0 → v2.11.1` (latest stable, 2026-11-02;
+  fixes all 16 of its advisories incl. the 7 affecting); `golang.org/x/crypto
+  v0.58.0 → v0.59.0` (min tagged fix for the module-level GO-2026-5932
+  openpgp advisory); forced indirect bumps only: mscfb v1.0.9, efp
+  v0.0.3-0.20260924042702-217b81952dec, x/net v0.62.0 (also clears its two
+  informational GO-2026-6860/6866), x/sync v0.25.0, x/sys v0.50.0, x/text
+  v0.44.0. `go mod tidy` + `go mod verify` clean; govulncheck now reports
+  zero findings of any kind.
+- Residual (documented, not affecting this codebase): 4 excelize advisories
+  published 2026-11-12..17 are fixed only in the unreleased v2.11.2 and are
+  read-path-only (`CalcCellValue`/`GetShapes`) — this server only writes
+  workbooks; re-check when v2.11.2 ships.
+- Toolchain references updated consistently (verify-server.sh,
+  build-linux-amd64.sh; this record's M3 reinstall hint; workflows already
+  track server/go.mod).
+- Excelize v2.11.1 compatibility defect found by the independent review and
+  fixed: v2.11.1 reordered the xlsxFont field serialization (family last),
+  which silently killed renderer.go's `<font>(<family)` OOXML patch —
+  styled fonts would have shipped without `<name>`. Fix: the renderer now
+  sets `excelize.Font{Family: k.fontName}` so every styled font serializes
+  `<name val="Calibri">` natively; patchOOXML's dead regex was replaced by
+  a loud guard (a name-less font element now fails the render), and
+  `TestWorkbookOOXMLConventions` pins the full ExcelJS read contract
+  (cp-prefixed lastModifiedBy, showGridLines="0", named fonts) on the final
+  workbook bytes. Full reports suite re-verified green after the change.

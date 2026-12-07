@@ -96,15 +96,15 @@ func RenderWorkbook(meta ReportMeta, dataset ReportDataset) ([]byte, error) {
 	return patchOOXML(buf.Bytes())
 }
 
-// fontNoNamePattern matches excelize font entries that omit the <name>
-// element (the styled fonts — the default font carries it from the
-// template).
-var fontNoNamePattern = regexp.MustCompile(`<font>(<family)`)
-
 // lastModifiedByPattern matches excelize's unprefixed lastModifiedBy
 // elements in all three shapes (paired with value, paired empty, and
 // self-closing).
 var lastModifiedByPattern = regexp.MustCompile(`<lastModifiedBy\s*(/?)\s*>([^<]*)(?:</lastModifiedBy>)?`)
+
+// fontElemPattern matches one <font>…</font> element of xl/styles.xml
+// (never the <fonts count="…"> container: a <font> element is <font> or
+// <font …> — a leading non-space character rules out <fonts>).
+var fontElemPattern = regexp.MustCompile(`(?s)<font(?:\s[^>]*)?>.*?</font>`)
 
 // patchOOXML normalizes the three excelize output quirks that diverge from
 // the reference (ExcelJS) conventions on the semantic read level:
@@ -113,8 +113,11 @@ var lastModifiedByPattern = regexp.MustCompile(`<lastModifiedBy\s*(/?)\s*>([^<]*
 //     prefix (ExcelJS's reader rejects the unprefixed form);
 //   - xl/worksheets/sheet*.xml: excelize writes showGridLines="false" —
 //     the OOXML boolean convention ExcelJS parses is "0";
-//   - xl/styles.xml: styled fonts omit <name val="…"/> — the name would
-//     read back as null instead of the theme's Calibri.
+//   - xl/styles.xml: every font element must carry <name val="…"/> — the
+//     renderer sets Font.Family (the name) natively since the v2.11.1
+//     upgrade, and the font guard below turns a future serialization
+//     regression into a loud failure instead of shipping name-less
+//     fonts that read back as null in the reference consumer.
 //
 // Other entries pass through unchanged.
 func patchOOXML(data []byte) ([]byte, error) {
@@ -164,7 +167,14 @@ func patchOOXML(data []byte) ([]byte, error) {
 		case isWorksheet:
 			content = bytes.ReplaceAll(content, []byte(`showGridLines="false"`), []byte(`showGridLines="0"`))
 		case entry.Name == "xl/styles.xml":
-			content = fontNoNamePattern.ReplaceAll(content, []byte(`<font><name val="Calibri"/>$1`))
+			// Loud guard, not a patch: every <font> element must carry a
+			// <name> child (see the contract above).
+			for _, font := range fontElemPattern.FindAll(content, -1) {
+				if !bytes.Contains(font, []byte("<name ")) {
+					_ = writer.Close()
+					return nil, fmt.Errorf("styles.xml font element without <name>: %.80s", font)
+				}
+			}
 		}
 		if _, err := target.Write(content); err != nil {
 			_ = writer.Close()
@@ -268,7 +278,11 @@ func (r *renderer) styleID(k styleCacheKey) (int, error) {
 		return id, nil
 	}
 	s := &excelize.Style{}
-	font := &excelize.Font{Size: k.size, Bold: k.bold, Italic: k.italic}
+	// Font.Family is the font NAME (it serializes <name val="…"/>): every
+	// styled font carries it natively — the ExcelJS read contract (a null
+	// font name) is satisfied at the source, and patchOOXML's font guard
+	// verifies it instead of patching it in after the fact.
+	font := &excelize.Font{Family: k.fontName, Size: k.size, Bold: k.bold, Italic: k.italic}
 	if k.color != "" {
 		font.Color = k.color
 	}
