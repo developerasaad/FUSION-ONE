@@ -144,25 +144,25 @@ func LoadSalesRegister(ctx context.Context, pool *database.Pool, fyID, from, to 
 	err := runReportRead(ctx, pool, []*stmt{{
 		name: "sales register sheet",
 		sql: `
-		SELECT s.date::text AS date, s.bill_number,
-		       COALESCE(pt.name, '—') AS customer,
-		       s.final_total AS total, s.paid AS received, s.due AS balance,
-		       CASE WHEN s.due <= 0 THEN 'Paid' WHEN s.paid > 0 THEN 'Partial' ELSE 'Unpaid' END AS status,
-		       COALESCE(agg.item_name, '—') AS item_name
-		  FROM public.sales s
-		  LEFT JOIN public.parties pt ON pt.id = s.party_id
-		  LEFT JOIN LATERAL (
-		    SELECT COALESCE(string_agg(
-		           CASE WHEN btrim(ii.brand || ' ' || ii.model) <> '' THEN btrim(ii.brand || ' ' || ii.model) END,
-		           ', ' ORDER BY si.inventory_item_id), '—') AS item_name
-		      FROM public.sale_items si
-		      LEFT JOIN public.inventory_items ii ON ii.id = si.inventory_item_id
-		     WHERE si.sale_id = s.id
-		  ) agg ON true
-		 WHERE s.financial_year_id = $1::uuid
-		   AND s.status = 'active'
-		   AND s.date >= $2::date AND s.date <= $3::date
-		 ORDER BY s.date ASC, s.bill_number ASC`,
+                SELECT s.date::text AS date, s.bill_number,
+                       COALESCE(pt.name, '—') AS customer,
+                       s.final_total AS total, s.paid AS received, s.due AS balance,
+                       CASE WHEN s.due <= 0 THEN 'Paid' WHEN s.paid > 0 THEN 'Partial' ELSE 'Unpaid' END AS status,
+                       COALESCE(agg.item_name, '—') AS item_name
+                  FROM public.sales s
+                  LEFT JOIN public.parties pt ON pt.id = s.party_id
+                  LEFT JOIN LATERAL (
+                    SELECT COALESCE(string_agg(
+                           CASE WHEN btrim(ii.brand || ' ' || ii.model) <> '' THEN btrim(ii.brand || ' ' || ii.model) END,
+                           ', ' ORDER BY si.inventory_item_id), '—') AS item_name
+                      FROM public.sale_items si
+                      LEFT JOIN public.inventory_items ii ON ii.id = si.inventory_item_id
+                     WHERE si.sale_id = s.id
+                  ) agg ON true
+                 WHERE s.financial_year_id = $1::uuid
+                   AND s.status = 'active'
+                   AND s.date >= $2::date AND s.date <= $3::date
+                 ORDER BY s.date ASC, s.bill_number ASC`,
 		args: []any{fyID, from, to},
 		scan: func(rows pgx.Rows) error {
 			for rows.Next() {
@@ -178,20 +178,20 @@ func LoadSalesRegister(ctx context.Context, pool *database.Pool, fyID, from, to 
 	}, {
 		name: "sales register item sheet",
 		sql: `
-		SELECT s.bill_number,
-		       COALESCE(NULLIF(btrim(ii.brand || ' ' || ii.model), ''), '—') AS item_name,
-		       COALESCE(NULLIF(btrim(ii.imei), ''), '—') AS imei,
-		       COALESCE(NULLIF(btrim(ii.ram_rom), ''), '—') AS ram_rom,
-		       COALESCE(NULLIF(btrim(ii.color), ''), '—') AS color,
-		       si.sold_price AS sale_value
-		  FROM public.sale_items si
-		  JOIN public.sales s ON s.id = si.sale_id
-		  LEFT JOIN public.inventory_items ii ON ii.id = si.inventory_item_id
-		 WHERE s.financial_year_id = $1::uuid
-		   AND s.status = 'active'
-		   AND s.date >= $2::date AND s.date <= $3::date
-		 ORDER BY s.bill_number ASC,
-		          COALESCE(NULLIF(btrim(ii.brand || ' ' || ii.model), ''), '—') ASC`,
+                SELECT s.bill_number,
+                       COALESCE(NULLIF(btrim(ii.brand || ' ' || ii.model), ''), '—') AS item_name,
+                       COALESCE(NULLIF(btrim(ii.imei), ''), '—') AS imei,
+                       COALESCE(NULLIF(btrim(ii.ram_rom), ''), '—') AS ram_rom,
+                       COALESCE(NULLIF(btrim(ii.color), ''), '—') AS color,
+                       si.sold_price AS sale_value
+                  FROM public.sale_items si
+                  JOIN public.sales s ON s.id = si.sale_id
+                  LEFT JOIN public.inventory_items ii ON ii.id = si.inventory_item_id
+                 WHERE s.financial_year_id = $1::uuid
+                   AND s.status = 'active'
+                   AND s.date >= $2::date AND s.date <= $3::date
+                 ORDER BY s.bill_number ASC,
+                          COALESCE(NULLIF(btrim(ii.brand || ' ' || ii.model), ''), '—') ASC`,
 		args: []any{fyID, from, to},
 		scan: func(rows pgx.Rows) error {
 			for rows.Next() {
@@ -236,24 +236,24 @@ type MoneyRegisterData struct {
 
 // ledgerTypeSQL is the retired LedgerTransactionType mapping in SQL.
 const ledgerTypeSQL = `CASE t.reference_type
-	WHEN 'transfer' THEN 'Account Transfer'
-	WHEN 'opening_balance' THEN 'Opening Balance'
-	WHEN 'add_funds' THEN 'Funds Added'
-	WHEN 'sale_cancelled' THEN 'Cancellation Reversal'
-	WHEN 'sale' THEN 'Sale Payment'
-	WHEN 'purchase' THEN 'Purchase Payment'
-	WHEN 'payment_in' THEN 'Payment In'
-	ELSE 'Payment Out' END`
+        WHEN 'transfer' THEN 'Account Transfer'
+        WHEN 'opening_balance' THEN 'Opening Balance'
+        WHEN 'add_funds' THEN 'Funds Added'
+        WHEN 'sale_cancelled' THEN 'Cancellation Reversal'
+        WHEN 'sale' THEN 'Sale Payment'
+        WHEN 'purchase' THEN 'Purchase Payment'
+        WHEN 'payment_in' THEN 'Payment In'
+        ELSE 'Payment Out' END`
 
 // receiptNoSQL derives the deterministic receipt number of a payment
 // movement (RCP-{IN|OUT}-{YYYYMMDD}-{id8}) — the SAME convention the
 // receipt documents use.
 const receiptNoSQL = `CASE
-	WHEN t.reference_type = 'payment_in' THEN
-		'RCP-IN-' || to_char(t.date, 'YYYYMMDD') || left(replace(upper(t.reference_id::text), '-', ''), 8)
-	WHEN t.reference_type = 'payment_out' THEN
-		'RCP-OUT-' || to_char(t.date, 'YYYYMMDD') || left(replace(upper(t.reference_id::text), '-', ''), 8)
-	ELSE '—' END`
+        WHEN t.reference_type = 'payment_in' THEN
+                'RCP-IN-' || to_char(t.date, 'YYYYMMDD') || left(replace(upper(t.reference_id::text), '-', ''), 8)
+        WHEN t.reference_type = 'payment_out' THEN
+                'RCP-OUT-' || to_char(t.date, 'YYYYMMDD') || left(replace(upper(t.reference_id::text), '-', ''), 8)
+        ELSE '—' END`
 
 // LoadMoneyRegister loads the authoritative account ledger
 // period-filtered with the retired label rules. Internal account
@@ -262,49 +262,49 @@ const receiptNoSQL = `CASE
 func LoadMoneyRegister(ctx context.Context, pool *database.Pool, fyID, from, to string) (*MoneyRegisterData, error) {
 	out := &MoneyRegisterData{}
 	rowsSQL := `
-		SELECT t.date::text AS date,` + ledgerTypeSQL + ` AS transaction_type,
-		       CASE
-		         WHEN t.reference_type = 'payment_in'  THEN COALESCE(ppi.name, '—')
-		         WHEN t.reference_type = 'payment_out' THEN COALESCE(ppo.name, '—')
-		         WHEN t.reference_type IN ('sale', 'sale_cancelled') THEN COALESCE(pslp.name, '—')
-		         WHEN t.reference_type = 'purchase' THEN COALESCE(ppup.name, '—')
-		         ELSE '—'
-		       END AS party,` + "\n" + receiptNoSQL + ` AS reference_no,
-		       CASE
-		         WHEN t.reference_type = 'payment_in'  THEN COALESCE(psl2.bill_number, '—')
-		         WHEN t.reference_type = 'payment_out' THEN COALESCE(ppu2.bill_number, '—')
-		         WHEN t.reference_type IN ('sale', 'sale_cancelled') THEN COALESCE(psl.bill_number, '—')
-		         WHEN t.reference_type = 'purchase' THEN COALESCE(ppu.bill_number, '—')
-		         ELSE '—'
-		       END AS related_bill,
-		       COALESCE(ba.name, '—') AS account,
-		       COALESCE(pm.name, CASE WHEN ba.is_cash THEN 'Cash' ELSE '—' END) AS payment_mode,
-		       CASE WHEN t.type = 'credit' THEN t.amount ELSE NULL END AS money_in,
-		       CASE WHEN t.type = 'debit'  THEN t.amount ELSE NULL END AS money_out,
-		       (t.reference_type IN ('transfer', 'opening_balance')) AS internal
-		  FROM public.account_transactions t
-		  LEFT JOIN public.bank_accounts ba ON ba.id = t.bank_account_id
-		  LEFT JOIN public.payment_modes pm ON pm.id = t.payment_mode_id
-		  LEFT JOIN public.payments_in pin ON pin.id = t.reference_id
-		  LEFT JOIN public.payments_out pout ON pout.id = t.reference_id
-		  LEFT JOIN public.parties ppi ON ppi.id = pin.party_id
-		  LEFT JOIN public.parties ppo ON ppo.id = pout.party_id
-		  LEFT JOIN public.sales psl ON psl.id = t.reference_id
-		  LEFT JOIN public.parties pslp ON pslp.id = psl.party_id
-		  LEFT JOIN public.purchases ppu ON ppu.id = t.reference_id
-		  LEFT JOIN public.parties ppup ON ppup.id = ppu.party_id
-		  LEFT JOIN public.sales psl2 ON psl2.id = pin.sale_id
-		  LEFT JOIN public.purchases ppu2 ON ppu2.id = pout.purchase_id
-		 WHERE t.financial_year_id = $1::uuid
-		   AND t.date >= $2::date AND t.date <= $3::date
-		 ORDER BY t.date ASC,` + "\n" + ledgerTypeSQL + ` ASC,
-		       CASE
-		         WHEN t.reference_type = 'payment_in'  THEN COALESCE(psl2.bill_number, '—')
-		         WHEN t.reference_type = 'payment_out' THEN COALESCE(ppu2.bill_number, '—')
-		         WHEN t.reference_type IN ('sale', 'sale_cancelled') THEN COALESCE(psl.bill_number, '—')
-		         WHEN t.reference_type = 'purchase' THEN COALESCE(ppu.bill_number, '—')
-		         ELSE '—'
-		       END ASC`
+                SELECT t.date::text AS date,` + ledgerTypeSQL + ` AS transaction_type,
+                       CASE
+                         WHEN t.reference_type = 'payment_in'  THEN COALESCE(ppi.name, '—')
+                         WHEN t.reference_type = 'payment_out' THEN COALESCE(ppo.name, '—')
+                         WHEN t.reference_type IN ('sale', 'sale_cancelled') THEN COALESCE(pslp.name, '—')
+                         WHEN t.reference_type = 'purchase' THEN COALESCE(ppup.name, '—')
+                         ELSE '—'
+                       END AS party,` + "\n" + receiptNoSQL + ` AS reference_no,
+                       CASE
+                         WHEN t.reference_type = 'payment_in'  THEN COALESCE(psl2.bill_number, '—')
+                         WHEN t.reference_type = 'payment_out' THEN COALESCE(ppu2.bill_number, '—')
+                         WHEN t.reference_type IN ('sale', 'sale_cancelled') THEN COALESCE(psl.bill_number, '—')
+                         WHEN t.reference_type = 'purchase' THEN COALESCE(ppu.bill_number, '—')
+                         ELSE '—'
+                       END AS related_bill,
+                       COALESCE(ba.name, '—') AS account,
+                       COALESCE(pm.name, CASE WHEN ba.is_cash THEN 'Cash' ELSE '—' END) AS payment_mode,
+                       CASE WHEN t.type = 'credit' THEN t.amount ELSE NULL END AS money_in,
+                       CASE WHEN t.type = 'debit'  THEN t.amount ELSE NULL END AS money_out,
+                       (t.reference_type IN ('transfer', 'opening_balance')) AS internal
+                  FROM public.account_transactions t
+                  LEFT JOIN public.bank_accounts ba ON ba.id = t.bank_account_id
+                  LEFT JOIN public.payment_modes pm ON pm.id = t.payment_mode_id
+                  LEFT JOIN public.payments_in pin ON pin.id = t.reference_id
+                  LEFT JOIN public.payments_out pout ON pout.id = t.reference_id
+                  LEFT JOIN public.parties ppi ON ppi.id = pin.party_id
+                  LEFT JOIN public.parties ppo ON ppo.id = pout.party_id
+                  LEFT JOIN public.sales psl ON psl.id = t.reference_id
+                  LEFT JOIN public.parties pslp ON pslp.id = psl.party_id
+                  LEFT JOIN public.purchases ppu ON ppu.id = t.reference_id
+                  LEFT JOIN public.parties ppup ON ppup.id = ppu.party_id
+                  LEFT JOIN public.sales psl2 ON psl2.id = pin.sale_id
+                  LEFT JOIN public.purchases ppu2 ON ppu2.id = pout.purchase_id
+                 WHERE t.financial_year_id = $1::uuid
+                   AND t.date >= $2::date AND t.date <= $3::date
+                 ORDER BY t.date ASC,` + "\n" + ledgerTypeSQL + ` ASC,
+                       CASE
+                         WHEN t.reference_type = 'payment_in'  THEN COALESCE(psl2.bill_number, '—')
+                         WHEN t.reference_type = 'payment_out' THEN COALESCE(ppu2.bill_number, '—')
+                         WHEN t.reference_type IN ('sale', 'sale_cancelled') THEN COALESCE(psl.bill_number, '—')
+                         WHEN t.reference_type = 'purchase' THEN COALESCE(ppu.bill_number, '—')
+                         ELSE '—'
+                       END ASC`
 	err := runReportRead(ctx, pool, []*stmt{{
 		name: "money register rows",
 		sql:  rowsSQL,
@@ -323,11 +323,11 @@ func LoadMoneyRegister(ctx context.Context, pool *database.Pool, fyID, from, to 
 	}, {
 		name: "money register totals",
 		sql: `
-		SELECT COALESCE(sum(t.amount) FILTER (WHERE t.type = 'credit' AND t.reference_type NOT IN ('transfer', 'opening_balance')), 0),
-		       COALESCE(sum(t.amount) FILTER (WHERE t.type = 'debit' AND t.reference_type NOT IN ('transfer', 'opening_balance')), 0)
-		  FROM public.account_transactions t
-		 WHERE t.financial_year_id = $1::uuid
-		   AND t.date >= $2::date AND t.date <= $3::date`,
+                SELECT COALESCE(sum(t.amount) FILTER (WHERE t.type = 'credit' AND t.reference_type NOT IN ('transfer', 'opening_balance')), 0),
+                       COALESCE(sum(t.amount) FILTER (WHERE t.type = 'debit' AND t.reference_type NOT IN ('transfer', 'opening_balance')), 0)
+                  FROM public.account_transactions t
+                 WHERE t.financial_year_id = $1::uuid
+                   AND t.date >= $2::date AND t.date <= $3::date`,
 		args: []any{fyID, from, to},
 		scan: onlyOne(func(row pgx.Row) error {
 			return row.Scan(&out.BusinessIn, &out.BusinessOut)
@@ -369,27 +369,27 @@ type InventoryData struct {
 // inventorySelect is the shared projection: every canonical device with
 // its earliest active sale of the selected FY.
 const inventorySelect = `
-	SELECT inv.brand, inv.model, inv.imei,
-	       COALESCE(inv.ram_rom, ''), COALESCE(inv.color, ''),
-	       inv.created_at::date::text AS acquired,
-	       inv.purchase_price AS cost,
-	       inv.source, inv.status,
-	       COALESCE(sr.bill_number, '—') AS sale_bill,
-	       COALESCE(sr.date::text, '') AS sale_date
-	  FROM public.inventory_items inv
-	  LEFT JOIN LATERAL (
-	    SELECT s.bill_number, s.date
-	      FROM public.sale_items si
-	      JOIN public.sales s ON s.id = si.sale_id
-	     WHERE si.inventory_item_id = inv.id
-	       AND s.status = 'active'
-	       AND s.financial_year_id = $1::uuid
-	     ORDER BY s.date ASC, s.bill_number ASC, s.id ASC
-	     LIMIT 1
-	  ) sr ON true`
+        SELECT inv.brand, inv.model, inv.imei,
+               COALESCE(inv.ram_rom, ''), COALESCE(inv.color, ''),
+               inv.created_at::date::text AS acquired,
+               inv.purchase_price AS cost,
+               inv.source, inv.status,
+               COALESCE(sr.bill_number, '—') AS sale_bill,
+               COALESCE(sr.date::text, '') AS sale_date
+          FROM public.inventory_items inv
+          LEFT JOIN LATERAL (
+            SELECT s.bill_number, s.date
+              FROM public.sale_items si
+              JOIN public.sales s ON s.id = si.sale_id
+             WHERE si.inventory_item_id = inv.id
+               AND s.status = 'active'
+               AND s.financial_year_id = $1::uuid
+             ORDER BY s.date ASC, s.bill_number ASC, s.id ASC
+             LIMIT 1
+          ) sr ON true`
 
 const inventoryOrder = `
-	 ORDER BY inv.created_at::date ASC, (inv.brand || ' ' || inv.model) ASC`
+         ORDER BY inv.created_at::date ASC, (inv.brand || ' ' || inv.model) ASC`
 
 func scanInventoryRows(rows pgx.Rows, out *[]InventoryDocRow) error {
 	for rows.Next() {
@@ -418,9 +418,9 @@ func LoadInventorySnapshot(ctx context.Context, pool *database.Pool, fyID string
 	}, {
 		name: "inventory snapshot valuation",
 		sql: `
-		SELECT count(*), COALESCE(sum(inv.purchase_price), 0)
-		  FROM public.inventory_items inv
-		 WHERE inv.status = 'in_stock'`,
+                SELECT count(*), COALESCE(sum(inv.purchase_price), 0)
+                  FROM public.inventory_items inv
+                 WHERE inv.status = 'in_stock'`,
 		args: nil,
 		scan: onlyOne(func(row pgx.Row) error {
 			return row.Scan(&out.InStockUnits, &out.InStockCost)
@@ -435,12 +435,16 @@ func LoadInventorySnapshot(ctx context.Context, pool *database.Pool, fyID string
 // LoadInventoryAcquisitions loads the devices whose OWN acquisition
 // timestamp falls in the period (a canonical device counts at its OWN
 // created_at — never double-counted) plus the current in-stock valuation.
+// The period filter is a WHERE restriction (NOT part of the lateral join's
+// ON clause: a LEFT JOIN's ON condition only gates the joined side, so an
+// appended AND after `sr ON true` filtered nothing and returned every
+// device for every period).
 func LoadInventoryAcquisitions(ctx context.Context, pool *database.Pool, fyID, from, to string) (*InventoryData, error) {
 	out := &InventoryData{}
 	err := runReportRead(ctx, pool, []*stmt{{
 		name: "inventory acquisitions rows",
 		sql: inventorySelect + `
-		   AND inv.created_at::date >= $2::date AND inv.created_at::date <= $3::date` + inventoryOrder,
+                  WHERE inv.created_at::date >= $2::date AND inv.created_at::date <= $3::date` + inventoryOrder,
 		args: []any{fyID, from, to},
 		scan: func(rows pgx.Rows) error {
 			return scanInventoryRows(rows, &out.Rows)
@@ -448,9 +452,9 @@ func LoadInventoryAcquisitions(ctx context.Context, pool *database.Pool, fyID, f
 	}, {
 		name: "inventory acquisitions valuation",
 		sql: `
-		SELECT count(*), COALESCE(sum(inv.purchase_price), 0)
-		  FROM public.inventory_items inv
-		 WHERE inv.status = 'in_stock'`,
+                SELECT count(*), COALESCE(sum(inv.purchase_price), 0)
+                  FROM public.inventory_items inv
+                 WHERE inv.status = 'in_stock'`,
 		args: nil,
 		scan: onlyOne(func(row pgx.Row) error {
 			return row.Scan(&out.InStockUnits, &out.InStockCost)
@@ -500,26 +504,26 @@ func LoadPurchaseRegister(ctx context.Context, pool *database.Pool, fyID, from, 
 	err := runReportRead(ctx, pool, []*stmt{{
 		name: "purchase register sheet",
 		sql: `
-		SELECT pu.date::text AS date, pu.bill_number,
-		       COALESCE(pt.name, '—') AS supplier,
-		       COALESCE(agg.item_name, '—') AS item_name,
-		       pu.total, pu.paid, pu.due,
-		       CASE WHEN pu.due <= 0 THEN 'Paid' WHEN pu.paid > 0 THEN 'Partial' ELSE 'Unpaid' END AS status
-		  FROM public.purchases pu` + vpgR + `
-		  LEFT JOIN public.parties pt ON pt.id = pu.party_id
-		  LEFT JOIN LATERAL (
-		    SELECT COALESCE(string_agg(
-		           CASE WHEN btrim(ii.brand || ' ' || ii.model) <> '' THEN btrim(ii.brand || ' ' || ii.model) END,
-		           ', ' ORDER BY pi.inventory_item_id), '—') AS item_name
-		      FROM public.purchase_items pi
-		      LEFT JOIN public.inventory_items ii ON ii.id = pi.inventory_item_id
-		     WHERE pi.purchase_id = pu.id
-		  ) agg ON true
-		 WHERE pu.financial_year_id = $1::uuid
-		   AND pu.status = 'active'
-		   AND NOT vpg.virtual
-		   AND pu.date >= $2::date AND pu.date <= $3::date
-		 ORDER BY pu.date ASC, pu.bill_number ASC`,
+                SELECT pu.date::text AS date, pu.bill_number,
+                       COALESCE(pt.name, '—') AS supplier,
+                       COALESCE(agg.item_name, '—') AS item_name,
+                       pu.total, pu.paid, pu.due,
+                       CASE WHEN pu.due <= 0 THEN 'Paid' WHEN pu.paid > 0 THEN 'Partial' ELSE 'Unpaid' END AS status
+                  FROM public.purchases pu` + vpgR + `
+                  LEFT JOIN public.parties pt ON pt.id = pu.party_id
+                  LEFT JOIN LATERAL (
+                    SELECT COALESCE(string_agg(
+                           CASE WHEN btrim(ii.brand || ' ' || ii.model) <> '' THEN btrim(ii.brand || ' ' || ii.model) END,
+                           ', ' ORDER BY pi.inventory_item_id), '—') AS item_name
+                      FROM public.purchase_items pi
+                      LEFT JOIN public.inventory_items ii ON ii.id = pi.inventory_item_id
+                     WHERE pi.purchase_id = pu.id
+                  ) agg ON true
+                 WHERE pu.financial_year_id = $1::uuid
+                   AND pu.status = 'active'
+                   AND NOT vpg.virtual
+                   AND pu.date >= $2::date AND pu.date <= $3::date
+                 ORDER BY pu.date ASC, pu.bill_number ASC`,
 		args: []any{fyID, from, to},
 		scan: func(rows pgx.Rows) error {
 			for rows.Next() {
@@ -535,21 +539,21 @@ func LoadPurchaseRegister(ctx context.Context, pool *database.Pool, fyID, from, 
 	}, {
 		name: "purchase register item sheet",
 		sql: `
-		SELECT pu.bill_number,
-		       COALESCE(NULLIF(btrim(ii.brand || ' ' || ii.model), ''), '—') AS item_name,
-		       COALESCE(NULLIF(btrim(ii.imei), ''), '—') AS imei,
-		       COALESCE(NULLIF(btrim(ii.ram_rom), ''), '—') AS ram_rom,
-		       COALESCE(NULLIF(btrim(ii.color), ''), '—') AS color,
-		       pi.item_cost
-		  FROM public.purchase_items pi
-		  JOIN public.purchases pu ON pu.id = pi.purchase_id` + vpgR + `
-		  LEFT JOIN public.inventory_items ii ON ii.id = pi.inventory_item_id
-		 WHERE pu.financial_year_id = $1::uuid
-		   AND pu.status = 'active'
-		   AND NOT vpg.virtual
-		   AND pu.date >= $2::date AND pu.date <= $3::date
-		 ORDER BY pu.bill_number ASC,
-		          COALESCE(NULLIF(btrim(ii.brand || ' ' || ii.model), ''), '—') ASC`,
+                SELECT pu.bill_number,
+                       COALESCE(NULLIF(btrim(ii.brand || ' ' || ii.model), ''), '—') AS item_name,
+                       COALESCE(NULLIF(btrim(ii.imei), ''), '—') AS imei,
+                       COALESCE(NULLIF(btrim(ii.ram_rom), ''), '—') AS ram_rom,
+                       COALESCE(NULLIF(btrim(ii.color), ''), '—') AS color,
+                       pi.item_cost
+                  FROM public.purchase_items pi
+                  JOIN public.purchases pu ON pu.id = pi.purchase_id` + vpgR + `
+                  LEFT JOIN public.inventory_items ii ON ii.id = pi.inventory_item_id
+                 WHERE pu.financial_year_id = $1::uuid
+                   AND pu.status = 'active'
+                   AND NOT vpg.virtual
+                   AND pu.date >= $2::date AND pu.date <= $3::date
+                 ORDER BY pu.bill_number ASC,
+                          COALESCE(NULLIF(btrim(ii.brand || ' ' || ii.model), ''), '—') ASC`,
 		args: []any{fyID, from, to},
 		scan: func(rows pgx.Rows) error {
 			for rows.Next() {

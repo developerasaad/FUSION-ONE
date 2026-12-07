@@ -34,30 +34,31 @@ type branding struct {
 // recorded as the composition's branding stage.
 func loadBranding(ctx context.Context, store *Store, assets *brandingcache.Assets) branding {
 	fetchStart := time.Now()
-	var (
-		wg      sync.WaitGroup
-		out     branding
-		logoKey string
-		sigKey  string
-	)
+	var logoKey, sigKey string
 	if store != nil {
 		logoKey = deref(store.LogoKey)
 		sigKey = deref(store.SignatureKey)
 	}
+	// The two loads run in parallel into goroutine-LOCAL results that are
+	// joined after Wait — the previous shape wrote the shared `degraded`
+	// field from both goroutines (a data race under -race).
+	var (
+		wg                        sync.WaitGroup
+		logo, signature           []byte
+		logoDegraded, sigDegraded bool
+	)
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		out.logo, out.degraded = loadBrandingImage(ctx, assets, logoKey)
+		logo, logoDegraded = loadBrandingImage(ctx, assets, logoKey)
 	}()
 	go func() {
 		defer wg.Done()
-		var sigDegraded bool
-		out.signature, sigDegraded = loadBrandingImage(ctx, assets, sigKey)
-		out.degraded = out.degraded || sigDegraded
+		signature, sigDegraded = loadBrandingImage(ctx, assets, sigKey)
 	}()
 	wg.Wait()
 	stageTimingsFrom(ctx).addBranding(time.Since(fetchStart))
-	return out
+	return branding{logo: logo, signature: signature, degraded: logoDegraded || sigDegraded}
 }
 
 // loadBrandingImage loads one image through the cache by its immutable

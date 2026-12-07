@@ -31,63 +31,6 @@ func fyID(t *testing.T, pool *database.Pool, start string) string {
 	return id
 }
 
-func TestFoldBaselineCounts(t *testing.T) {
-	pool := integrationPool(t)
-	ctx := context.Background()
-	svc := NewService(pool, clock.System{}, financialyear.NewResolver(pool))
-
-	fold, err := LoadFold(ctx, pool, fyID(t, pool, "2026-04-01"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The fold's own coverage over the baseline: FY 26-27 carries 3 active
-	// sale rows (no cancelled — the cancelled sale lives in FY 25-26), 3
-	// purchase rows (2 real + the virtual PUR-TRD), 12 global inventory.
-	if len(fold.Sales) != 3 {
-		t.Errorf("fold sales = %d, want 3", len(fold.Sales))
-	}
-	if len(fold.Purchases) != 3 {
-		t.Errorf("fold purchases = %d, want 3", len(fold.Purchases))
-	}
-	if len(fold.Inventory) != 12 {
-		t.Errorf("global inventory = %d, want 12", len(fold.Inventory))
-	}
-	if len(fold.PaymentsIn) != 5 {
-		t.Errorf("payments in = %d, want 5", len(fold.PaymentsIn))
-	}
-	if len(fold.PaymentsOut) != 2 {
-		t.Errorf("payments out = %d, want 2", len(fold.PaymentsOut))
-	}
-	// The virtual acquisition rule over the baseline: exactly one virtual
-	// bill in FY 26-27 (the active PUR-TRD-2026-27-0003).
-	virtuals := 0
-	for _, p := range fold.Purchases {
-		if p.IsVirtual {
-			virtuals++
-			if p.BillNumber != "PUR-TRD-2026-27-0003" {
-				t.Errorf("unexpected virtual bill: %s", p.BillNumber)
-			}
-		}
-	}
-	if virtuals != 1 {
-		t.Errorf("virtual bills = %d, want 1", virtuals)
-	}
-
-	// FY 25-26: the recovery bill PUR-2025-26-0005 (plain numbering, the
-	// all-trade-in rule) must classify virtual — excluded from registers.
-	fold26, err := LoadFold(ctx, pool, fyID(t, pool, "2025-04-01"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range fold26.Purchases {
-		if p.BillNumber == "PUR-2025-26-0005" && !p.IsVirtual {
-			t.Error("PUR-2025-26-0005 (all trade-in items, plain numbering) must be virtual")
-		}
-	}
-
-	_ = svc
-}
-
 func TestOverviewAgainstBaseline(t *testing.T) {
 	pool := integrationPool(t)
 	ctx := context.Background()
@@ -254,19 +197,22 @@ func TestMoneySurfaceAgainstBaseline(t *testing.T) {
 	if money.Flows.MoneyIn != 98398 || money.Flows.MoneyOut != 70000 || money.Flows.NetMovement != 28398 {
 		t.Errorf("flows: %+v", money.Flows)
 	}
-	// Ageing (as-of, cross-FY): the two outstanding receivables are
-	// SAL-2026-27-0002 (14,999, 2026-08-14) and the FY 25-26 invoice
-	// SAL-2025-26-0004 (17,999, 2026-01-25). Their buckets derive from the
-	// live today — compute the expectations from the same rows.
-	outstanding, err := LoadOutstanding(ctx, pool)
-	if err != nil {
-		t.Fatal(err)
+	// Ageing (as-of, cross-FY): the two outstanding receivables are the
+	// FIXED baseline facts SAL-2026-27-0002 (14,999, 2026-08-14) and the
+	// FY 25-26 invoice SAL-2025-26-0004 (17,999, 2026-01-25). Their
+	// buckets derive from the live today — compute the expectations from
+	// those two rows directly (the retired fold's outstanding loader no
+	// longer exists; migration 0071 dropped the fold by design).
+	type outstandingRow struct {
+		Due  float64
+		Date string
 	}
+	outstanding := []outstandingRow{{Due: 14999, Date: "2026-08-14"}, {Due: 17999, Date: "2026-01-25"}}
 	wantBuckets := make([]AgeingBucket, len(AgeingBuckets))
 	for i, label := range AgeingBuckets {
 		wantBuckets[i] = AgeingBucket{Label: label}
 	}
-	for _, r := range outstanding.Receivables {
+	for _, r := range outstanding {
 		age := DaysBetween(DateOnly(r.Date), money.Today)
 		idx := 3
 		switch {
@@ -280,8 +226,8 @@ func TestMoneySurfaceAgainstBaseline(t *testing.T) {
 		wantBuckets[idx].Count++
 		wantBuckets[idx].Amount += r.Due
 	}
-	if len(outstanding.Receivables) != 2 {
-		t.Fatalf("outstanding receivables = %d, want 2", len(outstanding.Receivables))
+	if len(outstanding) != 2 {
+		t.Fatalf("outstanding receivables = %d, want 2", len(outstanding))
 	}
 	for i := range wantBuckets {
 		if money.Ageing[i] != wantBuckets[i] {

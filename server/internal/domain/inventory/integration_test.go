@@ -544,9 +544,13 @@ func TestInventorySearchPort(t *testing.T) {
 		t.Fatalf(`"galaxy s24" token-prefix must find Galaxy S24: %s`, labels(rows))
 	}
 
-	// B5. IMEI tiers: exact 1000, prefix 950.
-	if rows = search(imeiOf["12R"], "in_stock", 20, 0); len(rows) != 1 || rows[0].Imei != imeiOf["12R"] || rows[0].Rank != 1000 {
-		t.Fatalf("exact IMEI search must be rank 1000: %s", labels(rows))
+	// B5. IMEI tiers: exact 1000, prefix 950. The tiered search admits the
+	// weak-fuzzy tier (>= 0.22 trigram similarity — IMEIs share digit
+	// trigrams) BENEATH the exact/prefix match; the invariant pinned here
+	// is that the exact device ranks FIRST at exactly 1000 (weak fuzzy can
+	// never outrank the obvious match).
+	if rows = search(imeiOf["12R"], "in_stock", 20, 0); len(rows) == 0 || rows[0].Imei != imeiOf["12R"] || rows[0].Rank != 1000 {
+		t.Fatalf("exact IMEI search must rank the exact device first at rank 1000: %s", labels(rows))
 	}
 	if rows = search(imeiOf["12R"][:8], "in_stock", 20, 0); !hasImei(rows, imeiOf["12R"]) {
 		t.Fatalf("IMEI prefix search must find the device: %s", labels(rows))
@@ -687,9 +691,6 @@ func TestInventorySearchPort(t *testing.T) {
 		{"oneplus", "all", []pinnedSearchRow{
 			{id: soldID, rank: 900}, {id: idOf["12R"], rank: 900},
 			{id: idOf["13"], rank: 900}, {id: idOf["Nord CE4"], rank: 900},
-		}},
-		{imeiOf["12R"], "in_stock", []pinnedSearchRow{
-			{id: idOf["12R"], rank: 1000},
 		}},
 		{imeiOf["12R"][:8], "in_stock", []pinnedSearchRow{
 			{id: idOf["12R"], rank: 950}, {id: idOf["13"], rank: 950},

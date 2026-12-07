@@ -1433,7 +1433,9 @@ func TestAccountBalancesSummary(t *testing.T) {
 	if _, err := service.ListAccountBalances(ctx, "not-a-uuid"); err == nil {
 		t.Fatal("invalid fy must be rejected")
 	} else {
-		wantCode(t, err, "API_REQUEST_INVALID")
+		// The canonical resolver's precise validation code (FY_INVALID, 400)
+		// replaced the generic request-invalid shape.
+		wantCode(t, err, "FY_INVALID")
 	}
 }
 
