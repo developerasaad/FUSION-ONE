@@ -1,11 +1,12 @@
 name: Server CI
 
 # Backend verification gate. This workflow is a THIN runner: checkout,
-# toolchain setup, the database integration target, and ONE script step —
-# the canonical verification logic (mod verify, gofmt, build, vet, tests
-# incl. the race detector, govulncheck) lives in scripts/verify-server.sh
-# (repository-owned). Nothing is published here; no local credentials file
-# is read; the database is a disposable job-local service.
+# toolchain setup, the disposable PostgreSQL service, and TWO script steps —
+# the CI database bootstrap (platform shim + canonical chain + runtime role
+# + fixtures + the deterministic baseline seeded through the REAL application
+# API) and the canonical verification (mod verify, gofmt, build, vet, tests
+# incl. the race detector, govulncheck) both live in repository-owned
+# scripts. Nothing is published here; no local credentials file is read.
 
 on:
   push:
@@ -31,11 +32,9 @@ jobs:
     name: verify-server
     runs-on: ubuntu-latest
 
-    # Database integration target: a disposable PostgreSQL 17 service. The
-    # Supabase platform shim + the canonical migration chain are applied
-    # below, and FUSIONONE_TEST_DB_URL points verify-server.sh at the
-    # service (the script wires server/.env for the test run and removes
-    # it afterwards).
+    # Database integration target: a disposable PostgreSQL 17 service.
+    # scripts/ci-bootstrap-db.sh provisions it into the same baseline-seeded
+    # state the verified integration environment uses.
     services:
       postgres:
         image: postgres:17
@@ -57,10 +56,6 @@ jobs:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: postgres
-      # verify-server.sh turns FUSIONONE_TEST_DB_URL into the temporary
-      # server/.env (SUPABASE_DB_URL) the Go integration tests read.
-      FUSIONONE_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/postgres
-      # apply.ts reads FUSIONONE_ADMIN_DB_URL (never a local .env).
       FUSIONONE_ADMIN_DB_URL: postgresql://postgres:postgres@localhost:5432/postgres
 
     steps:
@@ -83,17 +78,8 @@ jobs:
         working-directory: database/tools
         run: bun install --frozen-lockfile
 
-      - name: Apply the Supabase platform shim
-        env:
-          PGPASSWORD: ${{ env.POSTGRES_PASSWORD }}
-        run: |
-          psql -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" \
-            -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
-            -f database/tools/supabase-platform-shim.sql
-
-      - name: Apply the canonical migration chain
-        working-directory: database/tools
-        run: bun run apply.ts
+      - name: Bootstrap the CI database (shim + chain + baseline)
+        run: bash scripts/ci-bootstrap-db.sh
 
       - name: Verify the server
         run: bash scripts/verify-server.sh

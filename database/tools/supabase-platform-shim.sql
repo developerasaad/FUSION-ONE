@@ -109,8 +109,10 @@ GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 
 -- ── The Supabase platform session defaults ───────────────────────────────────
--- Supabase databases ship with search_path = '"$user", public, extensions'
--- so unqualified contrib-function calls (similarity, gen_random_bytes, …)
--- resolve from the extensions schema. Applications queries rely on this
--- platform default; mirror it for the isolated local database.
-ALTER DATABASE postgres SET search_path TO '"$user", public, extensions';
+-- Supabase databases ship with a session search_path in which unqualified
+-- contrib-function calls (similarity, gen_random_bytes, …) resolve from
+-- the extensions schema; application queries rely on that platform
+-- default. The literal '"$user", …' form interacts badly with the
+-- postgres.js/pooler layer (it arrives double-quoted), so the shim sets
+-- the equivalent effective order directly.
+ALTER DATABASE postgres SET search_path TO public, extensions;

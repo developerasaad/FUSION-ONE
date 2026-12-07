@@ -13,10 +13,10 @@ name: Server release
 # script's own idempotency handles concurrent runs, and a
 # cancel-in-progress group could kill the desktop workflow's run.
 #
-# The database integration target (postgres service + shim + migration
-# chain + FUSIONONE_TEST_DB_URL) is here because verification includes the
-# database integration suites — without it they would fail loudly and no
-# artifact could ever be released.
+# The database integration target (scripts/ci-bootstrap-db.sh: postgres
+# service + platform shim + canonical chain + the deterministic baseline)
+# is here because verification includes the database integration suites —
+# without it they would fail loudly and no artifact could ever be released.
 
 on:
   push:
@@ -57,7 +57,6 @@ jobs:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: postgres
-      FUSIONONE_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/postgres
       FUSIONONE_ADMIN_DB_URL: postgresql://postgres:postgres@localhost:5432/postgres
 
     steps:
@@ -83,17 +82,8 @@ jobs:
         working-directory: database/tools
         run: bun install --frozen-lockfile
 
-      - name: Apply the Supabase platform shim
-        env:
-          PGPASSWORD: ${{ env.POSTGRES_PASSWORD }}
-        run: |
-          psql -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" \
-            -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
-            -f database/tools/supabase-platform-shim.sql
-
-      - name: Apply the canonical migration chain
-        working-directory: database/tools
-        run: bun run apply.ts
+      - name: Bootstrap the CI database (shim + chain + baseline)
+        run: bash scripts/ci-bootstrap-db.sh
 
       - name: Verify the server (must pass before any artifact exists)
         run: bash scripts/verify-server.sh
