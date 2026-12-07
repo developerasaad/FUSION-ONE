@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The OTP delivery COORDINATION contract tests: the durable three-phase
 // reservation. These pin the defects the reservation exists to close:
 //

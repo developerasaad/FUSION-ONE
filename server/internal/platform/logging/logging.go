@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package logging configures the server's structured logger.
 //
 // Production emits JSON on stderr; development emits readable text. The

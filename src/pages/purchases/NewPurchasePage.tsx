@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { invalidatePurchases, invalidateInventory, invalidateParties } from '@/features/invalidate';

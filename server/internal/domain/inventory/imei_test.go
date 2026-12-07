@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Integration coverage for the exact-IMEI lookup (the cutover entry
 // form's duplicate pre-check).
 package inventory

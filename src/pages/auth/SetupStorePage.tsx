@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { invalidateFinancialYears } from '@/features/invalidate'

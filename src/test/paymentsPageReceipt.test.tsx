@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The PaymentsPage receipt-send contract (P10 / Phase 5, mandate §36 + §53):
  * the LAST manual-send surface joins the ONE behavior — no queue-time

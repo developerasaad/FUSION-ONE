@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /** Read-only TEST baseline verification (P10 pre-browser check). */
 import postgres from 'postgres'
 import { readFileSync } from 'node:fs'

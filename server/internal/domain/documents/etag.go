@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // HTTP entity-tag helpers for the document endpoints — the P7 (Phase 3c)
 // conditional-request contract (mandate §20): the canonical document version
 // doubles as a STRONG ETag validator (same version → byte-identical PDF,

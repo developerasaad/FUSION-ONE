@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Onboarding + contact verification/change + recent verification + session
 // management (the Profile security backend). Onboarding: verify a contact →
 // create the first password → verify the MANDATORY email (postponable, but

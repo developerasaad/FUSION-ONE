@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Code generated from pdfkit 0.20.2 standard-font data (the exact metrics
 // the reference Prestige renderers use). DO NOT EDIT BY HAND.
 //

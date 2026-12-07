@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * InvoiceWhatsAppShare — the invoice-detail sidebar WhatsApp send button.
  *

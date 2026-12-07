@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Self-service profile — the signed-in user's display name. The reference
 // browser wrote its own users.display_name row directly (own-row RLS);
 // the cutover frontend uses this session-gated endpoint. The own-row scope

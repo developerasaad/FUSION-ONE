@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package alerts is FUSION ONE's canonical operational alert system: the
 // shared lifecycle/read/delivery infrastructure for attention-worthy
 // conditions that business domains maintain transactionally during their

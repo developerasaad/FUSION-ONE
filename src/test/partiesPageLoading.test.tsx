@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * PartiesPage — the immediate loading surface under the
  * backend-authoritative data architecture.

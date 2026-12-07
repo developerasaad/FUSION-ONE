@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Client-side invoice printing (browser-only) — the PDF.js print adapter.
  *

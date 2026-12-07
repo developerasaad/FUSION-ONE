@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Product-level messaging error vocabulary — the P10 (Phase 5) contract
 // (mandate §35, §49): the BACKEND owns provider error interpretation, and
 // every frontend-facing surface receives stable product-level codes plus

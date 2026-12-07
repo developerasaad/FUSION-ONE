@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package store owns the store singleton: the business profile every
 // document and message renders, the active financial-year pointer, and the
 // first-time onboarding setup that bootstraps the store, the Cash and

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * whatsappErrors — the friendly presentation of messaging outcomes
  * (P10 / Phase 5, mandate §35).

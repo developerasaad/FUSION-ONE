@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * EditIconButton — the shared compact pencil action for list rows.
  *

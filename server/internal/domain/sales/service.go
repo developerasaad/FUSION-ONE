@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package sales owns the sales-invoice and quotation domains: sale creation
 // in both modes (normal — items with prices; proforma conversion — commercial
 // content loaded from the quotation) with hidden PUR-TRD trade-in acquisition

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The invoice document builder — the Prestige invoice layout (items table,
 // trade-ins, summary/totals) over the shared blocks. Pure rendering: receives
 // InvoiceData, never touches the database. Ported from documents/invoice.ts.

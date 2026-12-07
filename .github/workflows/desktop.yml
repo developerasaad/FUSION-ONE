@@ -1,3 +1,6 @@
+# Copyright (c) 2026 developerasaad
+# All rights reserved.
+
 name: Build Windows installer
 
 # Windows-only desktop build, ONE run per release.

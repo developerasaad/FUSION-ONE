@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package audit records the compact append-only trail of genuinely
 // sensitive operations (role changes, user disable, administrative
 // password resets, financial-year closes, …). It is deliberately small:

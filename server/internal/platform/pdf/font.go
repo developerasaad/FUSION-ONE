@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Standard-font faces (Helvetica family) with the exact AFM metrics, WinAnsi
 // encoding, and kerning pdfkit uses — the width, advance, and kern numbers
 // must match the reference renderer bit for bit.

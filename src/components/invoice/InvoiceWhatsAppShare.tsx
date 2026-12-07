@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Invoice WhatsApp share action (the app's ONE share implementation).
  *

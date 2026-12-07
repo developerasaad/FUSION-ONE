@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The documents HTTP API: permission-gated PDF endpoints for invoices,
 // payment receipts, and payment statements.
 package documents

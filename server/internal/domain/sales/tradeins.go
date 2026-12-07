@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The trade-in register — the Exchange page's cross-sale view: every
 // trade-in received in a financial year with its originating sale and the
 // device's current identity/status. The reference browser read the

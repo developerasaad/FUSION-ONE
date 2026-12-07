@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Closing-record readers — the HISTORICAL position of a closed financial
 // year (the immutable closing snapshot). Ported from
 // features/analytics/closing.ts — now served by the

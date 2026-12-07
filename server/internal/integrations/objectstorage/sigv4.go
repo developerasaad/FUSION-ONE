@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // AWS Signature Version 4 signing for the R2 S3-compatible API, implemented
 // with the standard library only (crypto/hmac + crypto/sha256). This is the
 // exact canonical-request algorithm from the S3 SigV4 reference; it exists

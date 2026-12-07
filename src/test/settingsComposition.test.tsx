@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * SettingsPage — the business configuration hub composition + feature-
  * ownership contract:

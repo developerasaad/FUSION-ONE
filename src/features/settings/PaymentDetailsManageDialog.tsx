@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * PaymentDetailsManageDialog — the ONE UPI payment destination configuration
  * (owner only): Enabled toggle, UPI ID, and the QR image.

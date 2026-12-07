@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * SummaryCard — the application's ONE summary-card primitive.
  *

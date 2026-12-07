@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // OTP delivery boundary: production delivers through the ONE canonical
 // email sender (Resend published-template transport) and the ONE WhatsApp
 // sender; development captures the same real generated codes in memory

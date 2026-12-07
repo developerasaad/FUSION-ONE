@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Authenticated HTTP client for the FUSION ONE Message System API
  * (/api/message/*).

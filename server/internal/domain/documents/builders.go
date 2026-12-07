@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Document data builders — map the composition rows into the canonical
 // document models. The business math is preserved EXACTLY as it renders in
 // the reference: per-line qty = 1, rate = base selling price (fallback

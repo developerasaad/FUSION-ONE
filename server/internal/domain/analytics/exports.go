@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Public read-model entry points for consumers outside the analytics
 // package (the reports domain's aggregate reuse — mandate §20: aggregate
 // reports reuse the same real-time aggregate query layer Analytics uses).

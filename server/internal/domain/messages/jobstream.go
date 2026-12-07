@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The manual-send job observation stream — GET /api/message/jobs/{jobId}/stream.
 //
 // SSE carries asynchronous operation feedback, never normal data: this is

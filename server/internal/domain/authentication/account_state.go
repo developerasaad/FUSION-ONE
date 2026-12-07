@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Centralized account access state: the ONE backend-derived readiness
 // model every authentication surface (login routing, onboarding, preauth
 // status, admin provisioning display) consumes. The rules are NEVER

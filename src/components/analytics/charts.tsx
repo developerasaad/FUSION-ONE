@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The Analytics chart primitives — hand-rolled SVG/HTML visualizations in
  * the app's exact visual language (slate grid, indigo/violet/emerald/rose

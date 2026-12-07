@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The authentication HTTP API: the login-MFA state machine (stage 1 at
 // /api/auth/login with the EMAIL identity, stage 2 verify + resume +
 // send-the-current-code under /api/auth/mfa/* and /api/auth/preauth), the

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The messaging domain's error surface: the reference registry's codes,
 // HTTP statuses, and safe public messages (closed set, never leaking
 // internals). Retryable flags mirror the reference.

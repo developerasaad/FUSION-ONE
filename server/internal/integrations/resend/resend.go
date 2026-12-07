@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package resend is the Resend HTTPS transactional-email transport. It owns
 // exactly the provider boundary — HTTP authentication, request/response
 // serialization, provider timeouts, provider error classification, and

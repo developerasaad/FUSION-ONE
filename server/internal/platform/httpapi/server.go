@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package httpapi assembles the FUSION ONE HTTP server: the router, the
 // cross-cutting middleware (request ids, access logging, panic recovery,
 // body limits), the canonical error envelope, and the health endpoints.

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Authentication API client — the password + mandatory OTP MFA flows.
  *

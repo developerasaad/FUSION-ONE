@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The shared workbook renderer — ONE generic engine that draws any report
 // dataset as professional worksheets, the exact port of the reference
 // features/reports/excel/{renderer,workbook}.ts layout onto excelize:

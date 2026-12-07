@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import { useState, useRef, useEffect } from 'react'
 import { Link, useLocation } from 'react-router'
 import {

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import React, { useState } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
 import { cn } from '@/components/ui/utils'

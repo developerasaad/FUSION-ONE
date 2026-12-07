@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * TEST fixture: create/remove a staff ('user'-role) test account for the
  * Go server's integration tests. Since 0054 public.users is self-sufficient

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The Message System runtime facade — ONE cohesive runtime owned by the
 // server process: the dispatcher, the job-ready LISTEN connection, the
 // webhook processor, and the periodic recovery loop. A modular monolith:

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package branding owns the store branding asset cache: a bounded,
 // key-level-singleflight in-memory cache of the logo and signature images
 // the document renderer places on every PDF. It exists so an uncached

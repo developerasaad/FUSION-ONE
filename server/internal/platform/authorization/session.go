@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package authorization owns server-side session authentication and the
 // permission model. Sessions are opaque cryptographically random tokens;
 // only their SHA-256 digest is stored. Every authenticated request

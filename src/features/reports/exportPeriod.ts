@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The export dialog's validated period model (implementation spec §6.1).
  *

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The payment-details QR image upload. The reference browser uploaded the
 // image straight into the private payment-qr bucket and then saved the
 // path; the cutover frontend sends the file here — the server owns the

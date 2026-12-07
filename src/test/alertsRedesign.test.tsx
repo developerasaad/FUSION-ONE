@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The Alerts redesign tests — the frontend contract of the new system:
  *

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The Analytics period model — the ONE shared filter state for Overview,
  * Sales, Money, Inventory and Reports (spec §10).

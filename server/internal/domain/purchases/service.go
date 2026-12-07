@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package purchases owns the supplier purchase-bill domain: bill creation
 // with mixed line types (Type A — existing-device linkage; Type B — new
 // devices), subsequent payments, and trade-in recovery bills. One bill =

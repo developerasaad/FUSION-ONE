@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Dashboard data — the Go dashboard endpoint's read layer.
  *

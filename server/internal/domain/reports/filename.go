@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The report filename convention — the sanitized store name, the report
 // name and the financial year (or the As-of date for snapshots). Ported
 // from features/reports/export.ts.

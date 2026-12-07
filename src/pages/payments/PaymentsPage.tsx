@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import { useMemo, useState } from 'react';
 import { useHistoricalFY } from '@/features/financial-year/useHistoricalFY';
 import { useNavigate, useLocation, useSearchParams } from 'react-router';

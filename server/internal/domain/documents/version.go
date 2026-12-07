@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Canonical document versioning — the P5 (Phase 3a) identity layer every
 // document acquires: one backend-issued opaque version token per (kind,
 // object, render-affecting state), derived WITHOUT rendering the PDF.

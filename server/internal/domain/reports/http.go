@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The reports HTTP API: permission-gated GET endpoints serving the Excel
 // report exports as downloads with store-branded filenames.
 package reports

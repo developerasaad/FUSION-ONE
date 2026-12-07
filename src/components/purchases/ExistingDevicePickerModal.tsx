@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * ExistingDevicePickerModal — the existing-device picker for the New
  * Purchase form (Inventory-to-Purchase integration, migration 0020).

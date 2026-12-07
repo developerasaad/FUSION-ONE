@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import { useEffect, useState } from 'react';
 
 /** Returns `value` delayed by `delayMs` — the trailing-edge debounce. */

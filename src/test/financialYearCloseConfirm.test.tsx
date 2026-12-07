@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * FinancialYearPage — the 3-state lifecycle UI contract (migration 0021).
  *

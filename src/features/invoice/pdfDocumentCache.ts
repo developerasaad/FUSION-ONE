@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * pdfDocumentCache — the versioned IndexedDB store for generated invoice
  * PDF blobs (the ONE persistent document-artifact cache; mandate §22–§26).

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The Proforma editor — ONE implementation shared by the New and Edit
  * pages (a proper sibling of the Sale editor). It reuses the app's shared

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * SalesPage row action menu — the final invoice action order and wiring.
  *

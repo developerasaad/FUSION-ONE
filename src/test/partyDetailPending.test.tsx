@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * PartyDetailPage — the pending-party contract (loading-state mandate).
  *

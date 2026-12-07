@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Bounded in-process cache of generated PDF documents plus single-flight
 // rendering — the P6 (Phase 3b) artifact layer (mandate §18–§19).
 //

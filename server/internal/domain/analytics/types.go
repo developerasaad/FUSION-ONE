@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package analytics owns the analytics cluster: the FY-scoped fold (the one
 // business dataset every metric surface derives from), the pure metric
 // layer, the cross-FY outstanding and frozen-closing position datasets,

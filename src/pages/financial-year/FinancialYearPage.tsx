@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * FinancialYearPage — the financial-year lifecycle surface (migration 0021).
  *

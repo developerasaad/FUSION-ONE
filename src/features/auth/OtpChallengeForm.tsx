@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The shared OTP challenge surface — ONE component every verification-code
  * entry renders (login MFA, forgot-password, account-setup verification,

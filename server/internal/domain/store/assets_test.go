@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Integration coverage for the store-asset upload (the cutover frontend's
 // logo/signature pipeline): validation gates plus a REAL object landing in
 // the public branding namespace under a fresh immutable key.

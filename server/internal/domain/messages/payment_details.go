@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Payment details — the ONE reusable UPI payment-details capability.
 // Every source of intent converges on ONE backend operation:
 // requestPaymentDetails(recipient). Request time owns ONLY: recipient

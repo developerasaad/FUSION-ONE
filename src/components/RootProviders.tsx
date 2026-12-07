@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import type { ReactNode } from 'react'
 import { Outlet } from 'react-router'
 import { ToastProvider } from '@/components/ui/Toast'

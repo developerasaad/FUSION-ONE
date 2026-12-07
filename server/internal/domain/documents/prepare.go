@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Document preparation — the unified document asset contract: every document
 // kind prepares through the same pipeline (data → renderer → validated PDF +
 // filename). Ported from documents/prepare.ts.

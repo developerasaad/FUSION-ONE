@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Invoice payment-history queries + the payment action context, the
  * server-paginated payments REGISTER, and the account-history ledger

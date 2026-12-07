@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Account balances — the server-side fold (Phase 2a) under the
  * backend-authoritative data architecture.

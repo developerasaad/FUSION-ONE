@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 export default function NotFound() {
   return (
     <div className="min-h-dvh bg-slate-50 flex items-center justify-center font-sans">

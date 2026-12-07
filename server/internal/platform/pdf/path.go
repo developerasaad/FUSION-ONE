@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // SVG path parsing and drawing — a port of pdfkit's path runner (including
 // the arc-to-Bézier solver) used for the Prestige header contact icons.
 package pdf

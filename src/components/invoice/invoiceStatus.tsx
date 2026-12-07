@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Invoice status presentation — the shared pill rendered as the Invoice View
  * page header's badge (beside the invoice number — the status is

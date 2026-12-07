@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Dev-only invoice-path timing marks (development diagnostics).
  *

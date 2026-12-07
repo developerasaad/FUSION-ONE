@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Analytics domain types — the period model shared by the workspace filter,
  * the pages and the export dialog.

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Messaging status presentation — the ONE shared vocabulary for job and
  * delivery statuses (badges + labels + time formatting).

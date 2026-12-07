@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Integration coverage for the self-service profile endpoint (the cutover
 // frontend's display-name flow): trim/length validation, the own-row
 // update through the fusion_app grants, and the refreshed principal.

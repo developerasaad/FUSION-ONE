@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import { useState } from 'react'
 import { Store, Lock, Send, QrCode, Pencil } from 'lucide-react'
 import { useSession } from '@/components/providers/SessionProvider'

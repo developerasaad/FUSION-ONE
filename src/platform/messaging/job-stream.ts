@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Message job observation over Server-Sent Events — the ONE browser-side
  * SSE consumer.

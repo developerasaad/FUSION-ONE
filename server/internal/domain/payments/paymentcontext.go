@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The payment action context (Phase 2b): the authoritative business
 // contract the payment dialog consumes — eligibility, the amount bound,
 // the admissible date window (the SAME semantics the Receive / Pay

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 developerasaad
+# All rights reserved.
+
 #
 # Push server/.env to the production VM as a systemd environment drop-in,
 # then restart the service so the new environment actually takes effect.

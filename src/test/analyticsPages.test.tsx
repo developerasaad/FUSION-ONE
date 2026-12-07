@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Analytics frontend — navigation (the five tabs), filters, KPI rendering,
  * tables, loading/empty/error states, notice rendering/navigation, the

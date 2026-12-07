@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The baseline-quiescence wait: under `go test ./...` the writer suites
 // (sales, purchases, payments, financial-year) run in parallel and
 // transiently add rows beyond the seeded baseline; the read-only

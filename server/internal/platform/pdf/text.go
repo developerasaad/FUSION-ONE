@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The text pipeline — an exact port of pdfkit's text layout: the LineWrapper
 // (UAX #14 breaking, greedy accumulation, long-word splitting, auto page
 // continuation), the fragment emitter (baseline anchoring, alignment,

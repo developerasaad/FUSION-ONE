@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The shared analytics primitives and response types (REARCH-3): the
 // surviving pure helpers (date math, ageing folds for the closed-year
 // path, the receipt numbering) plus every metric RESPONSE type the

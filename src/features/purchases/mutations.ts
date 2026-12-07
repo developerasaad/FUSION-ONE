@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Purchase mutations — the Go API's transactional create/pay endpoints
  * (atomic counter + purchase + inventory + payments; payPurchase updates

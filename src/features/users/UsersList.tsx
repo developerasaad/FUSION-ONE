@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * UsersList — the managed-user list rendered INLINE in the Profile page's
  * Team & access card. The list moved OUT of the management dialog: the

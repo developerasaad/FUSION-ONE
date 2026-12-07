@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Deployment tool: set the login password of a database role (TEST only).
  *

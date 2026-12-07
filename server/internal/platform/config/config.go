@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package config loads and validates the FUSION ONE server configuration.
 //
 // Configuration is loaded once at boot and is immutable afterwards. Values

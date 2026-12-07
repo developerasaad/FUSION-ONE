@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The purchase-trend composition unit test (moved from the reports
 // fixture — the trend is the analytics Purchase tab's concern; the SQL
 // bucketing is covered by the parity test over the live baseline).

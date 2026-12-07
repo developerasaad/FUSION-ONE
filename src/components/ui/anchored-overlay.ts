@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * useAnchoredOverlay — the app's ONE overlay-positioning mechanism.
  *

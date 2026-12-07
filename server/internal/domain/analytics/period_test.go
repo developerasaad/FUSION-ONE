@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The period model's unit tests — ported from analyticsPeriod.test.ts:
 // preset resolution against the FY, clamping, empty-period representability,
 // and the label conventions.

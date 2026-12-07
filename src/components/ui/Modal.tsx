@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import React, { useEffect, useRef } from 'react'
 import { cn } from '@/components/ui/utils'
 import { X } from 'lucide-react'

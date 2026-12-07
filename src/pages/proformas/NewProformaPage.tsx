@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * New Quotation — the ProformaEditor in create mode. Quotations quote
  * REAL in-stock devices at quoted prices; creating one never touches

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * M16 Phase E read-only state probe: the EXACT TEST-baseline verification
  * (same shape as the seed tool's manifest + the checkpoint record), the

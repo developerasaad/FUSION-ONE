@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * List pagination — the shared scroll-to-load contract used by every list
  * page: request locking (no duplicate page fetches), exhaustion detection,

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * MessagingPage — the ONE cohesive operational Messaging surface (route
  * /messages). No tabs: a single continuous page that reads top-to-bottom

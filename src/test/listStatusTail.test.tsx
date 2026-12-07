@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * ListStatusTail + DataTable fill mode — the DOM contract of the shared
  * list-page states. The states must remain clearly distinct and silent:

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * useInvoicePdf — the Invoice View page's THIN adapter over the invoice PDF
  * acquisition layer.

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package database owns the PostgreSQL connection pool and the startup
 // schema compatibility check.
 //

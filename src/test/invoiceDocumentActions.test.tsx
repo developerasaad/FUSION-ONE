@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * useInvoiceDocumentActions — the ONE canonical invoice document-action
  * layer (Save PDF · Share · Print) shared by the invoice detail sidebar and

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The Analytics read layer — the typed fetchers + hooks over the Go
  * analytics endpoints (`/api/analytics/{overview|sales|money|inventory|purchase}`).

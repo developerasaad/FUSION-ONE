@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The export period model — the validated, FY-clamped, inclusive range the
 // report export resolves. Ported from features/reports/exportPeriod.ts:
 // This Month / Last Month / Financial Year / Custom Period, all intersected

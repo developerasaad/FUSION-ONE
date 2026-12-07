@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // UAX #14 line breaking — an exact port of the `linebreak` package pdfkit
 // uses (same pair table, same code-point class trie, same state machine), so
 // wrapped lines break at identical opportunities to the reference renderer.

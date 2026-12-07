@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package meta is the ONE concrete Meta Cloud API adapter: every outbound
 // Meta HTTP call in FUSION ONE goes through this boundary. There is no
 // provider factory and no runtime fake-provider switch — deterministic

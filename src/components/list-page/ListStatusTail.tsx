@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * ListStatusTail — the shared bottom-of-content status region for every
  * scrollable list (table or custom rows). Rendered INSIDE the list

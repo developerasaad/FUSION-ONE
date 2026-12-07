@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * useInvoiceQuickActions — the ONE behavior layer shared by every invoice
  * list row menu.

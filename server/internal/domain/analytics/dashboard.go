@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The dashboard contract (REARCH-3): the dashboard is a real-time read —
 // purpose-built SQL computes every figure from current authoritative
 // rows at request time (today/this-month FILTER sums, the global

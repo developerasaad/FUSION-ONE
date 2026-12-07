@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Tests for the ONE frontend API base configuration (VITE_API_BASE_URL):
  * resolution, validation, trailing-slash normalization, base-query merging,

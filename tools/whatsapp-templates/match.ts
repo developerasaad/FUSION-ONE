@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // ─────────────────────────────────────────────────────────────────────────────
 // FUSION ONE WhatsApp template operator tool — pure matching + classification.
 //

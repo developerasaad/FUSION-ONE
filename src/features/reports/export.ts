@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Report export actions — the ONE user-facing export API (the Analytics
  * tabs' Export action is a thin wrapper over this). The Go API renders the

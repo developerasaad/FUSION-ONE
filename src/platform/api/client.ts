@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * FUSION ONE unified API client — the ONE browser→Go-server HTTP layer.
  *

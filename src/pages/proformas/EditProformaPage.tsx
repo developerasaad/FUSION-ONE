@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Edit Quotation — the ProformaEditor in edit mode. Only ACTIVE
  * quotations in an open financial year are editable; saving is ONE

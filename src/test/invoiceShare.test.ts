@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * shareInvoicePdf — the native platform share action over the ONE invoice
  * PDF artifact.

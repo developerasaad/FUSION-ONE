@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * PaymentsDialog — the payment history for ONE invoice/bill, opened from the
  * EXISTING invoice/purchase sidebar's Payments button. It lists every

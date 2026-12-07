@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * PaymentDialog — the record-payment dialog (Receive Payment / Pay Party).
  *

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Self-service display-name update — the ONE mechanism both /profile-setup
  * and the Profile name edit use (the profile is completed/changed only

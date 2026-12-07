@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The messaging domain service: the ONE surface every consumer (the HTTP
 // layer, the runtime components, the tests) goes through. It carries the
 // direct-PostgreSQL pool, the document pipeline, the Meta client, and the

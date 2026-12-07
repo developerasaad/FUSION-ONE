@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * PartyFormModal — the Add Party dialog with its optional initial document.
  *

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package authentication owns the FUSION ONE authentication system:
 // email (the ONLY account identity) + password → pre-auth transaction
 // → mandatory OTP MFA → application session; OTP-based password recovery;

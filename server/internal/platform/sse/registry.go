@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The SSE stream registry — bounded capacity and a coordinated shutdown
 // path. One Registry per server process; every SSE route shares it.
 package sse

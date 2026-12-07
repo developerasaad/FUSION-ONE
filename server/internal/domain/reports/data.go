@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Normalized report data — the ONE assembly point between the shared
 // business truth and the workbook renderer. Ported from
 // features/reports/data.ts: `BuildReportDatasets` folds the analytics

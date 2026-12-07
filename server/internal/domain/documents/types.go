@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package documents renders the FUSION ONE business documents (invoices,
 // payment receipts, payment statements) — the Prestige design ported from
 // the reference renderer with pixel-level fidelity.

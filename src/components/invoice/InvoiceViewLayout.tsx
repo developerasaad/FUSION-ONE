@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * InvoiceViewLayout — the Invoice View's stable document shell.
  *

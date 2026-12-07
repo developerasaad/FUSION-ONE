@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import { useRef, useState } from 'react';
 import { FileText, X } from 'lucide-react';
 import { apiFetch, ApiError } from '@/platform/api/client';

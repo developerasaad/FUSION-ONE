@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package users owns user management: listing, blocking, role changes,
 // administrative password-reset notifications, and the provisioning
 // lifecycle (provision, resend, remove). Authorization is enforced twice —

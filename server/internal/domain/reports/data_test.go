@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Report datasets — the controlled business scenario tests, ported from
 // reportsData.test.ts + reportsFixture.ts. Expected values are
 // hand-computed (documented inline in the reference); they never reuse the

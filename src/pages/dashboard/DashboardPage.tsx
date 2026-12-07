@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import { useHistoricalFY } from '@/features/financial-year/useHistoricalFY';
 import { useDashboardData, RECENT_ACTIVITY_LIMIT } from '@/features/dashboard/api';
 import type { DashboardActivity } from '@/features/dashboard/api';

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * ProfilePage — the divided two-card composition + feature-ownership
  * contract:

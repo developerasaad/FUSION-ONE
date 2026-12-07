@@ -1,3 +1,6 @@
+# Copyright (c) 2026 developerasaad
+# All rights reserved.
+
 name: Server CI
 
 # Backend verification gate. This workflow is a THIN runner: checkout,

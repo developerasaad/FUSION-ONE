@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The six-digit OTP control's behavior contracts (mandate: production-grade
  * OTP entry): single logical input behavior, full-code paste, auto-advance,

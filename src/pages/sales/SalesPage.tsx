@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import { useState, useCallback, useMemo } from 'react'
 import { fetchSaleDetail } from '@/features/sales/api'
 import { useNavigate } from 'react-router';

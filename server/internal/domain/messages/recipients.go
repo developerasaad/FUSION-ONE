@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Recipient resolution + shared en-IN money formatting. Business code works
 // with plain digits (E.164 without '+') and the Meta client receives
 // exactly that format. FUSION ONE's party model uses Indian mobile numbers

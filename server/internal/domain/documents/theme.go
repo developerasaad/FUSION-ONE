@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The Prestige shared document theme — the single source of truth for the
 // visual design of every FUSION ONE document, ported from the reference
 // documents/theme.ts (pure data + pure functions; no I/O, no business math).

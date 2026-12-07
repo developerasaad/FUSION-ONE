@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The workbook renderer's self-contained structural tests (over the
 // fixture fold): sheet order, masthead geometry, header order, totals row,
 // the empty-state merge, and the static-values-only contract. The full

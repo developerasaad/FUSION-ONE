@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The alerts unit tests — the pure display/lifecycle vocabulary: severity
 // ordering, display composition from structured context (never stale),
 // the cursor codec, money rendering, and the civil-day arithmetic.

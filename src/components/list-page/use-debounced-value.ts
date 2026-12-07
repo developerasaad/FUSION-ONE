@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * useDebouncedValue — returns a value that only updates after `delay` ms of
  * no changes. Used to debounce server-side search input so each keystroke

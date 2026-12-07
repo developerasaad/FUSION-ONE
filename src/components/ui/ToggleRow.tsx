@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * ToggleRow — the application's ONE inline automation row primitive.
  *

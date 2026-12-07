@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Document render stage timings — the P1 (Phase 0) measurement instrument
 // for the PDF pipeline: one structured log line per composition carrying
 // per-stage durations, output size, and outcome. Pure timings and document

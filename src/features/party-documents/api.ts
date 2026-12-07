@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Party Documents API client — the frontend's single access path to the
  * backend's party-scoped document routes.

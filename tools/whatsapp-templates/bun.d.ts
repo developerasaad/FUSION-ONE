@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Minimal ambient declarations for the Bun runtime pieces this tool uses at
 // dev/type-check time (the repository has no bun-types package). Runtime
 // types otherwise come from the repository's @types/node (fetch, Response,

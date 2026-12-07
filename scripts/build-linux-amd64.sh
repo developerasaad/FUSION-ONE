@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 developerasaad
+# All rights reserved.
+
 #
 # FUSION ONE — reproducible Debian Linux AMD64 backend release build.
 #

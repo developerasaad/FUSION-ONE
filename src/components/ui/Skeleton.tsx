@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Skeleton — the ONE shared loading-placeholder system.
  *

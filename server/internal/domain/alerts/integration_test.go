@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The alerts integration suite: the lifecycle contract (open → update in
 // place → resolve → reopen as a NEW occurrence), transactional atomicity
 // with the causing operation, future visibility + read-time escalation,

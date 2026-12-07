@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The report catalogue — the ONE declarative definition of every Excel
  * export the Analytics tabs offer (implementation spec §6–§7).

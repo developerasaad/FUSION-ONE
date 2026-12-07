@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * InvoiceViewError — the Invoice View inline error state.
  *

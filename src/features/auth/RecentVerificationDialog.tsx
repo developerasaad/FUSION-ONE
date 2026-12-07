@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The ONE reusable identity-verification dialog (never a page). When a
  * sensitive operation answers RECENT_VERIFICATION_REQUIRED, the caller

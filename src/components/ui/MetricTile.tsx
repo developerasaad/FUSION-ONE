@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * MetricTile — the application's ONE compact metric surface for operational
  * overview counts (the Messaging page's "Sent today / Delivered / Pending /

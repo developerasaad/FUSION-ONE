@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * StockSearchField — the application's ONE inventory device picker.
  *

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The workbook theme — the ONE styling vocabulary for every report sheet.
 // Ported from features/reports/excel/theme.ts: the slate palette + the
 // indigo accent, the Calibri type scale, the money/date/int number

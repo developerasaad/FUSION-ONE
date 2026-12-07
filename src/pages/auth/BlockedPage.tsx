@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import { useNavigate } from 'react-router'
 import { apiFetch } from '@/platform/api/client'
 import { Button } from '@/components/ui/Button'

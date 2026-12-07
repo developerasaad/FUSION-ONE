@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The accounts surface: bank accounts and payment modes CRUD, fund
 // additions and transfers (the add_funds / transfer_funds ports,
 // migration 0023), and the account ledger reads. The balances themselves

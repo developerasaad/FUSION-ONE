@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * ReminderDialog — the per-invoice payment-reminder configuration dialog
  * (sale invoice detail context). The dialog ONLY changes persistent

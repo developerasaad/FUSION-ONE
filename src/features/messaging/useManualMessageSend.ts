@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * useManualMessageSend — the ONE behavior layer for manual WhatsApp sends.
  *

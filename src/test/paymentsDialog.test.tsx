@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * PaymentsDialog — the invoice/bill payment-history dialog (per-payment
  * manual Send Receipt + manual Send Payment Statement).

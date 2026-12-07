@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Proforma mutations — the Go API's transactional create/update/void
  * endpoints (counter + invoice + items + proposed trade-ins; update

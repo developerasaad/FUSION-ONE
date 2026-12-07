@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * PageGrid — the application's ONE responsive page-grid primitive for
  * summary-driven pages (Profile, Settings).

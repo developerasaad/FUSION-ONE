@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * AppShell — the ONE scroll-ownership contract (route reset, no re-render
  * reset, dialog-open stability).

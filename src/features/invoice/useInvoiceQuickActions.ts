@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Direct list-row invoice actions — the ONE behavior layer shared by every
  * invoice list (Sales, Purchases, Proformas, and any future list).

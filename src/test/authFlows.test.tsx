@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * authentication frontend flow tests (mandate test list): the login two-stage
  * state machine (EMAIL identity only), the OTP failure/success paths, the

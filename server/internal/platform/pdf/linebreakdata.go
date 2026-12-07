@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Code generated from the linebreak package's UAX #14 implementation
 // (the exact pair table and code-point class trie pdfkit uses for line
 // breaking). DO NOT EDIT BY HAND.

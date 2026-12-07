@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The periodic reconciliation loop — the Message Runtime's safety net.
 // Normal interactive flow NEVER waits for it (durable commit → LISTEN →
 // exact dispatch); this loop only handles: recovering expired

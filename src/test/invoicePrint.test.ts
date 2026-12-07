@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * printInvoicePdf — the PDF.js print adapter's contract (mandate §14):
  *

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Integration coverage for the frontend-cutover read surface: the settings
 // GET, the message-jobs register/detail reads, the reminder-config GET,
 // and the QR image upload — the endpoints the browser history views and

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The Messaging overview read model — ONE database round trip: the
 // jobs RPC scan and the integration telemetry facts in a single
 // statement. A PURE read — the telemetry singleton is ensured at boot,

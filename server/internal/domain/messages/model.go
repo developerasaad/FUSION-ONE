@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package messages implements the FUSION ONE messaging runtime: the
 // durable message-job model, the dispatcher/executor pipeline, the webhook
 // intake + processor, payment details, templates, reminders, and the

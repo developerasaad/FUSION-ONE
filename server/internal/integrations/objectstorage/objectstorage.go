@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package objectstorage is the provider-neutral object-storage boundary:
 // the ONLY capability surface business domains may use for object
 // persistence. The provider adapter is Cloudflare R2; no provider

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * PaymentDetailsManageDialog — the ONE UPI payment destination configuration
  * (now a Settings dialog with one coherent "Save changes" action).

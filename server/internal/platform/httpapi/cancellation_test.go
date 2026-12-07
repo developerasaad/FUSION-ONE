@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Tests for the client-disconnect cancellation semantics (audit §18 item 5,
 // backend half): a canceled request context must surface as a 499-class
 // WARN outcome, never as an ERROR 500; genuine errors stay errors.

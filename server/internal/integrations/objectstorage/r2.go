@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Cloudflare R2 implementation of the object-storage boundary, speaking
 // R2's S3-compatible API with SigV4 request signing (sigv4.go). The client
 // owns endpoint/auth configuration, request/response serialization,

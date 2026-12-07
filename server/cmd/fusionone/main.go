@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Command fusionone runs the FUSION ONE server: a Go modular monolith
 // that is the sole production application backend.
 //

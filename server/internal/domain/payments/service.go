@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package payments owns the money-movement surfaces: subsequent payments
 // received against sales invoices (the receive_payment port, migration
 // 0023 — pay_purchase was ported with the purchases domain in M8), the

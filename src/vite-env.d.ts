@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {

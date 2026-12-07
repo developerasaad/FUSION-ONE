@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The message-job read surface — the browser's history views. The
 // reference frontend read message_jobs / message_deliveries /
 // message_settings / reminder_settings directly through PostgREST (RLS

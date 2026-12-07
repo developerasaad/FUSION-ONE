@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * OtpChallengeForm purpose-aware delivery + code-retention regression
  * tests (mandate Issue 1 + Issue 3).

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * RamRomInput — the DOM contract of the application's ONE RAM/ROM field.
  *

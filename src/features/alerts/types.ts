@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The Alert model — FUSION ONE's canonical operational alert system
  * (the server owns persistence, lifecycle, grouping, counts, severity,

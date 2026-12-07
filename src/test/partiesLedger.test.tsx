@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Parties ledger — the server-side dues projection (R5) under the
  * backend-authoritative data architecture.

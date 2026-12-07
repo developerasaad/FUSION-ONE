@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The /api/message/* route family — ONE HTTP namespace for the entire
 // Message System, ported from routes.ts onto the Go permission model:
 //

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * useAlerts — the alert read hooks and user-state mutations.
  *

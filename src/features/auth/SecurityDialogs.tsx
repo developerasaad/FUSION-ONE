@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The Profile security dialogs: changing the email (prove-before-persist —
  * the OTP goes to the NEW address), adding/changing/removing the optional

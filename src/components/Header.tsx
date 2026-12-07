@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { Link, useLocation } from 'react-router'
 import { MessageCircle } from 'lucide-react'

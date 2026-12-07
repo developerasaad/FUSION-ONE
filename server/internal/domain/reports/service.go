@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The reports service — the export composition: resolves the effective FY
 // and the validated export period, loads ONLY the requested report's data
 // through purpose-built queries (aggregate reports reuse the analytics

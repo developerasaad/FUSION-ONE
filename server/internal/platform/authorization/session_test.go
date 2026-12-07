@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Integration coverage for the R3 auth fast path against the TEST
 // database: one round trip per authenticated request, with revocation,
 // expiry, permission, and session-activity semantics preserved exactly.

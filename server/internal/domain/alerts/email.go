@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The durable administrator-email delivery worker: the bounded outbox
 // executor for alert_email_deliveries. Every pass (a short ticker —
 // never a business-data scan) it:

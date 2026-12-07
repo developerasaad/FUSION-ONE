@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Messaging automation — the five automatic-sending switches, now INLINE
  * on the Settings page (the dialog wrapper was removed by the Settings

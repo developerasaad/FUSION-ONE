@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * TEST fixture: clear owner.e2e's Go password so the LIVE activation flow
  * can re-provision it for browser E2E (the documented pattern from

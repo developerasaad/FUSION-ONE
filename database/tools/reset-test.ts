@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * FUSIONONE TEST-environment reset (TEST project ONLY — never production).
  *

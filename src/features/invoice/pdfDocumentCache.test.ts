@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * pdfDocumentCache tests — the versioned IndexedDB artifact store against a
  * real (fake) IndexedDB: exact-version serving, latest-for lookups,

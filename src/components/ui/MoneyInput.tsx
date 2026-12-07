@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * MoneyInput — the application's ONE numeric/money input.
  *

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Image embedding — a port of pdfkit's PDFImage: JPEG passthrough (DCTDecode
 // with EXIF orientation and CMYK decode handling) and PNG embedding (raw
 // IDAT passthrough with PNG predictors, palette/transparency support, alpha

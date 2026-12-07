@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import { cn } from '@/components/ui/utils';
 
 /**

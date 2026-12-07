@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The alerts HTTP API — permission-gated (alerts.read) following the
 // repository's conventions. The sensitive Users/Security and
 // System/Integrations groups are additionally owner-gated (both here —

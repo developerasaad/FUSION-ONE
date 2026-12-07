@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Inventory-to-Purchase integration (migration 0020) — frontend coverage.
  *

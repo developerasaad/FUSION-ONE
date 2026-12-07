@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Business-logic tests (spec §37 BUSINESS coverage):
  *   - inventory validation (per-field error map)

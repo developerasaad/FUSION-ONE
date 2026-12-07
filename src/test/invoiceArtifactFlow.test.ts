@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The document-artifact flow integration — the network invariants of the
  * canonical document architecture (mandate §10):

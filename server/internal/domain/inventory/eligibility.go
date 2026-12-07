@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Purchase eligibility: the database-authoritative eligible-device list
 // for the Add-to-Purchase action (the list_purchase_eligible_items port,
 // migrations 0020/0022). A device is eligible exactly when no lineage

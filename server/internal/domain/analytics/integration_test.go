@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The analytics integration suite: the metric surfaces and the dashboard
 // over the SEEDED TEST baseline, verified against the independently
 // audit-confirmed oracle values (Report 02's DB-computed expectations for

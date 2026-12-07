@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * StatusBadge — the application's ONE compact status pill for summary
  * surfaces (Verified / Not configured / Enabled / Disabled / Connected).

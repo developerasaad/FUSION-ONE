@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * External TEST queue-claimer probe (P10 pre-send safety check).
  *

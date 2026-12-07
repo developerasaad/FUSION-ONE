@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * scroll-memory.ts — the app's in-memory, per-key scroll offsets.
  *

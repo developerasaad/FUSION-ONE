@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The Message Dispatcher — the ONE centralized work-dispatch component and
 // the authoritative outbound gatekeeper. It handles work that is already
 // known to be ready; it does NOT scan, and it is NOT the recovery

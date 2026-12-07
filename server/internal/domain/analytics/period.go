@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The analytics period model — the ONE shared filter resolution reused by
 // every metric surface and (with the export preset mapping) the Excel
 // reports. Ported from features/analytics/period.ts: a period is always

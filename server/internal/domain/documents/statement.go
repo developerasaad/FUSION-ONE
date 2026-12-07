@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The payment-statement document builder — the Prestige statement layout
 // (payment-history table with pagination, authoritative totals, balance bar,
 // PAID IN FULL badge). A statement represents ALL payments against one

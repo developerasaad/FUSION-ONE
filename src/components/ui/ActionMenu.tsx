@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * ActionMenu — the shared ⋮ quick-action menu used by the invoice lists.
  *

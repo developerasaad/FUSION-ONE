@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The CANONICAL FUSION ONE WhatsApp template manifest (Phase 6, mandate
 // §38): one small source-controlled JSON contract — templates.json,
 // embedded here — containing ONLY application-owned facts (logical

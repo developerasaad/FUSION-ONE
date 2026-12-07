@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The production email sender: the canonical Delivery intent over the
 // Resend HTTPS transport. One transport client per process; senders above
 // it. Sender identity, subject lines and presentation live in the

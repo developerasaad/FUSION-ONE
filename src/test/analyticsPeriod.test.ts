@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The Analytics period model — the ONE shared filter (spec §10): preset
  * resolution against the financial year, clamping, empty-period

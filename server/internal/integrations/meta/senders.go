@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The ONE WhatsApp sender identity above the shared Meta cloud client. A
 // single Meta access token authorizes ONE phone number; every WhatsApp
 // send — authentication OTPs (synchronous, short-lived, never queued) and

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Tests for the SessionProvider access-state machine (mandate §26 frontend):
  *  - session probe 401 → UNAUTHENTICATED (not a recursive session-expired);

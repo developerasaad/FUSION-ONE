@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The alerts read service — the ONE read model behind /api/alerts: the
 // shell badge summary, the grouped dropdown overview, cursor-paginated
 // group items, individual detail, and the user-state actions. All

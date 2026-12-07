@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The Message System's frontend wire contract — TypeScript mirrors of the
  * server's /api/message/* responses (the Go messaging domain). This

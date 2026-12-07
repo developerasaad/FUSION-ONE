@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * AlertsMenu — the header home of the Alerts system: the grouped,
  * server-prepared attention overview (overdue receivables/payables,

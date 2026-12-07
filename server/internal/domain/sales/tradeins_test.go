@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Integration coverage for the trade-in register (the Exchange page's
 // FY-scoped cross-sale view) — a real sale created through the service
 // with a trade-in, read back through ListTradeIns with the embed shape the

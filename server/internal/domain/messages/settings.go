@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Message settings singleton — the five auto-send booleans plus the UPI
 // payment-details configuration (enabled / upi_id / qr_storage_path).
 // Reads treat a missing row as defaults; the write path upserts the row on

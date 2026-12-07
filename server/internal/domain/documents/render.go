@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The shared Prestige rendering blocks every document builds on: the PDF
 // lifecycle wrapper, branding image loading, and the common visual sections
 // (header, party+meta, signature, footer, amount bar). Ported 1:1 from the

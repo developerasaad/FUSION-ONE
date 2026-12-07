@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import { useMemo, useState } from 'react';
 import { apiFetch } from '@/platform/api/client';
 import { useHistoricalFY } from '@/features/financial-year/useHistoricalFY';

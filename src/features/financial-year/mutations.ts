@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Financial-year lifecycle mutations — the Go API's transactional
  * lifecycle endpoints (the RPC surface of migration 0021, ported).

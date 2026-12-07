@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import { useQuery, useInfiniteQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/platform/api/client'
 import type { PaginatedResponse } from '@/features/financial-year/api'

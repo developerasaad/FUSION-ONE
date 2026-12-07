@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * PageHeader — the application's standard page header (the Party Detail
  * pattern): title (with an optional inline badge — e.g. the invoice status

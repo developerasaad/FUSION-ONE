@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package inventory owns the device registry: the canonical one-row-per-
 // device model (0022) — identity, economics, live status and acquisition
 // provenance. Manual entry (Add Item) creates in_stock purchase-sourced

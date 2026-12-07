@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * FUSION ONE — one-time live R2 capability verification (final-cleanup
  * mandate §9).

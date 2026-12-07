@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The ONE WhatsApp sender identity contract: every send — authentication
 // OTP (synchronous) and business messaging — goes through the single
 // bound phone-number identity; the request PATH proves it. The auth OTP

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Shared presentation helpers for the managed-user views — the inline
  * Team & access list (UsersList) and the action dialogs

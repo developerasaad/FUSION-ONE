@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * TEST fixture: drive one message job to a terminal state externally
  * (exactly what another worker instance committing to shared PostgreSQL

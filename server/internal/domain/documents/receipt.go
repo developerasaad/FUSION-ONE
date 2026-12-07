@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The payment-receipt document builder — the Prestige receipt layout over
 // the shared blocks. The receipt represents the payment that actually
 // occurred: the amount is the payment record's amount; invoice figures are

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Development-only OTP capture: an in-memory record of the codes delivered
 // by the development delivery boundary, keyed by the auth transaction —
 // so GLM and the tests can retrieve the SAME real generated code through

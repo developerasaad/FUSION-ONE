@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * ListPage — the fixed-page layout every long-list page renders in.
  *

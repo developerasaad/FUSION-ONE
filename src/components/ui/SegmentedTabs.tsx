@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * SegmentedTabs — the application's ONE segmented tab selector.
  *

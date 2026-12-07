@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // SigV4 known-answer and helper unit tests. The header-signing test uses
 // the worked example from the AWS S3 documentation ("Authenticating
 // Requests: Using the Authorization Header" — GET /test.txt with a Range

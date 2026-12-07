@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * InvoicePdfViewer — displays the ACTUAL generated invoice PDF.
  *

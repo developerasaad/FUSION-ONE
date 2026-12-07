@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Unit tests for the PURE parts of the FUSION ONE WhatsApp template operator
 // tool (mandate §40): manifest loading/validation, exact name+language

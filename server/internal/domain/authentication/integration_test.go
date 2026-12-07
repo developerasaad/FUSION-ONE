@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Integration coverage shared by the authentication package: the HTTP
 // surface (logout regression, CSRF), login rate limiting (including the
 // success reset), the blocked-user lockout path through the real

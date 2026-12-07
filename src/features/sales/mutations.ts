@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Sales mutations — the Go API's transactional endpoints (atomic
  * multi-table writes).

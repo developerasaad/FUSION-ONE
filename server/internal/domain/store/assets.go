@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Store assets — the public logo and signature images rendered on every
 // document and message. Owner-only (store.write). Every upload receives a
 // FRESH IMMUTABLE object key under the responsibility-oriented branding

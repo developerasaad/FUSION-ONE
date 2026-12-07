@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The Team & access action dialogs — request-driven and mount-fresh. The
  * user LIST lives inline in the Profile page's Team & access card

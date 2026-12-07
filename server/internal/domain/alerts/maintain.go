@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The Go-side maintenance helpers for EVENT-type alerts — the conditions
 // that are opened or resolved by explicit operations rather than derived
 // from a business row's current state (those use the private.maintain_*

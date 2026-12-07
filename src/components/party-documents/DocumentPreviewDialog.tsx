@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * DocumentPreviewDialog — the IN-APP document preview surface.
  *

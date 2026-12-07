@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package email is the ONE canonical mail-delivery capability. A delivery
 // is a recipient, a template alias, typed template variables and a
 // delivery identity (the provider idempotency key); a successful

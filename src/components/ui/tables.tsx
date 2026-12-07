@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * tables.tsx — the application's ONE table/list foundation.
  *

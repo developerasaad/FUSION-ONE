@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * AppSkeleton — the stable, non-sensitive application-shell geometry rendered
  * during the brief window between browser load and the live session resolution.

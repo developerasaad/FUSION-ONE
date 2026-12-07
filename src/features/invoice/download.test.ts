@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The invoice PDF acquisition-ladder tests — the mandate §24/§26/§53
  * contract of the ONE document acquisition layer (download.ts):

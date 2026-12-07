@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The application's ONE lazy pdf.js loader — shared by every pdf.js
  * consumer (the invoice document viewer, the print adapter, and any future

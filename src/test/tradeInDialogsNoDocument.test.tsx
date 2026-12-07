@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Trade-In dialogs contain NO document field (final architecture).
  *

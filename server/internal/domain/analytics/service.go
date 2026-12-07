@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The analytics service — the five tab surfaces + the dashboard, each a
 // purpose-built real-time SQL read over authoritative business data
 // (REARCH-3). Go orchestrates: effective-FY resolution, period

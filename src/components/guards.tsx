@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import { Navigate, Outlet, useLocation, useSearchParams } from 'react-router'
 import { useSession, type AccessState } from '@/components/providers/SessionProvider'
 import { AppSkeleton } from '@/components/AppSkeleton'

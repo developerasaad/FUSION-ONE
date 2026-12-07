@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * ViewButton — the shared compact VIEW control for list rows.
  *

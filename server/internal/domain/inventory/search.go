@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Search: the canonical ranked inventory search (the search_inventory
 // port, migrations 0012/0022) — deterministic tiered relevance (IMEI
 // exact/prefix above brand/model exact/prefix, search prefix,

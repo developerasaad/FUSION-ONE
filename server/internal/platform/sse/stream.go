@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package sse is the server's reusable server-sent-events transport.
 //
 // It owns the transport/lifecycle behavior of one authenticated SSE

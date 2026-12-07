@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Branding-related render contracts: the degraded-PDF cache-poisoning
 // prevention (a fail-soft render with CONFIGURED branding that failed to
 // load must never become the canonical cached artifact) and the

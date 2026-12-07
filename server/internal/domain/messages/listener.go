@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The job-ready LISTEN connection — one dedicated long-lived PostgreSQL
 // session (NOT from the pool) holding LISTEN message_job_ready. The
 // transactional trigger emits pg_notify exactly when a message_jobs row

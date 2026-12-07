@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The ONE centralized mapping from stable backend machine error codes to
  * deliberate product copy. The frontend owns human wording; the backend

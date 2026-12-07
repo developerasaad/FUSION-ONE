@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // R2 client contract tests against a deterministic fake S3 server. The
 // fake re-derives the SigV4 signature from the bytes it actually receives
 // (method, path, headers, payload hash), so a passing test proves the

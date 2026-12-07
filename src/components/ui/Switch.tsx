@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Switch — the application's ONE accessible toggle-switch primitive.
  *

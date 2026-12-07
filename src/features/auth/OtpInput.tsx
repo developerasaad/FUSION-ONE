@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The production-grade six-digit OTP control (the ONE code entry every
  * verification surface renders). Six visually aligned cells behave as a

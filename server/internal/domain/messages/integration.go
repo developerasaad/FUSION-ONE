@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Integration configuration + health: the environment is the ONLY
 // configuration authority; message_integration is observed operational
 // telemetry (never config, never a credential fallback). Ported from

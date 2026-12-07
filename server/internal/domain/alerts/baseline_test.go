@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The baseline reconciliation test: the persisted Alerts state must track
 // the authoritative business state — every active unpaid bill aged past
 // its threshold has exactly one open visible alert (with the exact due

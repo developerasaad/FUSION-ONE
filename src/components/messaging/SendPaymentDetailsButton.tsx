@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * SendPaymentDetailsButton — the owner's manual "Send payment details"
  * action for one party (POST /api/message/payment-details/send).

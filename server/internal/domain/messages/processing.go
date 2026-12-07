@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Webhook processing — the runtime's asynchronous processing of the durable
 // event inbox. Internal routing: status → delivery-state reducer (wamid /
 // biz_opaque correlation); inbound → the payment-details request path

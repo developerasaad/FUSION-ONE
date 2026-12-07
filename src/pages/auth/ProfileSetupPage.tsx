@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { useSession } from '@/components/providers/SessionProvider'

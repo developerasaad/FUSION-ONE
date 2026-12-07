@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package clock provides the authoritative business-date policy. FUSION ONE
 // operates on the Indian business day (Asia/Kolkata, no DST); every
 // date-sensitive workflow decision — financial-year lifecycle, payment

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 use tauri::Manager;
 use tauri_plugin_window_state::{StateFlags, WindowExt};
 

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/platform/api/client'
 import { parseMoney, validateImei, validateRamRom } from '@/features/validation/fields'

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Tests for the central HTTP client's session-expiry signaling and credential
  * behavior (mandate §26 frontend: "API client always uses credentials: include";

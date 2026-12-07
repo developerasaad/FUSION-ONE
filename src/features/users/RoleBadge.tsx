@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * RoleBadge — the application's ONE compact role pill for managed users
  * (Owner / User). Shared by the Profile identity row (the role rides

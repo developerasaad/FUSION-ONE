@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Durable message jobs — the ONE server-side orchestration model.
 // PostgreSQL IS the durable queue: run_at, FOR UPDATE SKIP LOCKED claiming
 // through the existing atomic RPCs, lease expiry recovery, bounded

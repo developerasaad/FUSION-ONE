@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Resend transport contract tests against a deterministic fake provider:
 // the exact REST request contract, bearer authentication, template
 // references and variables, idempotency headers, acceptance-id parsing,

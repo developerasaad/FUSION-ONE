@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * HistorySection — the durable message job history: a status-filterable list
  * with a details surface that shows BOTH the job state and its WhatsApp

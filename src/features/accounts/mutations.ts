@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Account money mutations — the Go API's transactional add-funds /
  * transfer-funds endpoints (flat request bodies; both run under the

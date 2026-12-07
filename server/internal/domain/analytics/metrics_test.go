@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The metric layer's unit tests for the SURVIVING pure functions — the
 // fold-based Fn family (SalesMetricsFn, PurchasesMetricsFn, MoneyMetricsFn,
 // InventoryValuationFn, TradeInMetricsFn, Rankings, OverviewKpisFn and the

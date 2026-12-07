@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Common / shared primitive types used across multiple features.
  * These mirror the Go API's row shapes (which map the database rows).

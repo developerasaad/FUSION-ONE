@@ -1,4 +1,7 @@
 #!/usr/bin/env bun
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // ─────────────────────────────────────────────────────────────────────────────
 // FUSION ONE WhatsApp template operator tool — CLI entry. Phase 6, mandate §40.
 //

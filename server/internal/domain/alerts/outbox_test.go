@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The Alert email outbox reliability contract: real PostgreSQL integration
 // tests against the canonical 0072 outbox primitives (claim fencing, retry
 // exhaustion, lease recovery, idempotency window, payload immutability) and

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import React from 'react'
 import { cn } from '@/components/ui/utils'
 import { Loader2 } from 'lucide-react'

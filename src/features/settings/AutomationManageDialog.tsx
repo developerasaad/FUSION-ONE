@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Messaging automation — the five automatic-sending switches
  * (`message_settings`), presented INLINE on the Settings page.

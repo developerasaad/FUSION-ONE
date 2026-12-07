@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/platform/api/client'
 import type { FYContext } from '@/features/financial-year/api'

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package errors defines the FUSION ONE application error model.
 //
 // One small semantic error type carries everything a caller or operator

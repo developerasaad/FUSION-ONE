@@ -1,3 +1,6 @@
+-- Copyright (c) 2026 developerasaad
+-- All rights reserved.
+
 -- ─────────────────────────────────────────────────────────────────────────────
 -- supabase-platform-shim.sql — the minimal Supabase PLATFORM emulation for an
 -- isolated local PostgreSQL database.

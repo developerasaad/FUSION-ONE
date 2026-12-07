@@ -1,3 +1,6 @@
+; Copyright (c) 2026 developerasaad
+; All rights reserved.
+
 ; FUSION ONE — NSIS installer hooks.
 ;
 ; Header layout: by default MUI draws the header bitmap on the LEFT and shifts

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * HistoricalFYBanner — the persistent, clear historical-mode indicator.
  *

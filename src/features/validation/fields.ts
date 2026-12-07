@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * FUSION ONE — canonical field validation & normalization (the ONE shared
  * boundary for structured field rules).

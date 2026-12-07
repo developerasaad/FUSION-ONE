@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The analytics HTTP API: permission-gated GET endpoints for the five
 // analytics tab surfaces and the dashboard. (The operational alert feed
 // lives in the alerts domain — /api/alerts — since migration 0067.)

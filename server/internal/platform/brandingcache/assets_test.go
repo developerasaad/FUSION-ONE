@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Branding asset cache tests: hit, singleflight, priming, prewarming,
 // failure backoff, and bounds — all against deterministic fakes (no live
 // providers).

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The PDF document writer — a focused port of the pdfkit mechanics the
 // Prestige document renderers use: buffered A4 pages in a top-down coordinate
 // space (every page's content starts with the same flip transform pdfkit

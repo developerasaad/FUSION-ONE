@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The ONE central Meta error classifier: every provider failure is
 // classified here and mapped to a job-level action:
 //

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * financial-year/api.ts — the FY LIST query + the shared FY-context echo types.
  *

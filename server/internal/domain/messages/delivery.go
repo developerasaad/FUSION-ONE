@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Delivery attempts — the provider delivery model. Execution/job state and
 // provider delivery state are different concepts: a job can have multiple
 // attempts only when genuinely safe and justified; attempt history is

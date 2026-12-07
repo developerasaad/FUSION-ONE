@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Integration tests for the manual-send job observation stream
 // (GET /api/message/jobs/{jobId}/stream) — the SSE reliability coverage:
 // authentication, authorization, initial/terminal state emission, committed

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * useHistoricalFY — the ONE URL-derived historical financial-year context.
  *

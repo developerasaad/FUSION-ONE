@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Business message composers — every message composes from CURRENT
 // authoritative database state at execution: party, phone, invoice state,
 // totals, balance, payments, store, reminder configuration, the

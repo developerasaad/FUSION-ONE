@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Centralized OTP policy and code engine — the ONE place every
 // authentication constant lives (no magic numbers scattered through
 // handlers). Codes are six-digit numerals derived deterministically from

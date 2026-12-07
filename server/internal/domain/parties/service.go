@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package parties owns the party directory: the shared customer/supplier
 // registry (one table, no type column — the sale/purchase context
 // distinguishes the role), the ranked search the party combobox uses, and

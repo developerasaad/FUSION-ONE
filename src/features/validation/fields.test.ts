@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Field validation unit tests — every example from the FUSION ONE
  * validation specification, plus the DB-mirror semantics (migration 0012

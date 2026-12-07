@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The purpose-built real-time query layer (REARCH-3).
 //
 // Every analytics surface reads PostgreSQL directly with purpose-built

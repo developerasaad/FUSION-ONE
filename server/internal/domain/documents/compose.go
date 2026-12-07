@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Compose-and-prepare outputs for the messaging runtime (M13): the same
 // compositions the HTTP document endpoints render, returned alongside the
 // built data so the messaging composers can derive body parameters,

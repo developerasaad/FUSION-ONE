@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * The sensitive-action wrapper — the §17 flow's frontend half. A sensitive
  * operation (changing email, adding a phone, changing password, removing

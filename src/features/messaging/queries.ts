@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Message System TanStack Query hooks — the ONE data layer for the Messaging
  * area and every messaging consumer (invoice share strip, reminder dialog,

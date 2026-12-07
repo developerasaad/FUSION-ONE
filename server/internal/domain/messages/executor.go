@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The message job executor — the ONE execution implementation for every
 // trigger path. There is no second send pipeline. Ported from
 // core/executor.ts.

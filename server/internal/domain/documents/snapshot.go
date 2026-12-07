@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Consolidated document snapshots — the P5 (Phase 3a) loading layer: ONE
 // round trip per document composition. Each loader is a single SQL
 // statement that returns the whole canonical snapshot as one jsonb value

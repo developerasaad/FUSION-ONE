@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Canonical invoice type contract — the three invoice kinds the Go documents
  * endpoint renders (`GET /api/documents/{sale|purchase|proforma}/{id}`) and

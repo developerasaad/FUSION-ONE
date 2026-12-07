@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The canonical email-contract unit tests: the typed constructors'
 // validation canons, the catalogue's variable contracts, and the outbox
 // intent rebuild (the durable JSON round-trip).

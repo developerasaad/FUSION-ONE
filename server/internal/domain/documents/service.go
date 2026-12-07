@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Document composition loading — the canonical document snapshots every
 // document endpoint and messaging composer consumes (P5/Phase 3a): ONE
 // consolidated round trip per composition (see snapshot.go), issuing the

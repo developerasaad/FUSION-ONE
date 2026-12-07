@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Authentication flow integration tests (the mandate's backend test
 // list): the login MFA state machine, OTP policy enforcement, the reset
 // flow, onboarding gating, session issuance rules, and the dev-capture

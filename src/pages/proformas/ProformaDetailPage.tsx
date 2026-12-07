@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Quotation detail — the document view plus its lifecycle actions:
  * Convert (the atomic conversion dialog), Edit (active only) and Void

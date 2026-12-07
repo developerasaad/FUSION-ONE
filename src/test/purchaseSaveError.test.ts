@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Purchase save error translation — the mutation-layer mapping that keeps
  * KNOWN business validation specific and everything else generic.

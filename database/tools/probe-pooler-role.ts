@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Disposable TEST probe: verify that a custom LOGIN role can authenticate
  * through the Supabase IPv4 session pooler as `<role>.<project-ref>`.

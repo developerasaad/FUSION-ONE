@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Forward-migration verification (mandate §23): apply the canonical chain
  * 0001–0071 to a fresh schema, seed representative LEGACY delivery rows

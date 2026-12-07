@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Analytics display formatting — presentation-only helpers for the
  * Analytics workspace (web UI). The authoritative business calculations

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * Combobox — the application's ONE searchable, progressively-loaded select.
  *

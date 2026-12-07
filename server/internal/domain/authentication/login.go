@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The login flow: email (the ONLY account identity) + password → preauth
 // transaction → mandatory OTP MFA → application session, plus the OTP-based
 // password recovery (no links, no URL tokens anywhere). The OTP challenge

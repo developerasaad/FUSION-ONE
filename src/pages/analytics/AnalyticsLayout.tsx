@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * AnalyticsLayout — the ONE workspace shell for the five Analytics tabs
  * (Overview, Sales, Money, Inventory, Purchase).

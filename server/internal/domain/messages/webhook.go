@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Webhook intake — the ONE inbound pipeline: raw bytes → verify Meta
 // signature → parse → normalize → deduplicate → persist actionable
 // normalized event → return 200 quickly → the runtime processes

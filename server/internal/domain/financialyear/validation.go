@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package financialyear owns the financial-year ladder: creation, the
 // upcoming → open transition, the closing process, and the closing-record
 // review. Lifecycle semantics are ported from the finalized SQL RPCs

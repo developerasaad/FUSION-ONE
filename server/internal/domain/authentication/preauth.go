@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Pre-authentication transactions and OTP challenges: the server-side
 // security-operation state machine behind the short-lived HttpOnly
 // preauth cookie. The raw preauth token exists ONLY in the browser

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * useFieldErrors — the ONE interaction model for inline field errors.
  *

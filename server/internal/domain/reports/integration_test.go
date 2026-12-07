@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The reports integration suite: the six exports over the SEEDED TEST
 // baseline for both financial years, verified against SQL-derived and
 // audit-confirmed oracle values — register totals, the D1/D2/D3/D4 defect

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // The reports query layer (REARCH-3): every detail report reads the
 // authoritative tables directly with the ACTUAL requested filters
 // (period pushdown — a one-day report never touches the rest of the

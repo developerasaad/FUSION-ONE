@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package origin holds the ONE trusted-frontend-origin authority shared by
 // the CORS middleware and the unsafe-request Origin/CSRF validation (they
 // must never drift apart). It is deliberately dependency-free so both the

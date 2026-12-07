@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Composition state loading — the messaging runtime's CURRENT-state reads
 // that are NOT part of the document pipeline: the focused validation reads
 // (revalidation + Pay Now eligibility) and the reminder configuration.

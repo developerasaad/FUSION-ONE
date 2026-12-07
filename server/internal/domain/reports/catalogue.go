@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // Package reports owns the Excel report cluster: the catalogue, the export
 // period model, the dataset assembly, the shared workbook renderer, the
 // filename convention, and the export endpoints. Ported one-for-one from

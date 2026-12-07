@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 // ─────────────────────────────────────────────────────────────────────────────
 // FUSION ONE WhatsApp template operator tool — manifest loading + validation.
 // Phase 6, mandate §40: a one-time, operator-only TypeScript tool.

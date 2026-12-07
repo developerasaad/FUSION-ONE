@@ -1,3 +1,6 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
 /**
  * BusinessProfileEditDialog — the full business/store profile edit form,
  * presented as a focused dialog (the Settings page renders a summary card
