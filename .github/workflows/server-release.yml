@@ -1,0 +1,107 @@
+name: Server release
+
+# Backend release publication, in the ONLY safe order: verification first
+# (scripts/verify-server.sh — go mod verify, gofmt, build, vet, the full
+# test suite including the race detector, and govulncheck must ALL pass
+# before any artifact exists), then the canonical Linux AMD64 build
+# (scripts/build-linux-amd64.sh), then publication into the GitHub Release
+# of the pushed tag (scripts/release-server.sh).
+#
+# The Windows desktop workflow (desktop.yml) publishes its installer into
+# the SAME versioned release; both sides are idempotent and asset-safe.
+# No workflow-level concurrency group is set on purpose: the release
+# script's own idempotency handles concurrent runs, and a
+# cancel-in-progress group could kill the desktop workflow's run.
+#
+# The database integration target (postgres service + shim + migration
+# chain + FUSIONONE_TEST_DB_URL) is here because verification includes the
+# database integration suites — without it they would fail loudly and no
+# artifact could ever be released.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Tag (or SHA) to release'
+        required: true
+        type: string
+
+permissions:
+  contents: write # minimum needed to create the release + upload assets
+
+jobs:
+  release:
+    name: verify, build, publish (linux-amd64)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+      FUSIONONE_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      FUSIONONE_ADMIN_DB_URL: postgresql://postgres:postgres@localhost:5432/postgres
+
+    steps:
+      - name: Check out the released ref
+        uses: actions/checkout@v4
+        with:
+          # Tag pushes: github.ref_name (the tag). Dispatch: the input ref.
+          ref: ${{ inputs.ref || github.ref_name }}
+
+      - name: Set up the Go toolchain (version pinned by server/go.mod)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache: true
+          cache-dependency-path: server/go.sum
+
+      - name: Set up Bun (database migration tooling)
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install database tooling dependencies
+        working-directory: database/tools
+        run: bun install --frozen-lockfile
+
+      - name: Apply the Supabase platform shim
+        env:
+          PGPASSWORD: ${{ env.POSTGRES_PASSWORD }}
+        run: |
+          psql -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" \
+            -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
+            -f database/tools/supabase-platform-shim.sql
+
+      - name: Apply the canonical migration chain
+        working-directory: database/tools
+        run: bun run apply.ts
+
+      - name: Verify the server (must pass before any artifact exists)
+        run: bash scripts/verify-server.sh
+
+      - name: Build the Linux AMD64 release artifacts
+        run: bash scripts/build-linux-amd64.sh
+
+      - name: Publish the backend release artifacts
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/release-server.sh "${{ inputs.ref || github.ref_name }}"
