@@ -114,9 +114,15 @@ export default function AnalyticsLayout() {
 
   const navigateWithPeriod = useCallback(
     (next: AnalyticsPeriod) => {
-      navigate({ pathname, search: encodePeriod(next) })
+      // Preserve the historical FY context across period navigation: the
+      // encoded period search REPLACES the query string, so an in-flight
+      // `?fy=` must be carried forward explicitly or the workspace would
+      // silently revert to the open year.
+      const fy = new URLSearchParams(search).get('fy')
+      const nextSearch = encodePeriod(next)
+      navigate({ pathname, search: fy ? `${nextSearch}${nextSearch ? '&' : ''}fy=${fy}` : nextSearch })
     },
-    [navigate, pathname],
+    [navigate, pathname, search],
   )
 
   const filterValue = useMemo<AnalyticsPeriod>(

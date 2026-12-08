@@ -105,16 +105,34 @@ func TestAnalyticsParityRender(t *testing.T) {
 		}
 	}
 
-	dashboard2627, err := svc.Dashboard(ctx, fy2627)
-	if err != nil {
-		t.Fatal(err)
+	// The dashboard section reads (parity artifact for the progressive
+	// architecture): one entry per section, current and historical year.
+	type sectionCall struct {
+		key      string
+		response any
 	}
-	out["dashboard-2627"] = dashboard2627
-	dashboard2526, err := svc.Dashboard(ctx, fy2526)
-	if err != nil {
-		t.Fatal(err)
+	var calls []sectionCall
+	appendSection := func(key string, fn func() (any, error)) {
+		resp, err := fn()
+		if err != nil {
+			t.Fatalf("%s: %v", key, err)
+		}
+		calls = append(calls, sectionCall{key, resp})
 	}
-	out["dashboard-2526"] = dashboard2526
+	appendSection("dashboard-summary-2627", func() (any, error) { return svc.DashboardSummary(ctx, fy2627, "fy") })
+	appendSection("dashboard-summary-2526", func() (any, error) { return svc.DashboardSummary(ctx, fy2526, "") })
+	appendSection("dashboard-business-2627", func() (any, error) { return svc.DashboardBusinessActivity(ctx, fy2627, "fy", "business") })
+	appendSection("dashboard-payments-2627", func() (any, error) { return svc.DashboardBusinessActivity(ctx, fy2627, "fy", "payments") })
+	appendSection("dashboard-payment-overview-sales-2627", func() (any, error) { return svc.DashboardPaymentOverview(ctx, fy2627, "fy", "sales") })
+	appendSection("dashboard-payment-overview-purchases-2627", func() (any, error) { return svc.DashboardPaymentOverview(ctx, fy2627, "fy", "purchases") })
+	appendSection("dashboard-payment-overview-sales-2526", func() (any, error) { return svc.DashboardPaymentOverview(ctx, fy2526, "", "sales") })
+	appendSection("dashboard-stock-2627", func() (any, error) { return svc.DashboardStock(ctx, fy2627) })
+	appendSection("dashboard-stock-2526", func() (any, error) { return svc.DashboardStock(ctx, fy2526) })
+	appendSection("dashboard-recent-2627", func() (any, error) { return svc.DashboardRecentActivity(ctx, fy2627) })
+	appendSection("dashboard-recent-2526", func() (any, error) { return svc.DashboardRecentActivity(ctx, fy2526) })
+	for _, s := range calls {
+		out[s.key] = s.response
+	}
 
 	out["_today"] = today
 

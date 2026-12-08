@@ -2,94 +2,285 @@
 // All rights reserved.
 
 /**
- * Dashboard data — the Go dashboard endpoint's read layer.
+ * Dashboard section reads — the progressive load architecture.
  *
- * `GET /api/dashboard` returns the computed metrics (today / this month
- * activity, the current stock position and outstanding balances) and the
- * latest business events, all with the server's authoritative business
- * semantics (active documents only, business dates, virtual acquisition
- * bills excluded). With no `?fy=` the backend resolves the single open year;
- * an explicit `?fy=<closed-id>` switches the dashboard to a closed
- * historical year (read-only). The backend echoes the resolved `FYContext`
- * in every response — the page uses it for the FY label + read-only mode
- * (no prior `/api/financial-years` discovery is needed).
+ * `GET /api/dashboard?section=…` serves five independently bounded sections
+ * (summary, business_activity, payment_overview, stock, recent_activity).
+ * Every response carries the backend's authoritative context (resolved FY
+ * echo, business date, resolved period, read-only mode, snapshot
+ * timestamp) and presentation-ready financial data: the frontend renders,
+ * it never computes financial figures. `fy` is null for normal operation
+ * (the backend resolves the open year) or an explicit closed-fy id for
+ * historical browse; `period` is the selected intent ("month" | "fy") that
+ * the BACKEND resolves (the frontend never computes FY boundaries or
+ * business-date cutoffs).
  *
- * The public contract (DashboardData shape) is preserved; the query lives
- * under the ['analytics'] key family so every business mutation's
- * invalidation refreshes it.
+ * Every query lives under the semantic ['analytics', 'dashboard', …] key
+ * family so the centralized business-mutation invalidation family keeps
+ * them fresh (hidden sections refresh only when they become relevant
+ * again — TanStack marks them stale, never fetches unobserved queries).
+ * The deliberate dashboard freshness policy: window focus and reconnect
+ * refetch visible sections; no polling.
  */
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/platform/api/client'
 import type { FYContext } from '@/features/financial-year/api'
 
-// ── Types ───────────────────────────────────────────────────────────────────
+// ── Response contracts (backend-authoritative) ───────────────────────────────
 
-export interface DashboardMetrics {
-  inStockCount: number
-  totalStockValue: number
-  totalStockSellingValue: number
-  stockPotentialMargin: number
-  todaySales: number
-  thisMonthSales: number
-  todayPurchases: number
-  thisMonthPurchases: number
-  totalDuesToReceive: number
-  totalPayables: number
+/** The shared metadata envelope every dashboard section response carries. */
+export interface DashboardSectionContext {
+  fy: FYContext
+  today: string
+  period: DashboardPeriodInfo
+  readOnly: boolean
+  snapshotAt: string
 }
 
-/** One entry of the dashboard's Recent Activity preview. */
-export interface DashboardActivity {
+export interface DashboardPeriodInfo {
+  preset: string
+  from: string
+  to: string
+}
+
+/** The period intent the frontend selects (the backend resolves it). */
+export type DashboardPeriod = 'month' | 'fy'
+
+/** The business-activity view (the graph card's active tab). */
+export type BusinessActivityView = 'business' | 'payments'
+
+/** The payment-overview kind (the ring card's active selection). */
+export type PaymentOverviewKind = 'sales' | 'purchases'
+
+export interface DashboardSummary {
+  fy: FYContext
+  today: string
+  period: DashboardPeriodInfo
+  readOnly: boolean
+  snapshotAt: string
+  sales: {
+    total: number
+    phones: number
+    today: number | null
+  }
+  purchases: {
+    total: number
+    phones: number
+    today: number | null
+  }
+  receivables: DashboardPosition
+  payables: DashboardPosition
+}
+
+/** One outstanding position headline. Basis "missing" reports null
+ *  figures (historical evidence unavailable) — never zero-substituted. */
+export interface DashboardPosition {
+  amount: number | null
+  documents: number | null
+  basis: 'current' | 'closing' | 'synthesized' | 'missing'
+}
+
+export interface ActivitySeries {
+  key: string
+  label: string
+  total: number
+  values: number[]
+}
+
+export interface DashboardBusinessActivity {
+  fy: FYContext
+  today: string
+  period: DashboardPeriodInfo
+  readOnly: boolean
+  snapshotAt: string
+  view: BusinessActivityView
+  granularity: 'daily' | 'monthly'
+  bucketIds: string[]
+  points: string[]
+  series: ActivitySeries[]
+}
+
+export interface PaymentOverviewCounts {
+  total: number
+  paid: number
+  partial: number
+  unpaid: number
+  zeroPayable: number
+}
+
+export interface DashboardPaymentOverview {
+  fy: FYContext
+  today: string
+  period: DashboardPeriodInfo
+  readOnly: boolean
+  snapshotAt: string
+  kind: PaymentOverviewKind
+  basis: 'current' | 'closing' | 'synthesized' | 'missing'
+  totalPayable: number | null
+  paidAmount: number | null
+  outstandingAmount: number | null
+  paidPercentage: number | null
+  invoiceCounts: PaymentOverviewCounts
+  state:
+    | 'empty'
+    | 'no_payment_required'
+    | 'unpaid'
+    | 'partial'
+    | 'paid'
+    | 'inconsistent'
+    | 'unavailable'
+}
+
+export interface DashboardStockOverview {
+  fy: FYContext
+  today: string
+  period: DashboardPeriodInfo
+  readOnly: boolean
+  snapshotAt: string
+  basis: 'current' | 'closing' | 'synthesized' | 'missing'
+  totalUnits: number | null
+  regularUnits: number | null
+  tradeInUnits: number | null
+  costValue: number | null
+  /** Listed selling value / potential margin: current basis only — the
+   *  closing snapshot carries no selling prices, so they stay null. */
+  sellingValue: number | null
+  potentialMargin: number | null
+  regularShare: number | null
+  tradeInShare: number | null
+}
+
+export interface DashboardActivityRecord {
+  recordId: string
   kind: 'sale' | 'purchase' | 'payment_in' | 'payment_out'
-  /** Document number (sales / purchases); null for payments. */
   billNumber: string | null
-  /** Customer / supplier name when the transaction has one. */
   partyName: string | null
-  /** Document total (sale / purchase) or the paid amount (payments). */
   amount: number
-  /** Business date (YYYY-MM-DD) — the app's standard display format. */
   date: string
+  status: string | null
+  devices: number | null
 }
 
-export interface DashboardData {
-  metrics: DashboardMetrics
-  recentActivity: DashboardActivity[]
-  /** The backend's resolved-FY echo (open year when no `?fy=`; closed year
-   *  when an explicit historical id was sent). Used for the FY label +
-   *  read-only mode (no prior FY discovery fetch needed). */
+export interface DashboardRecentActivity {
   fy: FYContext
+  today: string
+  period: DashboardPeriodInfo
+  readOnly: boolean
+  snapshotAt: string
+  records: DashboardActivityRecord[]
 }
 
-/** How many events the Recent Activity preview shows (a fixed, compact set). */
-export const RECENT_ACTIVITY_LIMIT = 5
-
-interface DashboardResponse {
-  metrics: DashboardMetrics
-  recentActivity: DashboardActivity[]
-  fy: FYContext
-}
-
-// ── The hook ────────────────────────────────────────────────────────────────
+// ── The shared query key family ──────────────────────────────────────────────
 
 /**
- * The dashboard's one dataset — metrics + recent activity, fetched from the
- * Go dashboard endpoint and cached under the semantic ['analytics'] key
- * family. `fy` is null for normal operation (the backend resolves the open
- * year) or an explicit closed-fy id for historical browse; the hook is
- * ALWAYS enabled (no FY discovery gate).
+ * Cache identities include EVERY parameter that affects the response:
+ * the section, the FY (null resolves the open year), the period intent
+ * and the selected view/kind. Never show one year's data under another
+ * selection's labels.
  */
-export function useDashboardData(fy: string | null) {
-  return useQuery({
-    queryKey: ['analytics', 'dashboard', fy ?? ''],
-    queryFn: async ({ signal }): Promise<DashboardData> => {
-      const url = fy
-        ? `/api/dashboard?fy=${encodeURIComponent(fy)}`
-        : '/api/dashboard'
-      const body = await apiFetch<DashboardResponse>(url, { signal })
-      return {
-        fy: body.fy,
-        metrics: body.metrics,
-        recentActivity: (body.recentActivity ?? []).slice(0, RECENT_ACTIVITY_LIMIT),
-      }
-    },
+export const dashboardKeys = {
+  all: ['analytics', 'dashboard'] as const,
+  summary: (fy: string | null, period: DashboardPeriod) =>
+    ['analytics', 'dashboard', 'summary', fy ?? '', period] as const,
+  businessActivity: (fy: string | null, period: DashboardPeriod, view: BusinessActivityView) =>
+    ['analytics', 'dashboard', 'business_activity', fy ?? '', period, view] as const,
+  paymentOverview: (fy: string | null, period: DashboardPeriod, kind: PaymentOverviewKind) =>
+    ['analytics', 'dashboard', 'payment_overview', fy ?? '', period, kind] as const,
+  stock: (fy: string | null) => ['analytics', 'dashboard', 'stock', fy ?? ''] as const,
+  recentActivity: (fy: string | null) => ['analytics', 'dashboard', 'recent_activity', fy ?? ''] as const,
+}
+
+// ── Freshness policy ─────────────────────────────────────────────────────────
+
+/**
+ * The dashboard's deliberate freshness policy (§ freshness): a visible
+ * section refetches on window focus / reconnect when its data has gone
+ * stale (the global defaults disable both); mutations invalidate through
+ * the ['analytics'] root. No polling.
+ */
+const DASHBOARD_FRESHNESS = {
+  refetchOnWindowFocus: true,
+  refetchOnReconnect: true,
+} as const
+
+/** Extra options for a section hook (subset of the TanStack options —
+ *  `enabled` drives the progressive visibility gating). */
+export interface SectionOptions {
+  enabled?: boolean
+}
+
+function dashboardUrl(section: string, params: Record<string, string | null>) {
+  const search = new URLSearchParams()
+  search.set('section', section)
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== null && value !== '') search.set(key, value)
+  }
+  return `/api/dashboard?${search.toString()}`
+}
+
+// ── The section hooks ────────────────────────────────────────────────────────
+
+/** The summary section — the four headline cards. Loaded immediately
+ *  (page shell + summary are the entry surface). */
+export function useDashboardSummary(fy: string | null, period: DashboardPeriod, options?: SectionOptions) {
+  return useQuery<DashboardSummary>({
+    queryKey: dashboardKeys.summary(fy, period),
+    queryFn: ({ signal }) =>
+      apiFetch<DashboardSummary>(dashboardUrl('summary', { fy, period }), { signal }),
+    ...DASHBOARD_FRESHNESS,
+    enabled: options?.enabled,
+  })
+}
+
+/** The business-activity graph section — only the selected view's series
+ *  are computed and requested. Enabled when the card approaches view. */
+export function useDashboardBusinessActivity(
+  fy: string | null,
+  period: DashboardPeriod,
+  view: BusinessActivityView,
+  options?: SectionOptions,
+) {
+  return useQuery<DashboardBusinessActivity>({
+    queryKey: dashboardKeys.businessActivity(fy, period, view),
+    queryFn: ({ signal }) =>
+      apiFetch<DashboardBusinessActivity>(dashboardUrl('business_activity', { fy, period, view }), { signal }),
+    ...DASHBOARD_FRESHNESS,
+    enabled: options?.enabled,
+  })
+}
+
+/** The payment-overview ring section — the selected kind only. */
+export function useDashboardPaymentOverview(
+  fy: string | null,
+  period: DashboardPeriod,
+  kind: PaymentOverviewKind,
+  options?: SectionOptions,
+) {
+  return useQuery<DashboardPaymentOverview>({
+    queryKey: dashboardKeys.paymentOverview(fy, period, kind),
+    queryFn: ({ signal }) =>
+      apiFetch<DashboardPaymentOverview>(dashboardUrl('payment_overview', { fy, period, kind }), { signal }),
+    ...DASHBOARD_FRESHNESS,
+    enabled: options?.enabled,
+  })
+}
+
+/** The stock overview section (FY context only). */
+export function useDashboardStock(fy: string | null, options?: SectionOptions) {
+  return useQuery<DashboardStockOverview>({
+    queryKey: dashboardKeys.stock(fy),
+    queryFn: ({ signal }) => apiFetch<DashboardStockOverview>(dashboardUrl('stock', { fy }), { signal }),
+    ...DASHBOARD_FRESHNESS,
+    enabled: options?.enabled,
+  })
+}
+
+/** The recent-activity preview (FY context only, max five records). */
+export function useDashboardRecentActivity(fy: string | null, options?: SectionOptions) {
+  return useQuery<DashboardRecentActivity>({
+    queryKey: dashboardKeys.recentActivity(fy),
+    queryFn: ({ signal }) => apiFetch<DashboardRecentActivity>(dashboardUrl('recent_activity', { fy }), { signal }),
+    ...DASHBOARD_FRESHNESS,
+    enabled: options?.enabled,
   })
 }

@@ -56,13 +56,13 @@ export function withHistoricalFY(path: string, fy: string | null): string {
 /** The list of FY-scoped route prefixes where `?fy=` is preserved across
  *  navigation. Non-FY surfaces never receive the flag. */
 export const FY_SCOPED_PREFIXES = [
+  '/home',
   '/sales',
   '/purchases',
   '/proformas',
   '/payments',
   '/accounts',
   '/analytics',
-  '/dashboard',
   '/exchange',
   '/parties/ledger',
 ] as const

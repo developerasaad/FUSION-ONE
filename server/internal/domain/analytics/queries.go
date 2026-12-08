@@ -230,28 +230,43 @@ type surface struct {
 // (closing snapshot for a closed year; outstanding totals + valuation
 // for an open year's positions) ride with the surface's own statements.
 type surfaceBatch struct {
-	su             *surface
-	needPositions  bool
-	stmts          []*readStmt
-	outstandingRec float64
-	outstandingPay float64
-	valuation      InventoryValuation
-	closing        *ClosingSnapshot
+	su            *surface
+	needPositions bool
+	stmts         []*readStmt
+	outstanding   outstandingPositionSums
+	valuation     InventoryValuation
+	closing       *ClosingSnapshot
 }
 
-// outstandingTotalsStmt folds the CURRENT cross-FY outstanding position
-// totals (open-year as-at view).
-func outstandingTotalsStmt(rec, pay *float64) *readStmt {
+// outstandingPositionSums is the as-at outstanding position scan shape:
+// cross-FY amounts AND document counts, one scan.
+type outstandingPositionSums struct {
+	receivables    float64
+	receivableDocs int
+	payables       float64
+	payableDocs    int
+}
+
+// outstandingPositionStmt folds the CURRENT cross-FY outstanding position
+// (open-year as-at view): amounts and outstanding-document counts in one
+// scan. (Supersedes the amounts-only outstandingTotalsStmt — its two
+// consumers — the surface positions and the report export — read the same
+// amounts; the dashboard summary section reads the counts too.)
+func outstandingPositionStmt(out *outstandingPositionSums) *readStmt {
 	return &readStmt{
-		name: "outstanding totals",
+		name: "outstanding position",
 		sql: `
                 SELECT (SELECT COALESCE(sum(s.due), 0) FROM public.sales s
                          WHERE s.status = 'active' AND s.due > 0) AS receivables,
+                       (SELECT count(*) FROM public.sales s
+                         WHERE s.status = 'active' AND s.due > 0) AS receivable_docs,
                        (SELECT COALESCE(sum(pu.due), 0) FROM public.purchases pu
-                                 WHERE pu.status = 'active' AND pu.due > 0) AS payables`,
+                                 WHERE pu.status = 'active' AND pu.due > 0) AS payables,
+                       (SELECT count(*) FROM public.purchases pu
+                                 WHERE pu.status = 'active' AND pu.due > 0) AS payable_docs`,
 		args: nil,
 		scan: single(func(row pgx.Row) error {
-			return row.Scan(rec, pay)
+			return row.Scan(&out.receivables, &out.receivableDocs, &out.payables, &out.payableDocs)
 		}),
 	}
 }
@@ -299,7 +314,7 @@ func (s *Service) beginSurface(ctx context.Context, explicitFY, today string, ne
 		b.stmts = append(b.stmts, closingSnapshotStmt(lite.ID, &b.closing))
 	} else {
 		b.stmts = append(b.stmts,
-			outstandingTotalsStmt(&b.outstandingRec, &b.outstandingPay),
+			outstandingPositionStmt(&b.outstanding),
 			inventoryValuationStmt(&b.valuation))
 	}
 	return b, nil
@@ -344,8 +359,8 @@ func (s *Service) finishSurface(ctx context.Context, b *surfaceBatch) error {
 	}
 	b.valuation.PotentialMargin = b.valuation.SellingValue - b.valuation.CostValue
 	su.Positions = Positions{
-		Receivables:    b.outstandingRec,
-		Payables:       b.outstandingPay,
+		Receivables:    b.outstanding.receivables,
+		Payables:       b.outstanding.payables,
 		InventoryUnits: b.valuation.Units,
 		InventoryValue: b.valuation.CostValue,
 	}
@@ -452,41 +467,75 @@ func moneyFlowsStmt(fyID, from, to string, out *MoneyMetrics) *readStmt {
 	}
 }
 
-// monthlyTrendStmt buckets the period into per-month points in SQL
-// (bounded: ≤ 12 buckets for any FY-clamped window). The month skeleton
-// (every intersecting month, in order, zero-filled) is composed in Go —
-// identical to the retired MonthlyTrend assembly.
-func monthlyTrendStmt(fyID, from, to string, out *map[string]trendRow) *readStmt {
-	return &readStmt{
-		name: "monthly trend",
-		sql: `
-                SELECT t.month AS month,
-                       COALESCE(sum(t.sales), 0)        AS sales,
-                       COALESCE(sum(t.purchases), 0)    AS purchases,
-                       COALESCE(sum(t.payments_in), 0)  AS payments_in,
-                       COALESCE(sum(t.payments_out), 0) AS payments_out
-                  FROM (
-                    SELECT to_char(s.date, 'YYYY-MM') AS month, sum(s.final_total) AS sales, 0::numeric AS purchases, 0::numeric AS payments_in, 0::numeric AS payments_out
+// trendArm selects one financial series of the shared trend statement.
+// Only the requested arms are computed (READ-01: a selective read never
+// computes unrelated series).
+type trendArm int
+
+const (
+	trendSales trendArm = iota
+	trendPurchases
+	trendPaymentsIn
+	trendPaymentsOut
+)
+
+// financialTrendStmt is the ONE shared financial-activity statement: it
+// buckets the requested series into date buckets in SQL (monthly
+// 'YYYY-MM' or daily 'YYYY-MM-DD'), each arm carrying exactly the
+// canonical filters of its metric (active sales by final payable amount;
+// real purchases by the vpg virtual-acquisition rule; payments by the
+// payment-date FY attribution). The analytics monthly trend (all four
+// series, monthly buckets) and the dashboard business-activity graph
+// (either sales+purchases or payments, daily or monthly) compose from
+// this one statement — no second trend engine exists.
+func financialTrendStmt(fyID, from, to string, monthly bool, arms []trendArm, out *map[string]trendRow) *readStmt {
+	bucket := `to_char(x.date, 'YYYY-MM')`
+	if !monthly {
+		bucket = `to_char(x.date, 'YYYY-MM-DD')`
+	}
+	wanted := make(map[trendArm]bool, len(arms))
+	for _, a := range arms {
+		wanted[a] = true
+	}
+	var armSelects []string
+	if wanted[trendSales] {
+		armSelects = append(armSelects, `
+                    SELECT s.date, s.final_total AS sales, 0::numeric AS purchases, 0::numeric AS payments_in, 0::numeric AS payments_out
                       FROM public.sales s
-                     WHERE s.financial_year_id = $1::uuid AND s.status = 'active' AND s.date >= $2::date AND s.date <= $3::date
-                     GROUP BY 1
-                    UNION ALL
-                    SELECT to_char(pu.date, 'YYYY-MM'), 0::numeric, sum(pu.total), 0::numeric, 0::numeric
-                      FROM public.purchases pu` + vpg + `
+                     WHERE s.financial_year_id = $1::uuid AND s.status = 'active' AND s.date >= $2::date AND s.date <= $3::date`)
+	}
+	if wanted[trendPurchases] {
+		armSelects = append(armSelects, `
+                    SELECT pu.date, 0::numeric AS sales, sum(pu.total) AS purchases, 0::numeric AS payments_in, 0::numeric AS payments_out
+                      FROM public.purchases pu`+vpg+`
                      WHERE pu.financial_year_id = $1::uuid AND pu.status = 'active' AND NOT vpg.virtual AND pu.date >= $2::date AND pu.date <= $3::date
-                     GROUP BY 1
-                    UNION ALL
-                    SELECT to_char(pi.date, 'YYYY-MM'), 0::numeric, 0::numeric, sum(pi.amount), 0::numeric
+                     GROUP BY pu.date`)
+	}
+	if wanted[trendPaymentsIn] {
+		armSelects = append(armSelects, `
+                    SELECT pi.date, 0::numeric AS sales, 0::numeric AS purchases, sum(pi.amount) AS payments_in, 0::numeric AS payments_out
                       FROM public.payments_in pi
                      WHERE pi.financial_year_id = $1::uuid AND pi.date >= $2::date AND pi.date <= $3::date
-                     GROUP BY 1
-                    UNION ALL
-                    SELECT to_char(po.date, 'YYYY-MM'), 0::numeric, 0::numeric, 0::numeric, sum(po.amount)
+                     GROUP BY pi.date`)
+	}
+	if wanted[trendPaymentsOut] {
+		armSelects = append(armSelects, `
+                    SELECT po.date, 0::numeric AS sales, 0::numeric AS purchases, 0::numeric AS payments_in, sum(po.amount) AS payments_out
                       FROM public.payments_out po
                      WHERE po.financial_year_id = $1::uuid AND po.date >= $2::date AND po.date <= $3::date
-                     GROUP BY 1
-                  ) t
-                 GROUP BY t.month`,
+                     GROUP BY po.date`)
+	}
+	return &readStmt{
+		name: "financial trend",
+		sql: `
+                SELECT ` + bucket + ` AS bucket,
+                       COALESCE(sum(x.sales), 0)        AS sales,
+                       COALESCE(sum(x.purchases), 0)    AS purchases,
+                       COALESCE(sum(x.payments_in), 0)  AS payments_in,
+                       COALESCE(sum(x.payments_out), 0) AS payments_out
+                  FROM (` + strings.Join(armSelects, `
+                    UNION ALL`) + `) x
+                 GROUP BY 1`,
 		args: []any{fyID, from, to},
 		scan: func(rows pgx.Rows) error {
 			buckets := make(map[string]trendRow)
@@ -501,6 +550,16 @@ func monthlyTrendStmt(fyID, from, to string, out *map[string]trendRow) *readStmt
 			return nil
 		},
 	}
+}
+
+// monthlyTrendStmt buckets all four financial series into per-month
+// points in SQL (bounded: ≤ 12 buckets for any FY-clamped window) — the
+// analytics trend, now a thin selector over the shared financialTrendStmt.
+// The month skeleton (every intersecting month, in order, zero-filled) is
+// composed in Go — identical to the retired MonthlyTrend assembly.
+func monthlyTrendStmt(fyID, from, to string, out *map[string]trendRow) *readStmt {
+	return financialTrendStmt(fyID, from, to, true,
+		[]trendArm{trendSales, trendPurchases, trendPaymentsIn, trendPaymentsOut}, out)
 }
 
 // trendRow is one SQL trend bucket (sparse; the skeleton is Go-side).
@@ -1002,20 +1061,24 @@ type payableRow struct {
 
 // recentActivityStmt returns the latest business events bounded IN SQL:
 // per-source latest-N CTEs, UNION ALL, final ORDER BY (business date
-// DESC, created_at DESC) and LIMIT — never the whole FY history. The
-// tie order (source rank, then the source's deterministic key) is a
-// deterministic instance of the retired fold's stable sort, whose ties
-// beyond (date, created_at) were unspecified. All fold rows participated
-// in the old merge (cancelled sales and virtual PUR-TRD bills included,
-// status never filtered) — preserved exactly here.
-func recentActivityStmt(fyID string, limit int, out *[]DashboardActivity) *readStmt {
+// DESC, created_at DESC, then the deterministic tie order) and LIMIT —
+// never the whole FY history. The purchase arm excludes virtual
+// acquisition bills from ordinary commercial activity (DASH-05);
+// cancelled documents remain in the preview but carry their status so
+// they are never presented as normal completed transactions. Payments
+// have no document status and never fabricate device quantities. Each
+// record carries a stable record identifier; sales and purchases report
+// actual device counts from their item rows.
+func recentActivityStmt(fyID string, limit int, out *[]DashboardActivityRecord) *readStmt {
 	return &readStmt{
 		name: "recent activity",
 		sql: `
                 WITH recent AS (
                   SELECT * FROM (
-                    SELECT 0 AS rank, 'sale'::text AS kind, s.bill_number AS bill, pt.name AS party_name,
-                           s.final_total AS amount, s.date AS date, s.created_at AS created_at, s.bill_number AS tie
+                    SELECT 0 AS rank, 'sale'::text AS kind, s.id::text AS record_id, s.bill_number AS bill, pt.name AS party_name,
+                           s.final_total AS amount, s.date AS date, s.created_at AS created_at, s.bill_number AS tie,
+                           s.status AS status,
+                           (SELECT count(*) FROM public.sale_items si WHERE si.sale_id = s.id) AS devices
                       FROM public.sales s
                       LEFT JOIN public.parties pt ON pt.id = s.party_id
                      WHERE s.financial_year_id = $1::uuid
@@ -1024,16 +1087,24 @@ func recentActivityStmt(fyID string, limit int, out *[]DashboardActivity) *readS
                   ) q1
                   UNION ALL
                   SELECT * FROM (
-                    SELECT 1, 'purchase'::text, pu.bill_number, pt.name, pu.total, pu.date, pu.created_at, pu.bill_number
+                    SELECT 1, 'purchase'::text, pu.id::text, pu.bill_number, pt.name, pu.total, pu.date, pu.created_at, pu.bill_number,
+                           pu.status,
+                           (SELECT count(*) FROM public.purchase_items ppi WHERE ppi.purchase_id = pu.id)
                       FROM public.purchases pu
                       LEFT JOIN public.parties pt ON pt.id = pu.party_id
                      WHERE pu.financial_year_id = $1::uuid
+                       AND NOT (pu.bill_number LIKE 'PUR-TRD-%')
+                       AND NOT (SELECT COALESCE(bool_and(ii.source = 'trade_in'), false)
+                                  FROM public.purchase_items ppi
+                                  JOIN public.inventory_items ii ON ii.id = ppi.inventory_item_id
+                                 WHERE ppi.purchase_id = pu.id)
                      ORDER BY pu.date DESC, pu.created_at DESC, pu.bill_number ASC
                      LIMIT $2
                   ) q2
                   UNION ALL
                   SELECT * FROM (
-                    SELECT 2, 'payment_in'::text, NULL::text, pt.name, pi.amount, pi.date, pi.created_at, 'in-' || pi.id::text
+                    SELECT 2, 'payment_in'::text, 'in-' || pi.id::text, NULL::text, pt.name, pi.amount, pi.date, pi.created_at, 'in-' || pi.id::text,
+                           NULL::text, NULL::bigint
                       FROM public.payments_in pi
                       LEFT JOIN public.parties pt ON pt.id = pi.party_id
                      WHERE pi.financial_year_id = $1::uuid
@@ -1042,7 +1113,8 @@ func recentActivityStmt(fyID string, limit int, out *[]DashboardActivity) *readS
                   ) q3
                   UNION ALL
                   SELECT * FROM (
-                    SELECT 3, 'payment_out'::text, NULL::text, pt.name, po.amount, po.date, po.created_at, 'out-' || po.id::text
+                    SELECT 3, 'payment_out'::text, 'out-' || po.id::text, NULL::text, pt.name, po.amount, po.date, po.created_at, 'out-' || po.id::text,
+                           NULL::text, NULL::bigint
                       FROM public.payments_out po
                       LEFT JOIN public.parties pt ON pt.id = po.party_id
                      WHERE po.financial_year_id = $1::uuid
@@ -1050,21 +1122,24 @@ func recentActivityStmt(fyID string, limit int, out *[]DashboardActivity) *readS
                      LIMIT $2
                   ) q4
                 )
-                SELECT kind, bill, party_name, amount, date::text AS date
+                SELECT kind, record_id, bill, party_name, amount, date::text AS date, status, devices
                   FROM recent
                  ORDER BY date DESC, created_at DESC, rank ASC, tie ASC
                  LIMIT $2`,
 		args: []any{fyID, limit},
 		scan: func(rows pgx.Rows) error {
-			list := make([]DashboardActivity, 0, limit)
+			list := make([]DashboardActivityRecord, 0, limit)
 			for rows.Next() {
-				var a DashboardActivity
-				var bill, party *string
-				if err := rows.Scan(&a.Kind, &bill, &party, &a.Amount, &a.Date); err != nil {
+				var a DashboardActivityRecord
+				var bill, party, status *string
+				var devices *int
+				if err := rows.Scan(&a.Kind, &a.RecordID, &bill, &party, &a.Amount, &a.Date, &status, &devices); err != nil {
 					return err
 				}
 				a.BillNumber = bill
 				a.PartyName = party
+				a.Status = status
+				a.Devices = devices
 				list = append(list, a)
 			}
 			*out = list
@@ -1073,42 +1148,304 @@ func recentActivityStmt(fyID string, limit int, out *[]DashboardActivity) *readS
 	}
 }
 
-// dashboardSalesStmt folds today's and this-month's sales in one scan
-// (the calendar month, unclamped — rows outside the FY don't exist under
-// the FY filter, exactly like the retired fold's FY scope).
-func dashboardSalesStmt(fyID, today, monthStart, monthEnd string, out *[2]float64) *readStmt {
+// ── Dashboard section statements (one workload per section) ──────────────────
+
+// summarySalesStmt folds the summary Sales card in one scan: the period's
+// active-sales total (final payable amount), the actual device count from
+// the sale-item rows (never the invoice count), and today's total —
+// computed only when requested (an empty today argument omits it, e.g.
+// historical mode where "today" has no meaning).
+func summarySalesStmt(fyID, from, to, today string, out *summarySalesSums) *readStmt {
+	todayArm := `0::numeric`
+	todayArg := []any{fyID, from, to}
+	if today != "" {
+		todayArm = `COALESCE(sum(s.final_total) FILTER (WHERE s.date = $4::date), 0)`
+		todayArg = append(todayArg, today)
+	}
 	return &readStmt{
-		name: "dashboard sales",
+		name: "summary sales",
 		sql: `
-                SELECT COALESCE(sum(s.final_total) FILTER (WHERE s.date = $2::date), 0)                          AS today_sales,
-                       COALESCE(sum(s.final_total) FILTER (WHERE s.date >= $3::date AND s.date <= $4::date), 0)   AS month_sales
+                SELECT COALESCE(sum(s.final_total), 0) AS period_total,
+                       (SELECT count(*) FROM public.sale_items si
+                          JOIN public.sales s2 ON s2.id = si.sale_id
+                         WHERE s2.financial_year_id = $1::uuid AND s2.status = 'active'
+                           AND s2.date >= $2::date AND s2.date <= $3::date) AS phones,
+                       ` + todayArm + ` AS today_total
                   FROM public.sales s
                  WHERE s.financial_year_id = $1::uuid
                    AND s.status = 'active'
-                   AND (s.date = $2::date OR (s.date >= $3::date AND s.date <= $4::date))`,
-		args: []any{fyID, today, monthStart, monthEnd},
+                   AND s.date >= $2::date AND s.date <= $3::date`,
+		args: todayArg,
 		scan: single(func(row pgx.Row) error {
-			return row.Scan(&out[0], &out[1])
+			return row.Scan(&out.total, &out.phones, &out.today)
 		}),
 	}
 }
 
-// dashboardPurchasesStmt folds today's and this-month's REAL purchase
-// value in one scan (virtual acquisition bills excluded via vpg).
-func dashboardPurchasesStmt(fyID, today, monthStart, monthEnd string, out *[2]float64) *readStmt {
+// summaryPurchasesStmt folds the summary Purchases card in one scan: the
+// period's commercial purchase total (virtual acquisition bills excluded
+// via the vpg rule), the actual purchased-device count from the
+// purchase-item rows of those same bills, and today's total (only when
+// requested — see summarySalesStmt).
+func summaryPurchasesStmt(fyID, from, to, today string, out *summaryPurchasesSums) *readStmt {
+	todayArm := `0::numeric`
+	todayArg := []any{fyID, from, to}
+	if today != "" {
+		todayArm = `COALESCE(sum(pu.total) FILTER (WHERE pu.date = $4::date), 0)`
+		todayArg = append(todayArg, today)
+	}
 	return &readStmt{
-		name: "dashboard purchases",
+		name: "summary purchases",
 		sql: `
-                SELECT COALESCE(sum(pu.total) FILTER (WHERE pu.date = $2::date), 0)                          AS today_purchases,
-                       COALESCE(sum(pu.total) FILTER (WHERE pu.date >= $3::date AND pu.date <= $4::date), 0)  AS month_purchases
+                SELECT COALESCE(sum(pu.total), 0) AS period_total,
+                       (SELECT count(*) FROM public.purchase_items ppi
+                          JOIN public.purchases pu2 ON pu2.id = ppi.purchase_id
+                         WHERE pu2.financial_year_id = $1::uuid AND pu2.status = 'active'
+                           AND pu2.date >= $2::date AND pu2.date <= $3::date
+                           AND NOT (pu2.bill_number LIKE 'PUR-TRD-%')
+                           AND NOT (SELECT COALESCE(bool_and(ii.source = 'trade_in'), false)
+                                      FROM public.purchase_items ppi2
+                                      JOIN public.inventory_items ii ON ii.id = ppi2.inventory_item_id
+                                     WHERE ppi2.purchase_id = pu2.id)) AS phones,
+                       ` + todayArm + ` AS today_total
                   FROM public.purchases pu` + vpg + `
                  WHERE pu.financial_year_id = $1::uuid
                    AND pu.status = 'active'
                    AND NOT vpg.virtual
-                   AND (pu.date = $2::date OR (pu.date >= $3::date AND pu.date <= $4::date))`,
-		args: []any{fyID, today, monthStart, monthEnd},
+                   AND pu.date >= $2::date AND pu.date <= $3::date`,
+		args: todayArg,
 		scan: single(func(row pgx.Row) error {
-			return row.Scan(&out[0], &out[1])
+			return row.Scan(&out.total, &out.phones, &out.today)
+		}),
+	}
+}
+
+// closingReceivablesStmt / closingPayablesStmt fold the frozen closing
+// receivable/payable position of a closed year: amount and document count
+// from the closing record's own detail rows (bounded aggregates — the
+// full snapshot is never deserialized for these two numbers).
+func closingReceivablesStmt(fyID string, amount *float64, count *int) *readStmt {
+	return &readStmt{
+		name: "closing receivables",
+		sql: `
+                SELECT COALESCE(sum(cr.amount), 0), count(*)
+                  FROM public.closing_receivables cr
+                  JOIN public.financial_year_closings c ON c.id = cr.closing_id
+                 WHERE c.financial_year_id = $1::uuid`,
+		args: []any{fyID},
+		scan: single(func(row pgx.Row) error {
+			return row.Scan(amount, count)
+		}),
+	}
+}
+
+func closingPayablesStmt(fyID string, amount *float64, count *int) *readStmt {
+	return &readStmt{
+		name: "closing payables",
+		sql: `
+                SELECT COALESCE(sum(cp.amount), 0), count(*)
+                  FROM public.closing_payables cp
+                  JOIN public.financial_year_closings c ON c.id = cp.closing_id
+                 WHERE c.financial_year_id = $1::uuid`,
+		args: []any{fyID},
+		scan: single(func(row pgx.Row) error {
+			return row.Scan(amount, count)
+		}),
+	}
+}
+
+// invoiceSettlementSalesStmt is the canonical invoice-settlement read for
+// the SALES population (current basis): the period's active sales — one
+// scan folds the monetary totals (final payable amount, paid, outstanding)
+// and the canonical settlement-state document counts. Zero-payable
+// documents (fully covered by trade-in credit) are classified under paid
+// and counted separately so the counts reconcile visibly.
+func invoiceSettlementSalesStmt(fyID, from, to string, out *settlementSums) *readStmt {
+	return &readStmt{
+		name: "invoice settlement (sales)",
+		sql: `
+                SELECT count(*)                                              AS total,
+                       count(*) FILTER (WHERE s.due <= 0)                      AS paid,
+                       count(*) FILTER (WHERE s.due > 0 AND s.paid > 0)        AS partial,
+                       count(*) FILTER (WHERE s.due > 0 AND s.paid <= 0)       AS unpaid,
+                       count(*) FILTER (WHERE s.final_total <= 0)              AS zero_payable,
+                       COALESCE(sum(s.final_total), 0)                        AS payable,
+                       COALESCE(sum(s.paid), 0)                              AS paid_amount,
+                       COALESCE(sum(s.due), 0)                               AS outstanding
+                  FROM public.sales s
+                 WHERE s.financial_year_id = $1::uuid
+                   AND s.status = 'active'
+                   AND s.date >= $2::date AND s.date <= $3::date`,
+		args: []any{fyID, from, to},
+		scan: single(func(row pgx.Row) error {
+			return row.Scan(&out.counts.Total, &out.counts.Paid, &out.counts.Partial, &out.counts.Unpaid,
+				&out.counts.ZeroPayable, &out.payable, &out.paidAmount, &out.outstanding)
+		}),
+	}
+}
+
+// invoiceSettlementPurchasesStmt is the canonical invoice-settlement read
+// for the COMMERCIAL PURCHASE population (current basis): active bills with
+// virtual acquisition bills excluded via the vpg rule — same scan shape.
+func invoiceSettlementPurchasesStmt(fyID, from, to string, out *settlementSums) *readStmt {
+	return &readStmt{
+		name: "invoice settlement (purchases)",
+		sql: `
+                SELECT count(*)                                               AS total,
+                       count(*) FILTER (WHERE pu.due <= 0)                      AS paid,
+                       count(*) FILTER (WHERE pu.due > 0 AND pu.paid > 0)       AS partial,
+                       count(*) FILTER (WHERE pu.due > 0 AND pu.paid <= 0)      AS unpaid,
+                       count(*) FILTER (WHERE pu.total <= 0)                     AS zero_payable,
+                       COALESCE(sum(pu.total), 0)                            AS payable,
+                       COALESCE(sum(pu.paid), 0)                             AS paid_amount,
+                       COALESCE(sum(pu.due), 0)                              AS outstanding
+                  FROM public.purchases pu` + vpg + `
+                 WHERE pu.financial_year_id = $1::uuid
+                   AND pu.status = 'active'
+                   AND NOT vpg.virtual
+                   AND pu.date >= $2::date AND pu.date <= $3::date`,
+		args: []any{fyID, from, to},
+		scan: single(func(row pgx.Row) error {
+			return row.Scan(&out.counts.Total, &out.counts.Paid, &out.counts.Partial, &out.counts.Unpaid,
+				&out.counts.ZeroPayable, &out.payable, &out.paidAmount, &out.outstanding)
+		}),
+	}
+}
+
+// closingSettlementSalesStmt folds the settlement of a closed year's
+// sales FROZEN AT CLOSE (historical basis): per invoice, the amount frozen
+// in the closing receivable record IS the frozen outstanding; the amount
+// settled at closing is the final payable amount minus it. Live balances —
+// legally changed by later cross-year payments — are never substituted
+// for the frozen evidence.
+func closingSettlementSalesStmt(fyID string, out *settlementSums) *readStmt {
+	return &readStmt{
+		name: "closing settlement (sales)",
+		sql: `
+                SELECT count(*) AS total,
+                       count(*) FILTER (WHERE due_close <= 0)                    AS paid,
+                       count(*) FILTER (WHERE due_close > 0 AND due_close < final_total)  AS partial,
+                       count(*) FILTER (WHERE due_close > 0 AND due_close >= final_total) AS unpaid,
+                       count(*) FILTER (WHERE final_total <= 0)                   AS zero_payable,
+                       COALESCE(sum(final_total), 0)                             AS payable,
+                       COALESCE(sum(final_total - due_close), 0)                 AS paid_amount,
+                       COALESCE(sum(due_close), 0)                              AS outstanding
+                  FROM (
+                    SELECT s.final_total,
+                           COALESCE(cr.amount, 0) AS due_close
+                      FROM public.sales s
+                      LEFT JOIN public.closing_receivables cr
+                        ON cr.sale_id = s.id
+                       AND cr.closing_id = (SELECT c.id FROM public.financial_year_closings c
+                                                WHERE c.financial_year_id = s.financial_year_id)
+                     WHERE s.financial_year_id = $1::uuid
+                       AND s.status = 'active'
+                  ) x`,
+		args: []any{fyID},
+		scan: single(func(row pgx.Row) error {
+			return row.Scan(&out.counts.Total, &out.counts.Paid, &out.counts.Partial, &out.counts.Unpaid,
+				&out.counts.ZeroPayable, &out.payable, &out.paidAmount, &out.outstanding)
+		}),
+	}
+}
+
+// closingSettlementPurchasesStmt folds the frozen settlement of a closed
+// year's commercial purchase bills (historical basis — same derivation
+// as the sales variant, against the closing payable records: the frozen
+// closing amount is the outstanding; the settled amount is total minus it).
+func closingSettlementPurchasesStmt(fyID string, out *settlementSums) *readStmt {
+	return &readStmt{
+		name: "closing settlement (purchases)",
+		sql: `
+                SELECT count(*) AS total,
+                       count(*) FILTER (WHERE due_close <= 0)                    AS paid,
+                       count(*) FILTER (WHERE due_close > 0 AND due_close < total)      AS partial,
+                       count(*) FILTER (WHERE due_close > 0 AND due_close >= total)    AS unpaid,
+                       count(*) FILTER (WHERE total <= 0)                          AS zero_payable,
+                       COALESCE(sum(total), 0)                                  AS payable,
+                       COALESCE(sum(total - due_close), 0)                       AS paid_amount,
+                       COALESCE(sum(due_close), 0)                             AS outstanding
+                  FROM (
+                    SELECT pu.total,
+                           COALESCE(cp.amount, 0) AS due_close
+                      FROM public.purchases pu` + vpg + `
+                      LEFT JOIN public.closing_payables cp
+                        ON cp.purchase_id = pu.id
+                       AND cp.closing_id = (SELECT c.id FROM public.financial_year_closings c
+                                                WHERE c.financial_year_id = pu.financial_year_id)
+                     WHERE pu.financial_year_id = $1::uuid
+                       AND pu.status = 'active'
+                       AND NOT vpg.virtual
+                  ) x`,
+		args: []any{fyID},
+		scan: single(func(row pgx.Row) error {
+			return row.Scan(&out.counts.Total, &out.counts.Paid, &out.counts.Partial, &out.counts.Unpaid,
+				&out.counts.ZeroPayable, &out.payable, &out.paidAmount, &out.outstanding)
+		}),
+	}
+}
+
+// stockSectionSums is the stock-section scan shape: one scan folds the
+// global in-stock set's units, cost value, listed selling value and the
+// regular/trade-in source composition.
+type stockSectionSums struct {
+	units        int
+	costValue    float64
+	sellingValue float64
+	regularUnits int
+	tradeInUnits int
+}
+
+// stockSectionStmt folds the CURRENT stock position in ONE scan (the
+// summary, valuation and composition of the global in-stock set — the
+// redundant second valuation scan of the retired combined read is gone).
+func stockSectionStmt(out *stockSectionSums) *readStmt {
+	return &readStmt{
+		name: "stock section",
+		sql: `
+                SELECT count(*)                                              AS units,
+                       COALESCE(sum(inv.purchase_price), 0)                    AS cost_value,
+                       COALESCE(sum(inv.base_selling_price), 0)               AS selling_value,
+                       count(*) FILTER (WHERE inv.source <> 'trade_in')       AS regular_units,
+                       count(*) FILTER (WHERE inv.source = 'trade_in')         AS trade_in_units
+                  FROM public.inventory_items inv
+                 WHERE inv.status = 'in_stock'`,
+		args: nil,
+		scan: single(func(row pgx.Row) error {
+			return row.Scan(&out.units, &out.costValue, &out.sellingValue, &out.regularUnits, &out.tradeInUnits)
+		}),
+	}
+}
+
+// closingStockSums is the closing-stock scan shape.
+type closingStockSums struct {
+	units        int
+	value        float64
+	regularUnits int
+	tradeInUnits int
+}
+
+// closingStockStmt folds the frozen closing inventory snapshot of a
+// closed year: count, recorded closing value (the frozen snapshot
+// values) and the recorded source composition — bounded aggregates over
+// the closing inventory rows, never a full snapshot deserialization.
+// The snapshot carries no listed selling prices: the historical selling
+// value and potential margin stay unavailable rather than substituted
+// from present-day prices.
+func closingStockStmt(fyID string, out *closingStockSums) *readStmt {
+	return &readStmt{
+		name: "closing stock",
+		sql: `
+                SELECT count(*) AS units,
+                       COALESCE(sum(ci.snapshot_value), 0) AS value,
+                       count(*) FILTER (WHERE ci.source <> 'trade_in') AS regular_units,
+                       count(*) FILTER (WHERE ci.source = 'trade_in') AS trade_in_units
+                  FROM public.closing_inventory_items ci
+                  JOIN public.financial_year_closings c ON c.id = ci.closing_id
+                 WHERE c.financial_year_id = $1::uuid`,
+		args: []any{fyID},
+		scan: single(func(row pgx.Row) error {
+			return row.Scan(&out.units, &out.value, &out.regularUnits, &out.tradeInUnits)
 		}),
 	}
 }
@@ -1511,20 +1848,20 @@ func (s *Service) PurchaseRegister(ctx context.Context, fyID, presetRaw, from, t
 	}
 
 	baseJoin := `
-		  FROM public.purchases pu` + vpg + `
-		  LEFT JOIN public.parties pt ON pt.id = pu.party_id
-		  LEFT JOIN LATERAL (
-		    SELECT COALESCE(string_agg(
-		           CASE WHEN btrim(ii.brand || ' ' || ii.model) <> '' THEN btrim(ii.brand || ' ' || ii.model) END,
-		           ', ' ORDER BY pi.inventory_item_id), '—') AS item_name
-		      FROM public.purchase_items pi
-		      LEFT JOIN public.inventory_items ii ON ii.id = pi.inventory_item_id
-		     WHERE pi.purchase_id = pu.id
-		  ) agg ON true
-		 WHERE pu.financial_year_id = $1::uuid
-		   AND pu.status = 'active'
-		   AND NOT vpg.virtual
-		   AND pu.date >= $2::date AND pu.date <= $3::date`
+                  FROM public.purchases pu` + vpg + `
+                  LEFT JOIN public.parties pt ON pt.id = pu.party_id
+                  LEFT JOIN LATERAL (
+                    SELECT COALESCE(string_agg(
+                           CASE WHEN btrim(ii.brand || ' ' || ii.model) <> '' THEN btrim(ii.brand || ' ' || ii.model) END,
+                           ', ' ORDER BY pi.inventory_item_id), '—') AS item_name
+                      FROM public.purchase_items pi
+                      LEFT JOIN public.inventory_items ii ON ii.id = pi.inventory_item_id
+                     WHERE pi.purchase_id = pu.id
+                  ) agg ON true
+                 WHERE pu.financial_year_id = $1::uuid
+                   AND pu.status = 'active'
+                   AND NOT vpg.virtual
+                   AND pu.date >= $2::date AND pu.date <= $3::date`
 
 	items := make([]PurchaseRegisterRow, 0, lim)
 	var totals PurchaseRegisterTotals
@@ -1532,13 +1869,13 @@ func (s *Service) PurchaseRegister(ctx context.Context, fyID, presetRaw, from, t
 	stmts := []*readStmt{{
 		name: "purchase register page",
 		sql: `
-		SELECT pu.id AS id, pu.date::text AS date, pu.bill_number AS bill_number,
-		       COALESCE(pt.name, '—') AS supplier,
-		       COALESCE(agg.item_name, '—') AS item_name,
-		       pu.total AS total, pu.paid AS paid, pu.due AS balance,
-		       CASE WHEN pu.due <= 0 THEN 'paid' WHEN pu.paid > 0 THEN 'partial' ELSE 'unpaid' END AS state` +
+                SELECT pu.id AS id, pu.date::text AS date, pu.bill_number AS bill_number,
+                       COALESCE(pt.name, '—') AS supplier,
+                       COALESCE(agg.item_name, '—') AS item_name,
+                       pu.total AS total, pu.paid AS paid, pu.due AS balance,
+                       CASE WHEN pu.due <= 0 THEN 'paid' WHEN pu.paid > 0 THEN 'partial' ELSE 'unpaid' END AS state` +
 			baseJoin + pageFilters + pred + order + `
-		 LIMIT $` + strconv.Itoa(len(pageArgs)),
+                 LIMIT $` + strconv.Itoa(len(pageArgs)),
 		args: pageArgs,
 		scan: func(rows pgx.Rows) error {
 			for rows.Next() {
@@ -1554,7 +1891,7 @@ func (s *Service) PurchaseRegister(ctx context.Context, fyID, presetRaw, from, t
 	}, {
 		name: "purchase register totals",
 		sql: `
-		SELECT count(*), COALESCE(sum(pu.total), 0), COALESCE(sum(pu.paid), 0), COALESCE(sum(pu.due), 0)` +
+                SELECT count(*), COALESCE(sum(pu.total), 0), COALESCE(sum(pu.paid), 0), COALESCE(sum(pu.due), 0)` +
 			baseJoin + totalFilters,
 		args: totalArgs,
 		scan: single(func(row pgx.Row) error {
@@ -1563,9 +1900,9 @@ func (s *Service) PurchaseRegister(ctx context.Context, fyID, presetRaw, from, t
 	}, {
 		name: "purchase register facets",
 		sql: `
-		SELECT DISTINCT COALESCE(pt.name, '—') AS supplier` + baseJoin + `
-		   AND COALESCE(pt.name, '—') <> '—'
-		 ORDER BY supplier ASC`,
+                SELECT DISTINCT COALESCE(pt.name, '—') AS supplier` + baseJoin + `
+                   AND COALESCE(pt.name, '—') <> '—'
+                 ORDER BY supplier ASC`,
 		args: facetArgs,
 		scan: func(rows pgx.Rows) error {
 			for rows.Next() {
@@ -1646,9 +1983,9 @@ func (s *Service) InventoryRegister(ctx context.Context, fyID, presetRaw, from, 
 		// The flat disjunction of the keyset order (age DESC, brand ASC,
 		// created_at ASC, id ASC): rows that come AFTER the cursor.
 		pred = ` WHERE (q.age_days < $2::int
-		            OR (q.age_days = $2::int AND q.brand > $3::text)
-		            OR (q.age_days = $2::int AND q.brand = $3::text AND q.created_at > $4::timestamptz)
-		            OR (q.age_days = $2::int AND q.brand = $3::text AND q.created_at = $4::timestamptz AND q.id > $5::uuid))`
+                            OR (q.age_days = $2::int AND q.brand > $3::text)
+                            OR (q.age_days = $2::int AND q.brand = $3::text AND q.created_at > $4::timestamptz)
+                            OR (q.age_days = $2::int AND q.brand = $3::text AND q.created_at = $4::timestamptz AND q.id > $5::uuid))`
 	}
 	args = append(args, lim+1)
 
@@ -1657,17 +1994,17 @@ func (s *Service) InventoryRegister(ctx context.Context, fyID, presetRaw, from, 
 	stmt := &readStmt{
 		name: "inventory register page",
 		sql: `
-		SELECT * FROM (
-		  SELECT inv.id AS id, inv.brand, inv.model, inv.imei, inv.source,
-		         inv.created_at::date::text AS acquired,
-		         inv.created_at AS created_at,
-		         GREATEST(($1::date - inv.created_at::date), 0) AS age_days,
-		         inv.purchase_price AS cost, inv.base_selling_price AS selling
-		    FROM public.inventory_items inv
-		   WHERE inv.status = 'in_stock'
-		) q` + pred + `
-		 ORDER BY q.age_days DESC, q.brand ASC, q.created_at ASC, q.id ASC
-		 LIMIT $` + strconv.Itoa(len(args)),
+                SELECT * FROM (
+                  SELECT inv.id AS id, inv.brand, inv.model, inv.imei, inv.source,
+                         inv.created_at::date::text AS acquired,
+                         inv.created_at AS created_at,
+                         GREATEST(($1::date - inv.created_at::date), 0) AS age_days,
+                         inv.purchase_price AS cost, inv.base_selling_price AS selling
+                    FROM public.inventory_items inv
+                   WHERE inv.status = 'in_stock'
+                ) q` + pred + `
+                 ORDER BY q.age_days DESC, q.brand ASC, q.created_at ASC, q.id ASC
+                 LIMIT $` + strconv.Itoa(len(args)),
 		args: args,
 		scan: func(rows pgx.Rows) error {
 			for rows.Next() {

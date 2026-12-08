@@ -17,7 +17,7 @@
 import { cn } from '@/components/ui/utils'
 import { money, moneyCompact, count } from './format'
 
-// ── Palette (the app's established series colors) ────────────────────────────
+// ── Palette (the app's established series colors) ────────────────────────────────
 
 export const SERIES = {
   sales: '#4f46e5', // indigo-600
@@ -31,7 +31,27 @@ export const SERIES = {
   tradeIn: '#0284c7', // sky-600
 } as const
 
-// ── TrendChart — grouped monthly bars (one or two series) ────────────────────
+/** The shared ring arc geometry (DonutChart's and RingChart's dash/offset
+ *  computation — one source of truth for the circular primitives). */
+export interface RingArc {
+  dash: number
+  offset: number
+  fraction: number
+}
+
+export function ringArcs(values: number[], circumference: number): RingArc[] {
+  const total = values.reduce((a, v) => a + v, 0)
+  let offset = 0
+  return values.map((value) => {
+    const fraction = total > 0 ? value / total : 0
+    const dash = fraction * circumference
+    const arc = { dash, offset, fraction }
+    offset += dash
+    return arc
+  })
+}
+
+// ── TrendChart — grouped bars (one or two series; daily or monthly) ─────────────
 
 export interface TrendSeries {
   key: string
@@ -45,12 +65,16 @@ export function TrendChart({
   series,
   ariaLabel,
   emptyMessage = 'No activity in this period.',
+  labelStride = 1,
 }: {
-  /** Month labels (e.g. "Apr 2026"). */
+  /** Bucket labels (e.g. "Apr 2026" monthly, "12 Oct 2026" daily). */
   points: string[]
   series: TrendSeries[]
   ariaLabel: string
   emptyMessage?: string
+  /** Render only every Nth axis label (dense daily views keep their
+   *  underlying buckets — display density only, never data loss). */
+  labelStride?: number
 }) {
   const hasData = series.some((s) => s.values.some((v) => v > 0))
   if (!hasData) {
@@ -69,6 +93,10 @@ export function TrendChart({
 
   // Y gridlines: 4 divisions
   const gridlines = [0.25, 0.5, 0.75, 1].map((f) => PAD.top + plotH - plotH * f)
+
+  // The zero-based currency axis carries the full series data in a
+  // visually-hidden table so screen readers get every bucket.
+  const a11yRows = series.map((s) => `${s.label}: ${s.values.map((v) => money(v)).join(', ')}`)
 
   return (
     <div className="w-full" role="img" aria-label={ariaLabel}>
@@ -89,8 +117,9 @@ export function TrendChart({
         {points.map((label, i) => {
           const cx = PAD.left + groupW * i + groupW / 2
           const totalBars = series.length
+          const showLabel = i % labelStride === 0 || i === points.length - 1
           return (
-            <g key={label}>
+            <g key={label + i}>
               {series.map((s, si) => {
                 const v = s.values[i] ?? 0
                 const h = v > 0 ? Math.max(2, (v / niceMax) * plotH) : 0
@@ -102,14 +131,71 @@ export function TrendChart({
                   </rect>
                 )
               })}
-              <text x={cx} y={H - 10} textAnchor="middle" fontSize={9} fill="#94a3b8">
-                {label}
-              </text>
+              {showLabel && (
+                <text x={cx} y={H - 10} textAnchor="middle" fontSize={9} fill="#94a3b8">
+                  {label}
+                </text>
+              )}
             </g>
           )
         })}
       </svg>
+      <p className="sr-only">{a11yRows.join('. ')}</p>
       {series.length > 1 && <ChartLegend series={series} />}
+    </div>
+  )
+}
+
+// ── RingChart — a compact two-segment settlement ring with the
+// authoritative percentage in the center (the Payment Overview card) ────
+
+export interface RingSegment {
+  label: string
+  value: number
+  color: string
+}
+
+export function RingChart({
+  segments,
+  centerValue,
+  centerLabel,
+  ariaLabel,
+}: {
+  segments: RingSegment[]
+  /** The prominent center figure (e.g. "78%"). */
+  centerValue: string
+  centerLabel: string
+  ariaLabel: string
+}) {
+  const R = 52
+  const C = 2 * Math.PI * R
+  const arcs = ringArcs(segments.map((s) => s.value), C)
+  const total = segments.reduce((a, s) => a + s.value, 0)
+  return (
+    <div className="relative w-[140px] h-[140px] flex items-center justify-center" role="img" aria-label={ariaLabel}>
+      <svg viewBox="0 0 140 140" className="w-[140px] h-[140px] shrink-0 select-none -rotate-90">
+        <circle cx="70" cy="70" r={R} fill="none" stroke="#f1f5f9" strokeWidth="18" />
+        {total > 0 &&
+          segments.map((s, i) => (
+            <circle
+              key={s.label}
+              cx="70"
+              cy="70"
+              r={R}
+              fill="none"
+              stroke={s.color}
+              strokeWidth="18"
+              strokeDasharray={`${arcs[i].dash} ${C - arcs[i].dash}`}
+              strokeDashoffset={-arcs[i].offset}
+            >
+              <title>{`${s.label}: ${money(s.value)} (${Math.round(arcs[i].fraction * 100)}%)`}</title>
+            </circle>
+          ))}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="text-2xl font-semibold text-slate-900 tabular-nums leading-none">{centerValue}</span>
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mt-1">{centerLabel}</span>
+      </div>
     </div>
   )
 }
@@ -140,13 +226,10 @@ export function DonutChart({
 
   const R = 52
   const C = 2 * Math.PI * R
-  let offset = 0
-  const arcs = segments.map((s) => {
-    const frac = s.value / total
-    const arc = { ...s, dash: frac * C, offset }
-    offset += frac * C
-    return arc
-  })
+  const arcs = ringArcs(
+    segments.map((s) => s.value),
+    C,
+  ).map((arc, i) => ({ ...segments[i], dash: arc.dash, offset: arc.offset }))
 
   return (
     <div className="flex flex-col sm:flex-row items-center gap-5" role="img" aria-label={ariaLabel}>

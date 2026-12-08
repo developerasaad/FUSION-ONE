@@ -12,6 +12,7 @@ package analytics
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"fusionone.com/server/internal/domain/financialyear"
@@ -391,47 +392,309 @@ func TestDashboardAgainstBaseline(t *testing.T) {
 	ctx := context.Background()
 	svc := NewService(pool, clock.System{}, financialyear.NewResolver(pool))
 	fy27 := fyID(t, pool, "2026-04-01")
+	fy25 := fyID(t, pool, "2025-04-01")
 
-	dashboard, err := svc.Dashboard(ctx, fy27)
+	// ── summary — open year, FY-to-date (validity window: the seeded
+	// activity ends 2026-10-02, so FYTD equals the whole-year totals for
+	// any today up to the FY end) ─────────────────────────────────────────
+	summary, err := svc.DashboardSummary(ctx, fy27, "fy")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Audit-verified KPIs.
-	m := dashboard.Metrics
-	if m.InStockCount != 4 || m.TotalStockValue != 41000 || m.TotalStockSellingValue != 51997 || m.StockPotentialMargin != 10997 {
-		t.Errorf("stock overview: %+v", m)
+	if summary.Period.Preset != PresetFY || summary.Period.From != "2026-04-01" {
+		t.Errorf("summary period: %+v", summary.Period)
 	}
-	if m.TotalDuesToReceive != 32998 || m.TotalPayables != 54500 {
-		t.Errorf("positions: %+v", m)
+	if summary.Sales.Total != 73497 || summary.Sales.Phones != 3 {
+		t.Errorf("summary sales: %+v", summary.Sales)
 	}
-	// This-month/today figures derive from the live clock; only sanity
-	// (never negative, this-month ≥ today).
-	if m.ThisMonthSales < m.TodaySales || m.ThisMonthPurchases < m.TodayPurchases {
-		t.Errorf("month/today scoping: %+v", m)
+	if summary.Purchases.Total != 59000 || summary.Purchases.Phones != 3 {
+		t.Errorf("summary purchases: %+v", summary.Purchases)
+	}
+	if summary.Sales.Today == nil || summary.Purchases.Today == nil {
+		t.Error("current-mode summary must report today values")
+	}
+	if *summary.Sales.Today > summary.Sales.Total || *summary.Purchases.Today > summary.Purchases.Total {
+		t.Error("today figures must be bounded by the period totals")
+	}
+	if summary.Receivables.Basis != BasisCurrent || *summary.Receivables.Amount != 32998 || *summary.Receivables.Documents != 2 {
+		t.Errorf("summary receivables: %+v", summary.Receivables)
+	}
+	if summary.Payables.Basis != BasisCurrent || *summary.Payables.Amount != 54500 || *summary.Payables.Documents != 3 {
+		t.Errorf("summary payables: %+v", summary.Payables)
+	}
+	if summary.ReadOnly || summary.FY.Status != "open" {
+		t.Error("FY 26-27 must be current mode")
 	}
 
-	// A-4 preserved by construction: Recent Activity lists the virtual
-	// PUR-TRD bill as a PURCHASE event (the reference's documented defect).
-	hasVirtual := false
-	for _, event := range dashboard.RecentActivity {
-		if event.Kind == "purchase" && event.BillNumber != nil && *event.BillNumber == "PUR-TRD-2026-27-0003" {
-			hasVirtual = true
+	// ── summary — closed year: whole-FY activity + frozen positions, no
+	// today values, genuine closing basis ─────────────────────────────────
+	summary2526, err := svc.DashboardSummary(ctx, fy25, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary2526.Period.Preset != PresetFY || summary2526.Period.From != "2025-04-01" || summary2526.Period.To != "2026-03-31" {
+		t.Errorf("historical summary period: %+v", summary2526.Period)
+	}
+	if summary2526.Sales.Total != 113597 || summary2526.Sales.Phones != 5 {
+		t.Errorf("historical summary sales: %+v", summary2526.Sales)
+	}
+	if summary2526.Purchases.Total != 130500 || summary2526.Purchases.Phones != 7 {
+		t.Errorf("historical summary purchases: %+v", summary2526.Purchases)
+	}
+	if summary2526.Sales.Today != nil || summary2526.Purchases.Today != nil {
+		t.Error("historical mode must omit today values")
+	}
+	if summary2526.Receivables.Basis != BasisClosing || *summary2526.Receivables.Amount != 57899 || *summary2526.Receivables.Documents != 2 {
+		t.Errorf("historical receivables: %+v", summary2526.Receivables)
+	}
+	if summary2526.Payables.Basis != BasisClosing || *summary2526.Payables.Amount != 65500 || *summary2526.Payables.Documents != 1 {
+		t.Errorf("historical payables: %+v", summary2526.Payables)
+	}
+	if !summary2526.ReadOnly {
+		t.Error("closed year must be read-only")
+	}
+
+	// Invalid period is strictly rejected.
+	if _, err := svc.DashboardSummary(ctx, fy27, "quarter"); err == nil {
+		t.Error("quarter must be rejected by the dashboard period contract")
+	}
+
+	// ── business activity — open year, FY-to-date, monthly buckets ───────
+	business, err := svc.DashboardBusinessActivity(ctx, fy27, "fy", "business")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if business.Granularity != "monthly" || len(business.BucketIDs) != 9 || business.BucketIDs[0] != "2026-04" || business.BucketIDs[8] != "2026-12" {
+		t.Errorf("business buckets: %v (%s)", business.BucketIDs, business.Granularity)
+	}
+	if len(business.Series) != 2 || business.Series[0].Key != "sales" || business.Series[1].Key != "purchases" {
+		t.Fatalf("business series: %+v", business.Series)
+	}
+	if business.Series[0].Total != 73497 || business.Series[1].Total != 59000 {
+		t.Errorf("business totals: %+v", business.Series)
+	}
+	if got := business.Series[0].Values[2]; got != 18499 { // 2026-06
+		t.Errorf("sales[2026-06] = %v, want 18499", got)
+	}
+	if got := business.Series[1].Values[1]; got != 50500 { // 2026-05
+		t.Errorf("purchases[2026-05] = %v, want 50500", got)
+	}
+	if got := business.Series[1].Values[6]; got != 8500 { // 2026-10
+		t.Errorf("purchases[2026-10] = %v, want 8500", got)
+	}
+
+	// Month-to-date resolves DAILY buckets over the elapsed month only
+	// (from the month start through today — never future dates).
+	mtd, err := svc.DashboardBusinessActivity(ctx, fy27, "month", "business")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mtd.Granularity != "daily" {
+		t.Errorf("MTD granularity = %q, want daily", mtd.Granularity)
+	}
+	if len(mtd.BucketIDs) == 0 || mtd.BucketIDs[0] != mtd.Period.From || mtd.BucketIDs[len(mtd.BucketIDs)-1] != mtd.Period.To {
+		t.Errorf("MTD buckets must span the elapsed month: %v..%v (%v..%v)",
+			mtd.BucketIDs[0], mtd.BucketIDs[len(mtd.BucketIDs)-1], mtd.Period.From, mtd.Period.To)
+	}
+	if len(mtd.BucketIDs) > 31 {
+		t.Errorf("MTD buckets = %d, want ≤ 31", len(mtd.BucketIDs))
+	}
+	for i, id := range mtd.BucketIDs {
+		if i > 0 && id <= mtd.BucketIDs[i-1] {
+			t.Errorf("MTD buckets must be chronological and unique: %v", mtd.BucketIDs)
+			break
 		}
 	}
-	if !hasVirtual {
-		t.Error("A-4: the virtual PUR-TRD bill must appear in Recent Activity (reference parity)")
-	}
-	if len(dashboard.RecentActivity) != 5 {
-		t.Errorf("recent activity = %d, want 5", len(dashboard.RecentActivity))
+	if len(mtd.Series[0].Values) != len(mtd.BucketIDs) {
+		t.Errorf("series values must align with the buckets")
 	}
 
-	// Closed year: frozen positions.
-	dashboard26, err := svc.Dashboard(ctx, fyID(t, pool, "2025-04-01"))
+	// The payments view computes only the payment series.
+	payments, err := svc.DashboardBusinessActivity(ctx, fy27, "fy", "payments")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dashboard26.Metrics.TotalDuesToReceive != 57899 || dashboard26.Metrics.TotalPayables != 65500 {
-		t.Errorf("closed-year dashboard positions: %+v", dashboard26.Metrics)
+	if len(payments.Series) != 2 || payments.Series[0].Key != "received" || payments.Series[1].Key != "paid_out" {
+		t.Fatalf("payments series: %+v", payments.Series)
+	}
+	if payments.Series[0].Total != 98398 || payments.Series[1].Total != 70000 {
+		t.Errorf("payments totals: %+v", payments.Series)
+	}
+	if got := payments.Series[0].Values[2]; got != 33499 { // 2026-06
+		t.Errorf("received[2026-06] = %v, want 33499", got)
+	}
+
+	// Historical year: the whole FY's monthly buckets.
+	business2526, err := svc.DashboardBusinessActivity(ctx, fy25, "", "business")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(business2526.BucketIDs) != 12 || business2526.BucketIDs[0] != "2025-04" || business2526.BucketIDs[11] != "2026-03" {
+		t.Errorf("historical buckets: %v", business2526.BucketIDs)
+	}
+	if business2526.Series[0].Total != 113597 || business2526.Series[1].Total != 130500 {
+		t.Errorf("historical totals: %+v", business2526.Series)
+	}
+
+	// Invalid view is strictly rejected.
+	if _, err := svc.DashboardBusinessActivity(ctx, fy27, "fy", "trends"); err == nil {
+		t.Error("invalid view must be rejected")
+	}
+
+	// ── payment overview — current basis (open year) ─────────────────────
+	overviewSales, err := svc.DashboardPaymentOverview(ctx, fy27, "fy", "sales")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if overviewSales.Basis != BasisCurrent || overviewSales.Kind != "sales" {
+		t.Fatalf("overview basis: %+v", overviewSales)
+	}
+	if *overviewSales.TotalPayable != 73497 || *overviewSales.PaidAmount != 58498 || *overviewSales.OutstandingAmount != 14999 {
+		t.Errorf("overview sales amounts: %+v", overviewSales)
+	}
+	if *overviewSales.PaidPercentage != 79.59 {
+		t.Errorf("paid percentage = %v, want 79.59", *overviewSales.PaidPercentage)
+	}
+	if overviewSales.State != "partial" || overviewSales.InvoiceCounts != (PaymentOverviewCounts{Total: 3, Paid: 2, Partial: 1, Unpaid: 0}) {
+		t.Errorf("overview sales state/counts: %+v / %+v", overviewSales.State, overviewSales.InvoiceCounts)
+	}
+
+	overviewPurch, err := svc.DashboardPaymentOverview(ctx, fy27, "fy", "purchases")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *overviewPurch.TotalPayable != 59000 || *overviewPurch.PaidAmount != 40000 || *overviewPurch.OutstandingAmount != 19000 {
+		t.Errorf("overview purchases amounts: %+v", overviewPurch)
+	}
+	if *overviewPurch.PaidPercentage != 67.8 || overviewPurch.State != "partial" {
+		t.Errorf("overview purchases percentage/state: %v / %s", *overviewPurch.PaidPercentage, overviewPurch.State)
+	}
+	if overviewPurch.InvoiceCounts != (PaymentOverviewCounts{Total: 2, Paid: 0, Partial: 1, Unpaid: 1}) {
+		t.Errorf("overview purchases counts: %+v", overviewPurch.InvoiceCounts)
+	}
+
+	// ── payment overview — historical basis (frozen closing evidence,
+	// immune to the later cross-year payments that changed live balances) ─
+	overviewSales2526, err := svc.DashboardPaymentOverview(ctx, fy25, "", "sales")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if overviewSales2526.Basis != BasisClosing {
+		t.Fatalf("historical basis: %+v", overviewSales2526)
+	}
+	if *overviewSales2526.TotalPayable != 113597 || *overviewSales2526.PaidAmount != 55698 || *overviewSales2526.OutstandingAmount != 57899 {
+		t.Errorf("historical sales settlement: %+v", overviewSales2526)
+	}
+	if *overviewSales2526.PaidPercentage != 49.03 || overviewSales2526.State != "partial" {
+		t.Errorf("historical percentage/state: %v / %s", *overviewSales2526.PaidPercentage, overviewSales2526.State)
+	}
+	if overviewSales2526.InvoiceCounts != (PaymentOverviewCounts{Total: 5, Paid: 3, Partial: 1, Unpaid: 1}) {
+		t.Errorf("historical sales counts: %+v", overviewSales2526.InvoiceCounts)
+	}
+
+	overviewPurch2526, err := svc.DashboardPaymentOverview(ctx, fy25, "", "purchases")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *overviewPurch2526.TotalPayable != 130500 || *overviewPurch2526.PaidAmount != 65000 || *overviewPurch2526.OutstandingAmount != 65500 {
+		t.Errorf("historical purchases settlement: %+v", overviewPurch2526)
+	}
+	if *overviewPurch2526.PaidPercentage != 49.81 {
+		t.Errorf("historical purchases percentage = %v, want 49.81", *overviewPurch2526.PaidPercentage)
+	}
+	if overviewPurch2526.InvoiceCounts != (PaymentOverviewCounts{Total: 3, Paid: 2, Partial: 0, Unpaid: 1}) {
+		t.Errorf("historical purchases counts: %+v", overviewPurch2526.InvoiceCounts)
+	}
+
+	// Invalid kind is strictly rejected.
+	if _, err := svc.DashboardPaymentOverview(ctx, fy27, "fy", "meter"); err == nil {
+		t.Error("invalid kind must be rejected")
+	}
+
+	// ── stock — current basis: one position, source composition ──────────
+	stock, err := svc.DashboardStock(ctx, fy27)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stock.Basis != BasisCurrent {
+		t.Fatalf("stock basis: %+v", stock)
+	}
+	if *stock.TotalUnits != 4 || *stock.RegularUnits != 3 || *stock.TradeInUnits != 1 {
+		t.Errorf("stock units: %+v", stock)
+	}
+	if *stock.CostValue != 41000 || *stock.SellingValue != 51997 || *stock.PotentialMargin != 10997 {
+		t.Errorf("stock values: %+v", stock)
+	}
+	if *stock.RegularShare != 75 || *stock.TradeInShare != 25 {
+		t.Errorf("stock shares: %+v", stock)
+	}
+
+	// ── stock — historical basis: the frozen closing snapshot; no listed
+	// selling prices exist in the snapshot, so those stay unavailable ──────
+	stock2526, err := svc.DashboardStock(ctx, fy25)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stock2526.Basis != BasisClosing {
+		t.Fatalf("historical stock basis: %+v", stock2526)
+	}
+	if *stock2526.TotalUnits != 3 || *stock2526.RegularUnits != 3 || *stock2526.TradeInUnits != 0 {
+		t.Errorf("historical stock units: %+v", stock2526)
+	}
+	if *stock2526.CostValue != 40300 {
+		t.Errorf("historical stock value: %+v", stock2526)
+	}
+	if stock2526.SellingValue != nil || stock2526.PotentialMargin != nil {
+		t.Error("historical selling value/margin must be unavailable, not substituted")
+	}
+
+	// ── recent activity — stable identifiers, virtual exclusion,
+	// distinguished cancellations, device counts ───────────────────────────
+	recent, err := svc.DashboardRecentActivity(ctx, fy27)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recent.Records) != 5 {
+		t.Fatalf("recent activity = %d records, want 5", len(recent.Records))
+	}
+	first := recent.Records[0]
+	if first.Kind != "purchase" || first.BillNumber == nil || *first.BillNumber != "PUR-2026-27-0001" {
+		t.Errorf("latest event: %+v", first)
+	}
+	if first.PartyName == nil || *first.PartyName != "Galaxy Traders" || first.Amount != 8500 || first.Date != "2026-10-02" {
+		t.Errorf("latest event identity: %+v", first)
+	}
+	if first.Status == nil || *first.Status != "active" || first.Devices == nil || *first.Devices != 1 {
+		t.Errorf("latest event status/devices: %+v", first)
+	}
+	seen := map[string]bool{}
+	for _, r := range recent.Records {
+		if r.BillNumber != nil && strings.HasPrefix(*r.BillNumber, "PUR-TRD-") {
+			t.Errorf("virtual acquisition bill must not appear in recent activity: %+v", r)
+		}
+		if seen[r.RecordID] {
+			t.Errorf("duplicate record id: %s", r.RecordID)
+		}
+		seen[r.RecordID] = true
+		if r.Kind == "payment_in" || r.Kind == "payment_out" {
+			if r.Devices != nil || r.Status != nil {
+				t.Errorf("payments must not fabricate status/devices: %+v", r)
+			}
+		}
+		if r.RecordID == "" || r.Date == "" {
+			t.Errorf("record must carry a stable identity: %+v", r)
+		}
+	}
+
+	recent2526, err := svc.DashboardRecentActivity(ctx, fy25)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recent2526.Records) != 5 {
+		t.Fatalf("historical recent activity = %d records, want 5", len(recent2526.Records))
+	}
+	if recent2526.Records[0].Kind != "sale" || *recent2526.Records[0].BillNumber != "SAL-2025-26-0006" || recent2526.Records[0].Amount != 4200 {
+		t.Errorf("historical latest event: %+v", recent2526.Records[0])
 	}
 }
 

@@ -7,9 +7,11 @@
 package analytics
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 
+	apperrors "fusionone.com/server/internal/platform/errors"
 	"fusionone.com/server/internal/platform/httpapi"
 )
 
@@ -112,8 +114,39 @@ func (h *Handler) purchase(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, resp)
 }
 
+// dashboard serves the dashboard's bounded section reads (the progressive
+// load architecture): section selects the workload; period/view/kind are
+// strictly validated typed selectors (never client-defined fields, SQL
+// fragments or a generic query language). The superseded combined response
+// (no section parameter) is retired — every consumer uses the sections.
 func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
-	resp, err := h.service.Dashboard(r.Context(), r.URL.Query().Get("fy"))
+	q := r.URL.Query()
+	section := q.Get("section")
+	fy := q.Get("fy")
+	period := q.Get("period")
+
+	var resp any
+	var err error
+	switch section {
+	case "summary":
+		resp, err = h.service.DashboardSummary(r.Context(), fy, period)
+	case "business_activity":
+		resp, err = h.service.DashboardBusinessActivity(r.Context(), fy, period, q.Get("view"))
+	case "payment_overview":
+		resp, err = h.service.DashboardPaymentOverview(r.Context(), fy, period, q.Get("kind"))
+	case "stock":
+		resp, err = h.service.DashboardStock(r.Context(), fy)
+	case "recent_activity":
+		resp, err = h.service.DashboardRecentActivity(r.Context(), fy)
+	case "":
+		httpapi.WriteError(w, r, apperrors.New("SECTION_INVALID", 400, apperrors.CategoryValidation,
+			"The dashboard requires a \"section\" parameter (summary, business_activity, payment_overview, stock or recent_activity)."))
+		return
+	default:
+		httpapi.WriteError(w, r, apperrors.New("SECTION_INVALID", 400, apperrors.CategoryValidation,
+			fmt.Sprintf("Unknown dashboard section %q.", section)))
+		return
+	}
 	if err != nil {
 		httpapi.WriteError(w, r, err)
 		return

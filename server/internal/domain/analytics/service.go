@@ -697,49 +697,9 @@ func composePurchaseTrend(r DateRange, monthly bool, buckets map[string]float64)
 
 // ── Dashboard ────────────────────────────────────────────────────────────────
 
-// Dashboard serves the dashboard: today/this-month flows, the global
-// in-stock valuation, the as-at outstanding position, and the bounded
-// recent-activity preview — one batched read.
-func (s *Service) Dashboard(ctx context.Context, fyID string) (*DashboardData, error) {
-	today := s.TodayISO()
-	b, err := s.beginSurface(ctx, fyID, today, true)
-	if err != nil {
-		return nil, err
-	}
-	monthStart := today[0:7] + "-01"
-	monthEnd := MonthEnd(today)
-
-	var valuation InventoryValuation
-	var salesSums [2]float64
-	var purchSums [2]float64
-	var activity []DashboardActivity
-	if err := s.runReadBatch(ctx, append(b.stmts,
-		inventoryValuationStmt(&valuation),
-		dashboardSalesStmt(b.su.FY.ID, today, monthStart, monthEnd, &salesSums),
-		dashboardPurchasesStmt(b.su.FY.ID, today, monthStart, monthEnd, &purchSums),
-		recentActivityStmt(b.su.FY.ID, RecentActivityLimit, &activity),
-	)); err != nil {
-		return nil, err
-	}
-	if err := s.finishSurface(ctx, b); err != nil {
-		return nil, apperrors.InternalError().WithCause(err)
-	}
-	valuation.PotentialMargin = valuation.SellingValue - valuation.CostValue
-
-	return &DashboardData{
-		FY: b.su.FYContext,
-		Metrics: DashboardMetrics{
-			InStockCount:           valuation.Units,
-			TotalStockValue:        valuation.CostValue,
-			TotalStockSellingValue: valuation.SellingValue,
-			StockPotentialMargin:   valuation.PotentialMargin,
-			TodaySales:             salesSums[0],
-			ThisMonthSales:         salesSums[1],
-			TodayPurchases:         purchSums[0],
-			ThisMonthPurchases:     purchSums[1],
-			TotalDuesToReceive:     b.su.Positions.Receivables,
-			TotalPayables:          b.su.Positions.Payables,
-		},
-		RecentActivity: activity,
-	}, nil
-}
+// The dashboard is served through the five section reads in dashboard.go
+// (DashboardSummary, DashboardBusinessActivity, DashboardPaymentOverview,
+// DashboardStock, DashboardRecentActivity). The retired combined response
+// — one batch computing every figure at once — was removed when its only
+// consumer (the frontend dashboard page) migrated to the section reads
+// (see dashboard.go for the section contracts).
