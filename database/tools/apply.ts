@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
- // Copyright (c) 2026 developerasaad
+// Copyright (c) 2026 developerasaad
 // All rights reserved.
 
 import postgres from 'postgres'
@@ -44,7 +44,10 @@ Required:
 Options:
   --production         Explicit production migration mode
   --to=FILENAME        Apply migrations through the specified file
-  --fresh              Reset database schemas (DESTRUCTIVE, test only)
+  --fresh              Reset database schemas (DESTRUCTIVE: local loopback
+                       test databases only, and only with the explicit
+                       FUSIONONE_ALLOW_FRESH_RESET=yes authorization in the
+                       supplied environment file)
   --help, -h           Display this help
 
 Examples:
@@ -243,7 +246,15 @@ if (options.production) {
     fail('Production database connections require TLS')
   }
 
-  if (/^fusion_app(?:\.|$)/i.test(decodeURIComponent(parsedURL.username))) {
+  let username: string
+
+  try {
+    username = decodeURIComponent(parsedURL.username)
+  } catch {
+    fail('SUPABASE_DB_URL contains an invalidly encoded username')
+  }
+
+  if (/^fusion_app(?:\.|$)/i.test(username)) {
     fail('Production migrations must not use the application runtime role')
   }
 }
@@ -267,6 +278,25 @@ if (options.fresh) {
     fail(
       '--fresh requires FUSIONONE_ALLOW_FRESH_RESET=yes ' +
       'in the explicitly supplied test environment file',
+    )
+  }
+
+  // The confirmation flag alone is not proof that the target is a
+  // disposable test database: verify the connection target actually is
+  // LOCAL (a loopback host — an operator-owned disposable cluster).
+  // Hosted / non-local databases can never be --fresh targets, so a
+  // mistyped or malicious environment file cannot drop a hosted schema.
+  const targetHost = parsedURL.hostname.toLowerCase()
+  const isLoopback =
+    targetHost === 'localhost' ||
+    targetHost === '127.0.0.1' ||
+    targetHost === '::1' ||
+    targetHost === '[::1]'
+
+  if (!isLoopback) {
+    fail(
+      '--fresh may only target a verified disposable local test ' +
+      `database (a loopback host), not ${targetHost}`,
     )
   }
 }

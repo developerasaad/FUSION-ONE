@@ -25,8 +25,10 @@
 --
 -- Usage against a dedicated disposable local cluster:
 --   psql -h <host> -p <port> -U postgres -f database/tools/supabase-platform-shim.sql
---   FUSIONONE_ADMIN_DB_URL=postgresql://postgres:<pw>@<host>:<port>/postgres \
---     bun run apply.ts            # from database/tools
+--   printf 'SUPABASE_DB_URL=postgresql://postgres:<pw>@<host>:<port>/postgres\n' \
+--     > /tmp/migration.env && chmod 600 /tmp/migration.env
+--   bun database/tools/apply.ts --env /tmp/migration.env
+--   rm /tmp/migration.env        # remove the environment file afterwards
 -- ─────────────────────────────────────────────────────────────────────────────
 
 -- ── Roles (the Supabase platform roles referenced by the chain) ──────────────

@@ -15,7 +15,7 @@ authoritative over stale notes in this file.
 - NEVER touch Production (project `jzdnesudczqksghosmmx` / ap-south-1). TEST only (`egdrnhtmclvhsfjvhyam` / ap-southeast-2, pooler `aws-0-ap-southeast-2.pooler.supabase.com:5432`).
 - Frontend talks to Go only. No Supabase Auth/DB/RPC/Storage/Realtime/Meta/email from the browser in the final state. No dual-write, no fallback, no compat shims.
 - Auth: email+password only, opaque server-side sessions, Argon2id, `__Host-fusion_session` cookie (HttpOnly/Secure/SameSite), no public signup, no phone login.
-- All schema changes via numbered `/database/migrations/*.sql` applied ONLY by `/database/tools/apply.ts` (FUSIONONE_ADMIN_DB_URL / database/tools/.env). No Go migration/bootstrap tooling. Go may only READ `public.schema_migrations` for a startup compatibility check; fail startup clearly if outdated.
+- All schema changes via numbered `/database/migrations/*.sql` applied ONLY by `/database/tools/apply.ts` (explicit `--env PATH` environment file carrying the privileged `SUPABASE_DB_URL` DSN — never the process environment, never `database/tools/.env`). No Go migration/bootstrap tooling. Go may only READ `public.schema_migrations` for a startup compatibility check; fail startup clearly if outdated.
 - Two-level validation: Go owns workflow/validation/authorization; PostgreSQL owns irreducible hard truth (constraints, uniqueness, locks, transaction-local `app.user_id` context via `set_config(..., true)`).
 - Move giant RPC/trigger workflow logic into explicit Go transactions. Keep genuinely-DB-native things (SKIP LOCKED, unique indexes, NOTIFY, targeted guards).
 - The reimplementation's frozen behavioral oracle (`/reference`) was removed

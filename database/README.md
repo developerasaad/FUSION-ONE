@@ -229,17 +229,35 @@ database/
   is alerts-only. Historical applied migrations keep their notices
   terminology (migration history is immutable).
 
-## Applying to a fresh Supabase project
+## Applying the canonical chain
+
+The runner (`database/tools/apply.ts`) takes the privileged migration DSN
+ONLY through an explicitly supplied environment file — never the process
+environment, never `database/tools/.env`:
 
 ```bash
-cd database/tools
-FUSIONONE_ADMIN_DB_URL='postgresql://postgres.<ref>:<password>@<region-pooler>.pooler.supabase.com:5432/postgres' \
-  bun run apply.ts
+# 1. Create the environment file carrying the privileged migration DSN
+#    (a disposable local target here; a hosted project uses its pooler DSN):
+printf 'SUPABASE_DB_URL=postgresql://postgres:<pw>@<host>:<port>/postgres\n' \
+  > /tmp/migration.env
+chmod 600 /tmp/migration.env
+
+# 2. Apply the canonical chain through the explicitly supplied file
+#    (add --production for production targets: TLS required, the restricted
+#    fusion_app runtime role refused; --to=<filename> bounds the chain):
+bun database/tools/apply.ts --env /tmp/migration.env
+
+# 3. Remove the environment file when finished.
+rm /tmp/migration.env
 ```
 
 The runner applies `migrations/*.sql` in order and records them in
-`public.schema_migrations`. The TEST baseline procedure (reset → seed →
-staff fixture) is documented in `IMPLEMENTATION_PROGRESS.md`.
+`public.schema_migrations`; credentials are never printed. `--fresh`
+(additionally gated by `FUSIONONE_ALLOW_FRESH_RESET=yes` inside the same
+environment file) may only target a verified disposable LOCAL test database
+(a loopback host) — a hosted project can never be a `--fresh` target. The
+TEST baseline procedure (reset → seed → staff fixture) is documented in
+`IMPLEMENTATION_PROGRESS.md`.
 
 ## History
 

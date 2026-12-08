@@ -222,8 +222,10 @@ records, not analytics persistence):
   read). 0070–0071 are pending application (the admin credential is
   currently unavailable); `RequiredSchemaVersion` moves to `0071` when
   they apply.
-- One canonical process: apply with `bun run apply.ts` (database/tools)
-  against `database/migrations/` — the sole authoritative SQL migration
+- One canonical process: apply with
+  `bun database/tools/apply.ts --env <env-file>` (the environment file
+  carrying the privileged `SUPABASE_DB_URL` DSN) against
+  `database/migrations/` — the sole authoritative SQL migration
   history (no parallel production tree; REARCH-3 deleted them). The
   server verifies the schema floor at boot (`RequiredSchemaVersion`).
 

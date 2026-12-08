@@ -59,7 +59,13 @@ jobs:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: postgres
-      FUSIONONE_ADMIN_DB_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      # The privileged migration DSN is NOT an environment variable anymore:
+      # the migration runner (database/tools/apply.ts) takes the DSN only
+      # through an explicitly supplied environment file (--env PATH carrying
+      # SUPABASE_DB_URL), which scripts/ci-bootstrap-db.sh generates as a
+      # securely permissioned temporary file from the POSTGRES_* service
+      # coordinates above and removes afterwards. Nothing here names a
+      # database credential.
 
     steps:
       - name: Check out the repository

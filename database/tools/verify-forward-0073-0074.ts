@@ -42,13 +42,14 @@
  * end (the working integration target is never touched).
  */
 import postgres from 'postgres'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const ADMIN_URL = process.env.FUSIONONE_ADMIN_DB_URL || 'postgresql://z@127.0.0.1:54329/postgres'
+const ADMIN_URL = process.env.FUSIONONE_ADMIN_DB_URL || 'postgresql://postgres:postgres@127.0.0.1:54329/postgres'
 
 const isLocal = (dsn: string): boolean => {
   const host = (dsn.match(/@([^:/@]+)[:/]/) || [])[1] || ''
@@ -69,13 +70,23 @@ await admin`CREATE DATABASE ${admin(SCRATCH_DB)}`
 const sql = postgres(SCRATCH_URL, { max: 1, prepare: false, idle_timeout: 5 })
 
 // The platform shim + the canonical chain bounded at 0072 (the pre-change schema).
+// The migration runner's contract: the privileged migration DSN is supplied
+// ONLY through an explicitly passed environment file carrying SUPABASE_DB_URL.
+// Generated here as a securely permissioned temporary directory + file and
+// removed afterwards — including on failure.
 console.log('== platform shim + baseline chain 0001..0072 ==')
 execFileSync('psql', ['-h', base.hostname, '-p', (base.port || '5432') as string, '-U', decodeURIComponent(base.username), '-d', SCRATCH_DB, '-v', 'ON_ERROR_STOP=1', '-f', join(HERE, 'supabase-platform-shim.sql')], { stdio: ['ignore', 'pipe', 'pipe'] })
-execFileSync('bun', ['run', 'apply.ts', '--to=0072_resend_email_outbox.sql'], {
-  cwd: HERE,
-  env: { ...process.env, FUSIONONE_ADMIN_DB_URL: SCRATCH_URL },
-  stdio: 'inherit',
-})
+const migrationEnvDir = mkdtempSync(join(tmpdir(), 'fusionone-migration-env-'))
+const migrationEnvFile = join(migrationEnvDir, 'migrations.env')
+try {
+  writeFileSync(migrationEnvFile, `SUPABASE_DB_URL=${SCRATCH_URL}\n`, { mode: 0o600 })
+  execFileSync('bun', ['run', 'apply.ts', '--env', migrationEnvFile, '--to=0072_resend_email_outbox.sql'], {
+    cwd: HERE,
+    stdio: 'inherit',
+  })
+} finally {
+  rmSync(migrationEnvDir, { recursive: true, force: true })
+}
 
 console.log('== seed representative legacy fixtures ==')
 // Users in every migration-table state (passwords are fake hashes —

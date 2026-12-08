@@ -63,8 +63,22 @@ PGPASSWORD="$PGPASSWORD" psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDB" 
 
 # ── 2. The canonical migration chain ────────────────────────────────────────
 echo "2/8 canonical migration chain"
-( cd database/tools && FUSIONONE_ADMIN_DB_URL="$ADMIN_DSN" bun run apply.ts ) \
+# The migration runner's contract (database/tools/apply.ts): the privileged
+# migration DSN is supplied ONLY through an explicitly passed environment
+# file carrying SUPABASE_DB_URL. Automated callers generate that file as a
+# securely permissioned temporary artifact — never the process environment,
+# never a repository file — and remove it afterwards, including on failure.
+# The migration credential stays entirely separate from the restricted
+# fusion_app runtime credential written to server/.env below.
+MIGRATION_ENV_FILE="$(mktemp)" || fail "cannot create the temporary migration environment file"
+chmod 600 "$MIGRATION_ENV_FILE"
+remove_migration_env() { rm -f "$MIGRATION_ENV_FILE"; }
+trap remove_migration_env EXIT
+printf 'SUPABASE_DB_URL=%s\n' "$ADMIN_DSN" >"$MIGRATION_ENV_FILE"
+( cd database/tools && bun run apply.ts --env "$MIGRATION_ENV_FILE" ) \
   || fail "the migration chain failed"
+remove_migration_env
+trap - EXIT
 
 # ── 3. The CI environment files ─────────────────────────────────────────────
 # Written FIRST: the database tools hard-require database/tools/.env to
