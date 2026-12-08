@@ -121,6 +121,30 @@ func (s *SessionService) Create(ctx context.Context, userID, ip, userAgent, auth
 	return raw, &Session{ID: sessionID, UserID: userID, ExpiresAt: expires}, nil
 }
 
+// CreateTx is the transaction-aware creation: the session row is inserted
+// INSIDE the caller's open database transaction so the proof consumption
+// that authorizes the session and the session creation commit atomically
+// (the caller rolls both back or commits both). The same provenance
+// contract as Create applies.
+func (s *SessionService) CreateTx(ctx context.Context, tx pgx.Tx, userID, ip, userAgent, authMethod, mfaChannel string) (raw string, sessionID string, err error) {
+	if authMethod == "" || mfaChannel == "" {
+		return "", "", apperrors.InternalError().WithDetail("reason", "session provenance is required")
+	}
+	raw, dig, err := generateSessionToken()
+	if err != nil {
+		return "", "", apperrors.InternalError().WithCause(err)
+	}
+	expires := s.now().Add(SessionLifetime)
+	if err := tx.QueryRow(ctx, `
+                INSERT INTO public.app_sessions (user_id, token_digest, expires_at, created_by_ip, user_agent, auth_method, mfa_channel, mfa_verified_at, recent_verification_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now())
+                RETURNING id`,
+		userID, dig, expires, ip, userAgent, authMethod, mfaChannel).Scan(&sessionID); err != nil {
+		return "", "", apperrors.InternalError().WithCause(err)
+	}
+	return raw, sessionID, nil
+}
+
 // Validate resolves a raw session token to a live session and user in a
 // single database round trip (session validation plus the throttled
 // last_seen_at activity write, folded into one statement). A revoked,

@@ -6,9 +6,12 @@
 // send-the-current-code under /api/auth/mfa/* and /api/auth/preauth), the
 // OTP password reset, the onboarding (account-setup) surface, recent
 // identity verification, the Profile security surface (contacts,
-// sessions, preferred verification method), and the development-only OTP
-// capture (NOT registered in production — the router simply never mounts
-// it, so it answers 404).
+// sessions, own profile with the ordinary phone text), and the
+// development-only OTP capture (NOT registered in production — the router
+// simply never mounts it, so it answers 404).
+//
+// Email is the ONLY authentication transport: requests selecting any other
+// transport are rejected explicitly (never silently reinterpreted).
 package authentication
 
 import (
@@ -93,15 +96,15 @@ func (h *Handler) RegisterRoutes(router *httpapi.Router, requireSession, optiona
 		return originCheck(handler)
 	}
 
-	// Login stage 1 (email + password → preauth + first OTP through the
-	// preferred verified transport). A correct password NEVER creates a
-	// session; only the OTP verification does.
+	// Login stage 1 (email + password → preauth + first OTP to the
+	// verified email). A correct password NEVER creates a session; only
+	// the OTP verification does.
 	router.Handle(http.MethodPost, "/api/auth/login", wrap(h.login))
 
-	// MFA stage 2 + preauth resume (preauth-cookie scoped).
-	// SendCurrentCode: deliver the CURRENT code through another verified
-	// transport (the SAME code — no new OTP while it is usable), or mint
-	// a new one when the current code is no longer usable.
+	// MFA stage 2 + preauth resume (preauth-cookie scoped). SendCurrentCode
+	// re-delivers the CURRENT code (the SAME code while usable) or mints a
+	// new one when it is no longer usable (the same cooldown, send and
+	// attempt budgets).
 	router.Handle(http.MethodPost, "/api/auth/mfa/verify", wrap(h.mfaVerify))
 	router.Handle(http.MethodPost, "/api/auth/mfa/send", wrap(h.mfaSend))
 	router.Handle(http.MethodGet, "/api/auth/preauth", h.preauthStatus)
@@ -118,16 +121,16 @@ func (h *Handler) RegisterRoutes(router *httpapi.Router, requireSession, optiona
 
 	// Onboarding (the account-setup surface). The start identifies the
 	// provisioned account through its mandatory EMAIL (no password exists
-	// yet — the contact proof IS the identity); the code delivery goes
-	// through the same shared /api/auth/mfa/send endpoint.
+	// yet — the email-ownership proof IS the identity); the code delivery
+	// goes through the same shared /api/auth/mfa/send endpoint.
 	router.Handle(http.MethodPost, "/api/auth/onboarding/start", wrap(h.onboardingStart))
 	router.Handle(http.MethodPost, "/api/auth/onboarding/verify", wrap(h.onboardingVerify))
 	router.Handle(http.MethodPost, "/api/auth/onboarding/password", wrap(h.onboardingPassword))
 
-	// Recent identity verification (authenticated, session-scoped): the
-	// reusable verification-dialog backend. A sensitive operation that
-	// returns RECENT_VERIFICATION_REQUIRED is resumed automatically after
-	// this flow succeeds.
+	// Recent identity verification (authenticated, session-scoped and
+	// session-bound): the reusable verification-dialog backend. A
+	// sensitive operation that returns RECENT_VERIFICATION_REQUIRED is
+	// resumed automatically after this flow succeeds.
 	router.Handle(http.MethodPost, "/api/auth/identity/send", wrap(requireSession(h.identitySend)))
 	router.Handle(http.MethodPost, "/api/auth/identity/verify", wrap(requireSession(h.identityVerify)))
 
@@ -135,14 +138,13 @@ func (h *Handler) RegisterRoutes(router *httpapi.Router, requireSession, optiona
 	router.Handle(http.MethodGet, "/api/auth/contacts", requireSession(h.contactsState))
 	router.Handle(http.MethodGet, "/api/auth/sessions", requireSession(h.listSessions))
 	router.Handle(http.MethodDelete, "/api/auth/sessions/{id}", wrap(requireSession(h.revokeSession)))
-	router.Handle(http.MethodPost, "/api/auth/mfa/preference", wrap(requireSession(h.mfaPreference)))
 	router.Handle(http.MethodPost, "/api/auth/contacts/email/change", wrap(requireSession(h.emailChangeStart)))
-	router.Handle(http.MethodPost, "/api/auth/contacts/email/confirm", wrap(h.emailChangeConfirm))
-	router.Handle(http.MethodPost, "/api/auth/contacts/phone", wrap(requireSession(h.phoneChangeStart)))
-	router.Handle(http.MethodPost, "/api/auth/contacts/phone/confirm", wrap(h.phoneChangeConfirm))
-	router.Handle(http.MethodPost, "/api/auth/contacts/phone/remove", wrap(requireSession(h.phoneRemove)))
+	// Email-change confirmation requires the AUTHENTICATED INITIATING
+	// SESSION (the transaction is bound to it; another session of the
+	// same user can never complete the proof).
+	router.Handle(http.MethodPost, "/api/auth/contacts/email/confirm", wrap(requireSession(h.emailChangeConfirm)))
 
-	// Own profile.
+	// Own profile (display name + the ordinary phone text).
 	router.Handle(http.MethodPut, "/api/auth/profile", wrap(requireSession(h.updateProfile)))
 
 	if devCaptureEnabled {
@@ -224,9 +226,9 @@ func (h *Handler) expiredCookie() *http.Cookie {
 
 // ── Login (identifier + password → preauth + OTP) ────────────────────────────
 
-// login is the login stage 1: identifier (email or verified phone) +
-// password → preauth transaction + first OTP. A correct password NEVER
-// creates a session; only the OTP verification does.
+// login is the login stage 1: email + password → preauth transaction +
+// first OTP to the verified email. A correct password NEVER creates a
+// session; only the OTP verification does.
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Email    string `json:"email"`
@@ -247,7 +249,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	h.setPreauth(w, result.PreauthToken, h.service.otp.TransactionTTL)
 	if result.OnboardingState != "" && result.Status == nil {
 		// Incomplete account: route into onboarding (no OTP sent here —
-		// the account-setup flow owns contact selection).
+		// the account-setup flow owns the email-ownership proof).
 		httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 			"mfaRequired": false,
 			"onboarding": map[string]any{
@@ -259,12 +261,10 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	}
 	status := result.Status
 	response := map[string]any{
-		"mfaRequired":     true,
-		"channel":         status.Channel,
-		"destinationMask": status.DestinationMask,
-		"deliveredTo":     status.DeliveredTo,
-		"channels":        status.Channels,
-		"expiresAt":       status.ExpiresAt.UTC().Format(time.RFC3339),
+		"mfaRequired":          true,
+		"destinationMask":      status.DestinationMask,
+		"challengeExpiresAt":   status.ChallengeExpiresAt.UTC().Format(time.RFC3339),
+		"transactionExpiresAt": status.TransactionExpiresAt.UTC().Format(time.RFC3339),
 	}
 	if status.ResendAvailableAt != nil {
 		response["resendAvailableAt"] = status.ResendAvailableAt.UTC().Format(time.RFC3339)
@@ -289,13 +289,11 @@ func (h *Handler) mfaVerify(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"user": principal})
 }
 
-// mfaSend delivers the CURRENT code of the caller's preauth transaction
-// through the requested verified transport (empty channel = the current
-// one). The SAME still-usable code is re-delivered — the response lists
-// every transport the code went to ("we sent the same verification code
-// to…"). When the current code is no longer usable (expired or
-// exhausted), a NEW one is minted (the explicit regeneration policy —
-// same cooldown, send, and attempt budgets).
+// mfaSend re-delivers the CURRENT code of the caller's preauth
+// transaction to the destination the server resolves for its purpose (the
+// SAME still-usable code, or a newly minted one when it is no longer
+// usable — the same cooldown, send, and attempt budgets). A request body
+// selecting an obsolete transport is rejected explicitly.
 func (h *Handler) mfaSend(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Channel string `json:"channel"`
@@ -438,7 +436,8 @@ func randomPreauthCookieValue() string {
 
 // resetWithOTP completes the OTP password reset: the code + new password
 // arrive together; the transaction is resolved from the preauth cookie.
-// A successful reset revokes ALL the user's sessions.
+// A successful reset revokes ALL the user's sessions and invalidates the
+// superseded proofs.
 func (h *Handler) resetWithOTP(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Code        string `json:"code"`
@@ -486,6 +485,10 @@ func (h *Handler) onboardingStart(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// onboardingVerify verifies the onboarding code: the email-ownership
+// proof is recorded on the SAME transaction, which stays live carrying
+// it (the cookie token is unchanged; the response reports the next step
+// the proof authorizes).
 func (h *Handler) onboardingVerify(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Code string `json:"code"`
@@ -493,17 +496,18 @@ func (h *Handler) onboardingVerify(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	// A completed step consumed its transaction and opened a fresh one:
-	// re-issue the preauth cookie with the new token.
 	result, err := h.service.OnboardingVerify(r.Context(), h.preauthCookie(r), body.Code)
 	if err != nil {
 		httpapi.WriteError(w, r, err)
 		return
 	}
-	h.setPreauth(w, result.PreauthToken, h.service.otp.TransactionTTL)
 	httpapi.WriteJSON(w, http.StatusOK, result.Status)
 }
 
+// onboardingPassword creates the first password (authorized by the
+// caller-bound proof the transaction carries; the proof is consumed
+// single-use). The response carries a FRESH status transaction (proof
+// free — a status surface only).
 func (h *Handler) onboardingPassword(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		NewPassword string `json:"newPassword"`
@@ -555,24 +559,10 @@ func (h *Handler) revokeSession(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-func (h *Handler) mfaPreference(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Channel string `json:"channel"`
-	}
-	if !decodeJSON(w, r, &body) {
-		return
-	}
-	auth := authorization.FromRequest(r)
-	if err := h.service.SetPreferredMFAChannel(r.Context(), auth.User.ID, body.Channel); err != nil {
-		httpapi.WriteError(w, r, err)
-		return
-	}
-	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
-}
-
 // emailChangeStart opens the email-change transaction (step-up gated: the
-// session's MFA verification must be recent). The OTP goes to the NEW
-// address; the old verified email stays trusted until the proof lands.
+// session's proof of identity must be recent, and the transaction is bound
+// to the initiating session). The OTP goes to the exact NEW address; the
+// old verified email stays trusted until the proof lands.
 func (h *Handler) emailChangeStart(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		NewEmail string `json:"newEmail"`
@@ -581,7 +571,7 @@ func (h *Handler) emailChangeStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auth := authorization.FromRequest(r)
-	result, err := h.service.StartEmailChange(r.Context(), auth.User.ID, body.NewEmail, authorization.ClientIP(r), r.UserAgent(), auth.RecentVerificationAt)
+	result, err := h.service.StartEmailChange(r.Context(), auth.User.ID, auth.Session.ID, body.NewEmail, authorization.ClientIP(r), r.UserAgent(), auth.RecentVerificationAt)
 	if err != nil {
 		httpapi.WriteError(w, r, err)
 		return
@@ -593,7 +583,9 @@ func (h *Handler) emailChangeStart(w http.ResponseWriter, r *http.Request) {
 }
 
 // emailChangeConfirm verifies the code delivered to the NEW address and
-// persists it as the verified email.
+// completes the replacement atomically. The AUTHENTICATED INITIATING
+// SESSION is required (the transaction is bound to it) — another session
+// of the same user can never complete the proof.
 func (h *Handler) emailChangeConfirm(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Code string `json:"code"`
@@ -601,44 +593,8 @@ func (h *Handler) emailChangeConfirm(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	if err := h.service.ConfirmEmailChange(r.Context(), h.preauthCookie(r), body.Code); err != nil {
-		httpapi.WriteError(w, r, err)
-		return
-	}
-	h.clearPreauth(w)
-	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
-}
-
-// phoneChangeStart opens the phone-change transaction (step-up gated).
-// The OTP goes to the NEW number; the old verified phone stays until the
-// proof lands.
-func (h *Handler) phoneChangeStart(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		NewPhone string `json:"newPhone"`
-	}
-	if !decodeJSON(w, r, &body) {
-		return
-	}
 	auth := authorization.FromRequest(r)
-	result, err := h.service.StartPhoneChange(r.Context(), auth.User.ID, body.NewPhone, authorization.ClientIP(r), r.UserAgent(), auth.RecentVerificationAt)
-	if err != nil {
-		httpapi.WriteError(w, r, err)
-		return
-	}
-	h.setPreauth(w, result.PreauthToken, h.service.otp.TransactionTTL)
-	httpapi.WriteJSON(w, http.StatusOK, result.Status)
-}
-
-// phoneChangeConfirm verifies the code delivered to the NEW number and
-// persists it as the verified phone (first-time add or replacement).
-func (h *Handler) phoneChangeConfirm(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Code string `json:"code"`
-	}
-	if !decodeJSON(w, r, &body) {
-		return
-	}
-	if err := h.service.ConfirmPhoneChange(r.Context(), h.preauthCookie(r), body.Code); err != nil {
+	if err := h.service.ConfirmEmailChange(r.Context(), h.preauthCookie(r), body.Code, auth.Session.ID); err != nil {
 		httpapi.WriteError(w, r, err)
 		return
 	}
@@ -649,9 +605,9 @@ func (h *Handler) phoneChangeConfirm(w http.ResponseWriter, r *http.Request) {
 // ── Recent identity verification (the reusable verification dialog) ─────
 
 // identitySend opens the identity-verification flow for the CURRENT
-// session and delivers a code through the requested VERIFIED transport
-// (empty channel = the preferred valid transport). The preauth cookie
-// carries the step_up transaction.
+// session (the transaction is bound to it) and delivers a code to the
+// verified email. A body selecting an obsolete transport is rejected
+// explicitly.
 func (h *Handler) identitySend(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Channel string `json:"channel"`
@@ -660,7 +616,7 @@ func (h *Handler) identitySend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auth := authorization.FromRequest(r)
-	result, err := h.service.StartRecentVerification(r.Context(), auth.User.ID, body.Channel, authorization.ClientIP(r), r.UserAgent())
+	result, err := h.service.StartRecentVerification(r.Context(), auth.User.ID, auth.Session.ID, body.Channel, authorization.ClientIP(r), r.UserAgent())
 	if err != nil {
 		httpapi.WriteError(w, r, err)
 		return
@@ -670,9 +626,9 @@ func (h *Handler) identitySend(w http.ResponseWriter, r *http.Request) {
 }
 
 // identityVerify completes the identity verification: the code is
-// verified (channel-agnostic) and the CURRENT session's
-// recent_verification_at is refreshed — the sensitive operation the
-// frontend paused then resumes automatically.
+// verified and the INITIATING session's recent_verification_at is
+// refreshed — the sensitive operation the frontend paused then resumes
+// automatically.
 func (h *Handler) identityVerify(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Code string `json:"code"`
@@ -689,30 +645,24 @@ func (h *Handler) identityVerify(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// phoneRemove removes the optional WhatsApp security contact (requires a
-// fresh recent verification; the preferred method atomically falls back
-// to email when it was WhatsApp).
-func (h *Handler) phoneRemove(w http.ResponseWriter, r *http.Request) {
-	auth := authorization.FromRequest(r)
-	if err := h.service.RemovePhone(r.Context(), auth.User.ID, auth.RecentVerificationAt); err != nil {
-		httpapi.WriteError(w, r, err)
-		return
-	}
-	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
-}
+// ── Own profile (display name + ordinary phone text) ────────────────────────
 
-// ── Own profile ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-// updateProfile changes the signed-in user's own display name.
+// updateProfile edits the signed-in user's own ORDINARY profile fields:
+// display name and the optional phone number (plain text — no
+// verification semantics). An OMITTED field keeps its stored value; an
+// EXPLICIT empty/cleared phone stores NULL. Email identity, verification
+// state, password, role and status are never mutable here (403 by
+// construction: this endpoint simply has no parameters for them).
 func (h *Handler) updateProfile(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		DisplayName string `json:"displayName"`
+		DisplayName *string `json:"displayName"`
+		PhoneNumber *string `json:"phoneNumber"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
 	auth := authorization.FromRequest(r)
-	principal, err := h.service.UpdateDisplayName(r.Context(), auth.User.ID, body.DisplayName)
+	principal, err := h.service.UpdateOwnProfile(r.Context(), auth.User.ID, body.DisplayName, body.PhoneNumber)
 	if err != nil {
 		httpapi.WriteError(w, r, err)
 		return
@@ -723,7 +673,7 @@ func (h *Handler) updateProfile(w http.ResponseWriter, r *http.Request) {
 // ── Development-only OTP capture ──────────────────────────────────────────────
 
 // devOTP exposes the captured development code for the CALLER'S CURRENT
-// preauth transaction (resolved from the cookie — no email/phone/userId
+// preauth transaction (resolved from the cookie — no email/userId
 // parameters are accepted). It creates no session and alters no
 // verification state. NEVER registered in production.
 func (h *Handler) devOTP(w http.ResponseWriter, r *http.Request) {
@@ -732,13 +682,13 @@ func (h *Handler) devOTP(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, r, err)
 		return
 	}
-	code, channel := h.service.capturedOTP(txn.ID)
+	code := h.service.capturedOTP(txn.ID)
 	if code == "" {
 		httpapi.WriteError(w, r, apperrors.New("OTP_CAPTURE_UNAVAILABLE", 404, apperrors.CategoryNotFound,
 			"No captured code is available for this security operation."))
 		return
 	}
-	httpapi.WriteJSON(w, http.StatusOK, map[string]string{"code": code, "channel": channel})
+	httpapi.WriteJSON(w, http.StatusOK, map[string]string{"code": code})
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, target any) bool {

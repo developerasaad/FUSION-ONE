@@ -14,12 +14,11 @@ import { apiFetch, ApiError, type ApiFetchOptions } from '@/platform/api/client'
 
 /** Derived onboarding state for a managed user — the backend account-state
  *  rules mirrored for presentation (the backend enforces the real gates):
- *  pending verification → password setup → (phone-first) email
- *  verification → ready. Blocked is terminal. */
+ *  unverified email → email verification; verified email without a
+ *  password → password setup → ready. Blocked is terminal. */
 export type ManagedUserState =
-  | 'pending_verification'
-  | 'password_setup_required'
   | 'email_verification_required'
+  | 'password_setup_required'
   | 'ready'
   | 'blocked'
 
@@ -37,10 +36,10 @@ export interface AppUserView {
   status: 'active' | 'blocked'
   /** True once the user created a password through account setup. */
   hasPassword: boolean
-  /** Contact verification state (email is mandatory; phone optional). */
+  /** True once the account's email is verified. */
   emailVerified: boolean
+  /** Ordinary optional profile text (never a verification surface). */
   phoneNumber: string | null
-  phoneVerified: boolean
   createdAt: string | null
   lastSignInAt: string | null
   state: ManagedUserState
@@ -55,10 +54,10 @@ interface GoUserRow {
   status: 'active' | 'blocked'
   /** True once the user created a password through account setup. */
   hasPassword: boolean
-  /** Contact verification state. */
+  /** True once the account's email is verified. */
   emailVerified: boolean
+  /** Ordinary optional profile text. */
   phoneNumber: string | null
-  phoneVerified: boolean
   createdAt: string
   lastSignInAt: string | null
 }
@@ -78,13 +77,12 @@ async function call<T>(path: string, init: ApiFetchOptions = {}): Promise<T> {
 }
 
 /** Derive the onboarding state (the backend account-state rules, mirrored
- *  for presentation only). */
+ *  for presentation only): unverified email → email verification; verified
+ *  email without a password → password setup; else ready. */
 function deriveState(row: GoUserRow): ManagedUserState {
   if (row.status === 'blocked') return 'blocked'
-  const anyContactVerified = row.emailVerified || (row.phoneNumber != null && row.phoneVerified)
-  if (!anyContactVerified) return 'pending_verification'
-  if (!row.hasPassword) return 'password_setup_required'
   if (!row.emailVerified) return 'email_verification_required'
+  if (!row.hasPassword) return 'password_setup_required'
   return 'ready'
 }
 
@@ -99,7 +97,6 @@ function toView(row: GoUserRow): AppUserView {
     hasPassword: row.hasPassword,
     emailVerified: row.emailVerified,
     phoneNumber: row.phoneNumber ?? null,
-    phoneVerified: row.phoneVerified,
     createdAt: row.createdAt ?? null,
     lastSignInAt: row.lastSignInAt ?? null,
     state: deriveState(row),
@@ -112,10 +109,11 @@ export async function fetchUsers(signal?: AbortSignal): Promise<AppUserView[]> {
   return (body.users ?? []).map(toView)
 }
 
-/** Provision a new user: mandatory email, optional phone (E.164),
- *  role and optional display name — NO password, NO pre-verified contacts
- *  (the account-setup notification points at the static /account-setup
- *  route; the user verifies through the OTP flow themselves). */
+/** Provision a new user: mandatory email, optional phone (plain text —
+ *  ordinary profile data, duplicates allowed), role and optional display
+ *  name — NO password, nothing pre-verified (the account-setup
+ *  notification points at the static /account-setup route; the user
+ *  verifies their email through the OTP flow themselves). */
 export async function provisionUser(input: {
   email: string
   phone?: string

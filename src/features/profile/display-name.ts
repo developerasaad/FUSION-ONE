@@ -8,9 +8,10 @@
  *
  * Security: PUT /api/auth/profile is the narrow self-update boundary on the
  * Go API — the server resolves the caller from the cookie session and
- * accepts exactly ONE field (displayName); there is no client-supplied
- * identity and no setup-token involvement (an invitation/recovery token can
- * never write the name).
+ * accepts only displayName and phoneNumber (this module owns the
+ * name-only path; the name+phone path lives in ./api); there is no
+ * client-supplied identity and no setup-token involvement (an
+ * invitation/recovery token can never write the name).
  *
  * Validation mirrors the server contract exactly: trim → non-empty →
  * maximum 80 characters. The server additionally normalizes and enforces

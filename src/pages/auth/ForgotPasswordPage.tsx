@@ -11,7 +11,6 @@ import {
   sendCurrentCode,
   isPreauthInvalid,
   isOtpInvalid,
-  type AuthChannel,
   type PreauthStatus,
 } from '@/features/auth/api'
 import { authErrorCopy } from '@/features/auth/errorCopy'
@@ -25,7 +24,7 @@ import { Mail, ArrowLeft, KeyRound } from 'lucide-react'
 
 /**
  * The password reset: EMAIL (the only account identity) → OTP to the
- * VERIFIED stored contact → new password. There is NO reset link and NO
+ * verified email address → new password. There is NO reset link and NO
  * token in any URL — the flow rides the preauth HttpOnly cookie like
  * every other security operation. A successful reset revokes ALL
  * sessions.
@@ -54,7 +53,7 @@ export default function ForgotPasswordPage() {
 
   // Stage 1: the start is enumeration-resistant — the server answers
   // uniformly whether the identifier resolved; the real gate is the OTP
-  // only the account's VERIFIED contact receives.
+  // only the account's verified email receives.
   const handleStart = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!email.trim()) {
@@ -71,10 +70,8 @@ export default function ForgotPasswordPage() {
         const status: PreauthStatus = await fetchPreauthStatus()
         if (status.purpose === 'password_reset' && status.stage === 'otp') {
           setChallenge({
-            channel: status.channel!,
-            destinationMask: status.destinationMask!,
-            channels: status.channels,
-            deliveredTo: status.deliveredTo,
+            destinationMask: status.destinationMask,
+            challengeExpiresAt: status.challengeExpiresAt,
             resendAvailableAt: status.resendAvailableAt,
           })
           setStage('otp')
@@ -153,7 +150,7 @@ export default function ForgotPasswordPage() {
             Reset your password
           </CardTitle>
           <CardDescription className="text-slate-500 text-sm mt-2">
-            {stage === 'identifier' && 'We will send a verification code to your saved contact.'}
+            {stage === 'identifier' && 'We will send a verification code to your email address.'}
             {stage === 'otp' && 'Enter the code we sent.'}
             {stage === 'new-password' && 'Choose a new password.'}
             {stage === 'done' && 'Check your messages.'}
@@ -208,7 +205,7 @@ export default function ForgotPasswordPage() {
                   setVerifiedCode(code)
                   await handleVerify()
                 }}
-                onSend={async (channel?: AuthChannel) => sendCurrentCode(channel)}
+                onSend={async () => sendCurrentCode()}
                 verifyLabel="Continue"
                 prompt="Enter the code to reset your password."
               />
@@ -259,8 +256,8 @@ export default function ForgotPasswordPage() {
           {stage === 'done' && (
             <div className="space-y-4 pt-4 text-center">
               <p className="text-sm text-slate-600">
-                If an account exists for that email, a verification code is on its way to the
-                saved contact. Check your email or WhatsApp, then continue.
+                If an account exists for that email, a verification code is on its way. Check your
+                email, then continue.
               </p>
               <Button variant="outline" className="w-full h-11" onClick={() => setStage('identifier')}>
                 Back

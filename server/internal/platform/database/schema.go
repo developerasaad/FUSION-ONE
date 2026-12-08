@@ -19,9 +19,14 @@ import (
 // 0072 evolved the durable alert email outbox to the canonical
 // Resend template intent (claim fencing, exhaustion-aware retry,
 // idempotency window discipline) and added the authentication delivery
-// reservation states — this build's email architecture requires that
-// schema exactly.
-const RequiredSchemaVersion = "0072_resend_email_outbox.sql"
+// reservation states. 0073 enacted the email-only authentication model
+// (phone numbers become ordinary profile text; transaction-scoped
+// email-ownership proofs; session binding; one live transaction per
+// purpose). 0074 finalized the link-free template contracts with the
+// immutable first-attempt idempotency anchor and the truthful
+// accepted/failed/pending/quarantined outcome semantics — this build's
+// email architecture requires that schema exactly.
+const RequiredSchemaVersion = "0074_link_free_alert_outbox.sql"
 
 // VerifySchema performs the READ-ONLY startup schema compatibility check
 // against public.schema_migrations. It never creates, repairs, or migrates

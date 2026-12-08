@@ -2,30 +2,46 @@
 // Copyright (c) 2026 developerasaad
 // All rights reserved.
 
+// The Node process module (typed globals: env, argv, exit codes). The
+// script is a Bun module (top-level await) — the import makes that explicit
+// for the TypeScript compiler too.
+import process from 'node:process'
+
 /**
  * FUSION ONE — Resend template provisioning (operator tool, one-shot & idempotent).
  *
  * Creates or reconciles — and PUBLISHES — the six canonical Resend templates
  * that the application's email catalogue requires (server/internal/integrations
- * /email/email.go is the contract authority):
+ * /email/email.go is the contract authority). Every contract is LINK-FREE:
+ * no template variable carries an application URL, no template renders a
+ * hyperlink, a button, a deep link or any raw URL — the recipient is told
+ * what happened and opens FUSION ONE themselves.
  *
  *   alias                        variables                        notes
  *   ──────────────────────────────────────────────────────────────────────
- *   security-verification        OTP_CODE, PURPOSE,              OTP_CODE is
- *                                EXPIRY_MINUTES (number)          REQUIRED — no
- *                                fallback value is EVER assigned
- *   account-setup                APP_URL
- *   account-setup-reminder       APP_URL
- *   password-reset-notification  APP_URL
- *   security-alert               TITLE, MESSAGE, APP_URL
- *   system-alert                 TITLE, MESSAGE, APP_URL
+ *   security-verification        OTP_CODE (string),               OTP_CODE is
+ *                                PURPOSE (string),               REQUIRED —
+ *                                EXPIRY_MINUTES (number)          no fallback
+ *                                                                 value is EVER
+ *                                                                 assigned
+ *   account-setup                — (no variables)
+ *   account-setup-reminder       — (no variables)
+ *   password-reset-notification  — (no variables)
+ *   security-alert               TITLE, MESSAGE
+ *   system-alert                 TITLE, MESSAGE
  *
  * Idempotence: each run lists the account's templates, matches by the
  * canonical ALIAS, creates a missing template, PATCHes an existing one whose
  * draft drifted from the canonical spec, and (re)publishes whenever the
- * published version is not the canonical one. A template already identical and
- * published is reported "in sync" and left untouched. Templates outside the
- * six canonical aliases are NEVER modified, renamed or deleted.
+ * published version is not the canonical one. A template already identical
+ * and published is reported "in sync" and left untouched. Templates outside
+ * the six canonical aliases are NEVER modified, renamed or deleted.
+ *
+ * The verification pass re-reads every published template and asserts the
+ * EXACT final contract — content AND the exact published variable set. A
+ * previously published APP_URL (or any other obsolete) variable definition
+ * that the PATCH failed to remove makes the run FAIL LOUDLY: success is
+ * never fabricated.
  *
  * Provisioning is ENTIRELY SEPARATE from the runtime email transport: the
  * server's RESEND_API_KEY (a restricted sending-only key) lives in
@@ -33,21 +49,18 @@
  *
  *   RESEND_API_KEY           the temporary full-access provisioning key
  *   RESEND_ENDPOINT          optional API override (default https://api.resend.com)
- *   FUSIONONE_APP_ORIGIN     optional canonical application origin used as the
- *                            APP_URL fallback default
- *                            (default https://fusionone.fusiongadgets.in)
  *
  * Usage:
  *   RESEND_API_KEY=re_… bun run scripts/provision-resend-templates.ts
  *   RESEND_API_KEY=re_… bun run scripts/provision-resend-templates.ts --verify-only
  *
  * The key is never written to disk, never printed, and never appears in any
- * error output. Exits non-zero when any template is missing, drifted or
- * unpublished after the run.
+ * error output. This tool never sends an email — it only reconciles,
+ * publishes and verifies templates. Exits non-zero when any template is
+ * missing, drifted or unpublished after the run.
  */
 const API_KEY = process.env.RESEND_API_KEY?.trim()
 const ENDPOINT = (process.env.RESEND_ENDPOINT?.trim() || 'https://api.resend.com').replace(/\/+$/, '')
-const APP_ORIGIN = (process.env.FUSIONONE_APP_ORIGIN?.trim() || 'https://fusionone.fusiongadgets.in').replace(/\/+$/, '')
 
 const VERIFY_ONLY = process.argv.includes('--verify-only')
 if (!API_KEY) {
@@ -80,9 +93,11 @@ interface TemplateSpec {
 }
 
 // ── The shared email frame ────────────────────────────────────────────────────
-// Professional, minimal, responsive: a 560px table card on a soft surface,
-// letterspaced FUSION ONE wordmark, indigo accent, quiet footer. Email-client
-// safe (tables + inline styles + one small media query).
+// Professional, minimal, responsive: a 560px table card on a soft neutral
+// surface, letterspaced FUSION ONE wordmark, one restrained separator above
+// the quiet footer. Email-client safe (tables + inline styles + one small
+// media query). Link-free by contract: no anchors, no buttons, no URLs —
+// anywhere, ever.
 
 function frame(bodyHtml: string, preheader: string): string {
   return `<!doctype html>
@@ -107,13 +122,12 @@ function frame(bodyHtml: string, preheader: string): string {
 <table role="presentation" class="container" width="560" cellpadding="0" cellspacing="0" border="0" style="width:560px;max-width:560px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;">
   <tr><td class="px" style="padding:30px 36px 0 36px;">
     <div style="font-size:15px;font-weight:700;letter-spacing:0.22em;color:#1e293b;">FUSION&nbsp;ONE</div>
-    <div style="margin-top:8px;width:44px;height:3px;background:#4f46e5;border-radius:2px;"></div>
   </td></tr>
   <tr><td class="px" style="padding:26px 36px 0 36px;">
 ${bodyHtml}
   </td></tr>
   <tr><td class="px" style="padding:0 36px 30px 36px;">
-    <p style="margin:24px 0 0 0;font-size:12px;line-height:1.7;color:#94a3b8;border-top:1px solid #e2e8f0;padding-top:16px;">FUSION ONE · automated transactional message — do not reply.<br>© 2026 FUSION ONE. All rights reserved.</p>
+    <p style="margin:24px 0 0 0;font-size:12px;line-height:1.7;color:#94a3b8;border-top:1px solid #e2e8f0;padding-top:16px;">This is an automated message. Please do not reply.<br>© 2026 FUSION ONE. All rights reserved.</p>
   </td></tr>
 </table>
 </td></tr>
@@ -122,40 +136,34 @@ ${bodyHtml}
 </html>`
 }
 
-const cta = (label: string) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 4px 0;">
-<tr><td style="background:#4f46e5;border-radius:8px;">
-<a href="{{{APP_URL}}}" style="display:inline-block;padding:12px 24px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;">${label}</a>
-</td></tr>
-</table>
-<p style="margin:8px 0 0 0;font-size:12px;line-height:1.6;color:#94a3b8;">If the button does not work, copy this link into your browser:<br>
-<span style="color:#4f46e5;word-break:break-all;">{{{APP_URL}}}</span></p>`
-
-// ── The six canonical specs ──────────────────────────────────────────────────
+// ── The six canonical link-free specs ─────────────────────────────────────────
 
 const TEMPLATES: TemplateSpec[] = [
   {
     alias: 'security-verification',
     subject: 'Your FUSION ONE verification code',
     html: frame(`    <h1 style="margin:0 0 10px 0;font-size:20px;line-height:1.3;color:#0f172a;">Your verification code</h1>
-    <p style="margin:0 0 0 0;font-size:15px;line-height:1.6;color:#475569;">Use this one-time code to continue: <strong style="color:#1e293b;">{{{PURPOSE}}}</strong>. The code expires in {{{EXPIRY_MINUTES}}} minutes.</p>
+    <p style="margin:0 0 0 0;font-size:15px;line-height:1.6;color:#475569;">Your FUSION ONE verification code for {{{PURPOSE}}}.</p>
     <div style="margin:22px 0 0 0;padding:20px 26px;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;text-align:center;">
       <div style="font-size:12px;font-weight:600;letter-spacing:0.14em;color:#6d28d9;text-transform:uppercase;">Verification code</div>
       <div class="code" style="margin-top:10px;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:32px;font-weight:700;letter-spacing:0.32em;color:#1e293b;">{{{OTP_CODE}}}</div>
     </div>
-    <p style="margin:18px 0 0 0;font-size:13px;line-height:1.6;color:#64748b;">If you did not request this code, no action is needed — ignore this message and the code will expire.</p>`,
-      'Your one-time FUSION ONE verification code is inside.'),
+    <p style="margin:18px 0 0 0;font-size:13px;line-height:1.6;color:#64748b;">This code expires in {{{EXPIRY_MINUTES}}} minutes.</p>
+    <p style="margin:14px 0 0 0;font-size:13px;line-height:1.6;color:#64748b;">If you did not request this code, no action is needed — ignore this message and the code will expire.</p>`,
+      'Your FUSION ONE verification code is inside.'),
     text: `FUSION ONE
 
 Your verification code
 
-Use this one-time code to continue: {{{PURPOSE}}}.
-The code expires in {{{EXPIRY_MINUTES}}} minutes.
+Your FUSION ONE verification code for {{{PURPOSE}}}.
 
-  Verification code:  {{{OTP_CODE}}}
+Verification code: {{{OTP_CODE}}}
+
+This code expires in {{{EXPIRY_MINUTES}}} minutes.
 
 If you did not request this code, no action is needed — ignore this message.
 
-FUSION ONE · automated transactional message — do not reply.
+This is an automated message. Please do not reply.
 © 2026 FUSION ONE. All rights reserved.`,
     variables: [
       { key: 'OTP_CODE', type: 'string' },
@@ -167,77 +175,69 @@ FUSION ONE · automated transactional message — do not reply.
     alias: 'account-setup',
     subject: 'Set up your FUSION ONE account',
     html: frame(`    <h1 style="margin:0 0 10px 0;font-size:20px;line-height:1.3;color:#0f172a;">Set up your FUSION ONE account</h1>
-    <p style="margin:0 0 0 0;font-size:15px;line-height:1.6;color:#475569;">A FUSION ONE account has been created for this email address. Open FUSION ONE to activate it — activation uses a one-time verification code, and you choose your own password during setup.</p>
-${cta('Open FUSION ONE')}`,
-      'A FUSION ONE account was created for you — activate it now.'),
+    <p style="margin:0 0 0 0;font-size:15px;line-height:1.6;color:#475569;">A FUSION ONE account has been created for this email address.</p>
+    <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#475569;">Open FUSION ONE and complete email verification and password setup to activate it.</p>`,
+      'A FUSION ONE account has been created for this email address.'),
     text: `FUSION ONE
 
 Set up your FUSION ONE account
 
 A FUSION ONE account has been created for this email address.
-Open FUSION ONE to activate it — activation uses a one-time
-verification code, and you choose your own password during setup.
+Open FUSION ONE and complete email verification and password
+setup to activate it.
 
-Open FUSION ONE:
-{{{APP_URL}}}
-
-FUSION ONE · automated transactional message — do not reply.
+This is an automated message. Please do not reply.
 © 2026 FUSION ONE. All rights reserved.`,
-    variables: [{ key: 'APP_URL', type: 'string', fallback_value: APP_ORIGIN }],
+    variables: [],
   },
   {
     alias: 'account-setup-reminder',
     subject: 'Reminder: activate your FUSION ONE account',
-    html: frame(`    <h1 style="margin:0 0 10px 0;font-size:20px;line-height:1.3;color:#0f172a;">Your account is awaiting activation</h1>
-    <p style="margin:0 0 0 0;font-size:15px;line-height:1.6;color:#475569;">Your FUSION ONE account is still pending activation. Open FUSION ONE to activate it — activation uses a one-time verification code, and you choose your own password during setup.</p>
-${cta('Open FUSION ONE')}`,
-      'A reminder: your FUSION ONE account is still awaiting activation.'),
+    html: frame(`    <h1 style="margin:0 0 10px 0;font-size:20px;line-height:1.3;color:#0f172a;">Complete your FUSION ONE account setup</h1>
+    <p style="margin:0 0 0 0;font-size:15px;line-height:1.6;color:#475569;">Your FUSION ONE account setup is still incomplete.</p>
+    <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#475569;">Open FUSION ONE and complete email verification and password setup to activate your account.</p>`,
+      'Your FUSION ONE account setup is still incomplete.'),
     text: `FUSION ONE
 
-Your account is awaiting activation
+Complete your FUSION ONE account setup
 
-Your FUSION ONE account is still pending activation.
-Open FUSION ONE to activate it — activation uses a one-time
-verification code, and you choose your own password during setup.
+Your FUSION ONE account setup is still incomplete.
+Open FUSION ONE and complete email verification and password
+setup to activate your account.
 
-Open FUSION ONE:
-{{{APP_URL}}}
-
-FUSION ONE · automated transactional message — do not reply.
+This is an automated message. Please do not reply.
 © 2026 FUSION ONE. All rights reserved.`,
-    variables: [{ key: 'APP_URL', type: 'string', fallback_value: APP_ORIGIN }],
+    variables: [],
   },
   {
     alias: 'password-reset-notification',
-    subject: 'Your FUSION ONE password was reset',
-    html: frame(`    <h1 style="margin:0 0 10px 0;font-size:20px;line-height:1.3;color:#0f172a;">Your password was reset</h1>
-    <p style="margin:0 0 0 0;font-size:15px;line-height:1.6;color:#475569;">A FUSION ONE administrator reset your account password. Your previous password no longer works. To set a new one, use the <strong style="color:#1e293b;">Forgot password</strong> option on the sign-in page — recovery uses a one-time verification code, never a link.</p>
-${cta('Go to sign-in')}`,
-      'Your FUSION ONE password was reset by an administrator.'),
+    subject: 'Password reset requested',
+    html: frame(`    <h1 style="margin:0 0 10px 0;font-size:20px;line-height:1.3;color:#0f172a;">Password reset requested</h1>
+    <p style="margin:0 0 0 0;font-size:15px;line-height:1.6;color:#475569;">A FUSION ONE administrator has requested that you reset your password.</p>
+    <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#475569;">Open FUSION ONE and select Forgot password to create a new password using email verification.</p>
+    <p style="margin:12px 0 0 0;font-size:13px;line-height:1.6;color:#64748b;">If you were not expecting this request, contact your administrator.</p>`,
+      'A FUSION ONE administrator requested a password reset.'),
     text: `FUSION ONE
 
-Your password was reset
+Password reset requested
 
-A FUSION ONE administrator reset your account password. Your
-previous password no longer works. To set a new one, use the
-"Forgot password" option on the sign-in page — recovery uses a
-one-time verification code, never a link.
+A FUSION ONE administrator has requested that you reset your
+password.
+Open FUSION ONE and select Forgot password to create a new
+password using email verification.
 
-Sign in:
-{{{APP_URL}}}
+If you were not expecting this request, contact your administrator.
 
-FUSION ONE · automated transactional message — do not reply.
+This is an automated message. Please do not reply.
 © 2026 FUSION ONE. All rights reserved.`,
-    variables: [{ key: 'APP_URL', type: 'string', fallback_value: APP_ORIGIN }],
+    variables: [],
   },
   {
     alias: 'security-alert',
     subject: 'FUSION ONE security alert',
     html: frame(`    <div style="font-size:11px;font-weight:700;letter-spacing:0.14em;color:#b91c1c;text-transform:uppercase;">Security alert</div>
     <h1 style="margin:6px 0 10px 0;font-size:20px;line-height:1.3;color:#0f172a;">{{{TITLE}}}</h1>
-    <p style="margin:0 0 0 0;font-size:15px;line-height:1.7;color:#475569;white-space:pre-wrap;">{{{MESSAGE}}}</p>
-    <p style="margin:16px 0 0 0;font-size:13px;line-height:1.6;color:#64748b;">Review the details in FUSION ONE to see what happened and what to do next.</p>
-${cta('Open FUSION ONE')}`,
+    <p style="margin:0 0 0 0;font-size:15px;line-height:1.7;color:#475569;white-space:pre-wrap;">{{{MESSAGE}}}</p>`,
       'A FUSION ONE security event needs your attention.'),
     text: `FUSION ONE
 
@@ -247,18 +247,11 @@ SECURITY ALERT
 
 {{{MESSAGE}}}
 
-Review the details in FUSION ONE to see what happened and what to
-do next.
-
-Open FUSION ONE:
-{{{APP_URL}}}
-
-FUSION ONE · automated transactional message — do not reply.
+This is an automated message. Please do not reply.
 © 2026 FUSION ONE. All rights reserved.`,
     variables: [
       { key: 'TITLE', type: 'string' },
       { key: 'MESSAGE', type: 'string' },
-      { key: 'APP_URL', type: 'string', fallback_value: APP_ORIGIN },
     ],
   },
   {
@@ -266,9 +259,7 @@ FUSION ONE · automated transactional message — do not reply.
     subject: 'FUSION ONE system alert',
     html: frame(`    <div style="font-size:11px;font-weight:700;letter-spacing:0.14em;color:#b45309;text-transform:uppercase;">System alert</div>
     <h1 style="margin:6px 0 10px 0;font-size:20px;line-height:1.3;color:#0f172a;">{{{TITLE}}}</h1>
-    <p style="margin:0 0 0 0;font-size:15px;line-height:1.7;color:#475569;white-space:pre-wrap;">{{{MESSAGE}}}</p>
-    <p style="margin:16px 0 0 0;font-size:13px;line-height:1.6;color:#64748b;">Review the details in FUSION ONE to see what happened and what to do next.</p>
-${cta('Open FUSION ONE')}`,
+    <p style="margin:0 0 0 0;font-size:15px;line-height:1.7;color:#475569;white-space:pre-wrap;">{{{MESSAGE}}}</p>`,
       'A FUSION ONE system event needs your attention.'),
     text: `FUSION ONE
 
@@ -278,18 +269,11 @@ SYSTEM ALERT
 
 {{{MESSAGE}}}
 
-Review the details in FUSION ONE to see what happened and what to
-do next.
-
-Open FUSION ONE:
-{{{APP_URL}}}
-
-FUSION ONE · automated transactional message — do not reply.
+This is an automated message. Please do not reply.
 © 2026 FUSION ONE. All rights reserved.`,
     variables: [
       { key: 'TITLE', type: 'string' },
       { key: 'MESSAGE', type: 'string' },
-      { key: 'APP_URL', type: 'string', fallback_value: APP_ORIGIN },
     ],
   },
 ]
@@ -374,7 +358,10 @@ async function getTemplate(alias: string): Promise<TemplateDetail | null> {
   }
 }
 
-/** Compare the stored template against the canonical spec (content, not ids). */
+/** Compare the stored template against the canonical spec (content, not ids).
+ * The variable comparison is EXACT — the published variable set must match
+ * the link-free contract with nothing extra (a lingering APP_URL definition
+ * is a loud failure, never a quiet one) and nothing missing. */
 function drift(detail: TemplateDetail, spec: TemplateSpec): string[] {
   const problems: string[] = []
   if (detail.name !== spec.alias) problems.push(`name is "${detail.name}"`)
@@ -383,6 +370,21 @@ function drift(detail: TemplateDetail, spec: TemplateSpec): string[] {
   if ((detail.subject ?? '') !== spec.subject) problems.push('subject drifted')
   if ((detail.html ?? '') !== spec.html) problems.push('html drifted')
   if ((detail.text ?? '') !== spec.text) problems.push('text drifted')
+  const haveKeys = (detail.variables ?? []).map(v => v.key)
+  const wantKeys = spec.variables.map(v => v.key)
+  const obsolete = haveKeys.filter(k => !wantKeys.includes(k))
+  if (obsolete.length) {
+    problems.push(
+      `OBSOLETE published variable definition(s) [${obsolete.join(', ')}] still present on "${spec.alias}" — ` +
+        `the link-free contract defines exactly [${wantKeys.length ? wantKeys.join(', ') : 'no variables'}]. ` +
+        (obsolete.includes('APP_URL')
+          ? 'The previously published APP_URL variable was NOT removed from the published template — the reconciliation ' +
+            'PATCH did not take effect. DO NOT treat this account as provisioned: remove the obsolete variable through ' +
+            'the Resend dashboard or re-run provisioning, then confirm with --verify-only until every template reports ' +
+            'an exact match.'
+          : 'The reconciliation PATCH did not remove them from the published template; resolve manually and re-verify.'),
+    )
+  }
   const have = (detail.variables ?? []).map(v => ({
     key: v.key,
     type: v.type,
@@ -517,4 +519,8 @@ if (FAILURES.length) {
   for (const f of FAILURES) console.error(`  ✗ ${f}`)
   process.exitCode = 1
 }
-console.log('\nall six canonical templates are published and exact — provisioned by alias, sender ' + SENDER)
+if (!FAILURES.length) {
+  console.log('\nall six link-free canonical templates are published and exact — provisioned by alias, sender ' + SENDER)
+} else {
+  console.error('\nPROVISIONING INCOMPLETE — resolve the failures above and re-run (idempotent).')
+}

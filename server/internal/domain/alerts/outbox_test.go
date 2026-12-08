@@ -2,13 +2,14 @@
 // All rights reserved.
 
 // The Alert email outbox reliability contract: real PostgreSQL integration
-// tests against the canonical 0072 outbox primitives (claim fencing, retry
-// exhaustion, lease recovery, idempotency window, payload immutability) and
-// the worker's behavior (ambiguous outcomes, acceptance-id persistence, no
-// recursive Alert generation, the Brevo cutover discipline). Fixtures use
-// run-unique dedupe keys and clean up through the admin credential when
-// available; the baseline itself is never mutated beyond the outbox rows
-// these tests create.
+// tests against the canonical outbox primitives (claim fencing, retry
+// exhaustion, lease recovery, the IMMUTABLE first-attempt idempotency
+// anchor, the truthful outcome vocabulary) and the worker's behavior
+// (ambiguous outcomes, acceptance-id persistence, the pre-submission
+// deadline re-verification, the no-arg due-work sweep, no recursive Alert
+// generation). Fixtures use run-unique dedupe keys and clean up through
+// the admin credential when available; the baseline itself is never
+// mutated beyond the outbox rows these tests create.
 package alerts
 
 import (
@@ -80,6 +81,9 @@ type outboxRow struct {
 	ProviderMessageID, LastError *string
 	ClaimedBy                    *string
 	ClaimedAt, ClaimExpiresAt    *time.Time
+	FirstAttemptedAt             *time.Time
+	UncertainAttempt             bool
+	AcceptedAt                   *time.Time
 }
 
 // oAdmin returns the admin pool required for outbox fixture reads and
@@ -102,11 +106,13 @@ func loadOutboxRow(t *testing.T, pool *database.Pool, name string) *outboxRow {
 	err := admin.QueryRow(context.Background(), `
 		SELECT id::text, status, template_alias, idempotency_key,
 		       attempts, max_attempts, provider_message_id, last_error,
-		       claimed_by, claimed_at, claim_expires_at
+		       claimed_by, claimed_at, claim_expires_at,
+		       first_attempted_at, uncertain_attempt, accepted_at
 		  FROM public.alert_email_deliveries
 		 WHERE dedupe_key = $1`, outboxKey(name)).
 		Scan(&r.ID, &r.Status, &r.Template, &r.IDKey, &r.Attempts, &r.MaxAttempts,
-			&r.ProviderMessageID, &r.LastError, &r.ClaimedBy, &r.ClaimedAt, &r.ClaimExpiresAt)
+			&r.ProviderMessageID, &r.LastError, &r.ClaimedBy, &r.ClaimedAt, &r.ClaimExpiresAt,
+			&r.FirstAttemptedAt, &r.UncertainAttempt, &r.AcceptedAt)
 	if err != nil {
 		t.Fatalf("load outbox row: %v", err)
 	}
@@ -121,7 +127,7 @@ func TestOutboxTemplateIntentEnqueue(t *testing.T) {
 	outboxIsolate(t)
 
 	enqueueOutbox(t, pool, "intent", "system-alert",
-		`{"TITLE":"FUSION ONE alert: test","MESSAGE":"m","APP_URL":"http://localhost:3000"}`)
+		`{"TITLE":"FUSION ONE alert: test","MESSAGE":"m"}`)
 	row := loadOutboxRow(t, pool, "intent")
 	if row.Template == nil || *row.Template != "system-alert" {
 		t.Fatalf("template alias = %v", row.Template)
@@ -131,6 +137,19 @@ func TestOutboxTemplateIntentEnqueue(t *testing.T) {
 	}
 	if row.IDKey == nil || *row.IDKey == "" {
 		t.Fatal("the stable delivery identity must be derived at enqueue")
+	}
+	// The link-free discipline is structural on the stored intent too: the
+	// exact TITLE/MESSAGE contract, no APP_URL variable anywhere.
+	var hasTitle, hasMessage, noAppURL bool
+	if err := oAdmin(t).QueryRow(context.Background(),
+		`SELECT template_variables ? 'TITLE', template_variables ? 'MESSAGE',
+		        NOT (template_variables ? 'APP_URL')
+		  FROM public.alert_email_deliveries WHERE dedupe_key = $1`,
+		outboxKey("intent")).Scan(&hasTitle, &hasMessage, &noAppURL); err != nil {
+		t.Fatal(err)
+	}
+	if !hasTitle || !hasMessage || !noAppURL {
+		t.Fatalf("the stored intent must carry exactly TITLE/MESSAGE, got %v/%v/%v", hasTitle, hasMessage, noAppURL)
 	}
 	// The recipient policy resolved the baseline owner.
 	var recipient string
@@ -200,7 +219,7 @@ func TestOutboxAttemptedPayloadIsImmutable(t *testing.T) {
 	outboxIsolate(t)
 
 	enqueueOutbox(t, pool, "immutable", "system-alert",
-		`{"TITLE":"first","MESSAGE":"m1","APP_URL":"http://localhost:3000"}`)
+		`{"TITLE":"first","MESSAGE":"m1"}`)
 	// An attempted (claimed once) row: claim + return it to pending.
 	if _, err := pool.Exec(context.Background(),
 		`SELECT private.claim_due_alert_emails($1, 30, 25)`, "itest-worker-1"); err != nil {
@@ -215,7 +234,7 @@ func TestOutboxAttemptedPayloadIsImmutable(t *testing.T) {
 	// A LATER enqueue of the same dedupe key must NOT overwrite the
 	// attempted payload (only unattempted pending rows refresh).
 	enqueueOutbox(t, pool, "immutable", "system-alert",
-		`{"TITLE":"OVERWRITTEN","MESSAGE":"m2","APP_URL":"http://localhost:3000"}`)
+		`{"TITLE":"OVERWRITTEN","MESSAGE":"m2"}`)
 	row := loadOutboxRow(t, pool, "immutable")
 	if row.Attempts != 1 {
 		t.Fatalf("attempts = %d, want 1 (the attempt survives)", row.Attempts)
@@ -232,9 +251,9 @@ func TestOutboxAttemptedPayloadIsImmutable(t *testing.T) {
 
 	// An UNATTEMPTED pending row (fresh key) DOES refresh its intent.
 	enqueueOutbox(t, pool, "refresh", "system-alert",
-		`{"TITLE":"first","MESSAGE":"m","APP_URL":"http://localhost:3000"}`)
+		`{"TITLE":"first","MESSAGE":"m"}`)
 	enqueueOutbox(t, pool, "refresh", "security-alert",
-		`{"TITLE":"second","MESSAGE":"m","APP_URL":"http://localhost:3000"}`)
+		`{"TITLE":"second","MESSAGE":"m"}`)
 	if row := loadOutboxRow(t, pool, "refresh"); row.Template == nil || *row.Template != "security-alert" {
 		t.Fatalf("unattempted row must refresh its intent, got %v", row.Template)
 	}
@@ -248,10 +267,11 @@ func TestOutboxConcurrentClaimsNeverShareRows(t *testing.T) {
 	outboxIsolate(t)
 	for i := 0; i < 6; i++ {
 		enqueueOutbox(t, pool, "claim-"+string(rune('a'+i)), "system-alert",
-			`{"TITLE":"t","MESSAGE":"m","APP_URL":"http://localhost:3000"}`)
+			`{"TITLE":"t","MESSAGE":"m"}`)
 	}
 
-	// Two concurrent claims (the SKIP LOCKED discipline).
+	// Two concurrent claims (the SKIP LOCKED discipline). The claim's shape
+	// carries the immutable first-attempt anchor alongside the lease.
 	var wg sync.WaitGroup
 	type claimedIDs = map[string]bool
 	results := make([]claimedIDs, 2)
@@ -270,8 +290,9 @@ func TestOutboxConcurrentClaimsNeverShareRows(t *testing.T) {
 				var id string
 				var recipient, alias, key, vars string
 				var attempts, max int
+				var firstAttempted *time.Time
 				var expires time.Time
-				if err := rows.Scan(&id, &recipient, &alias, &vars, &key, &attempts, &max, &expires); err != nil {
+				if err := rows.Scan(&id, &recipient, &alias, &vars, &key, &attempts, &max, &firstAttempted, &expires); err != nil {
 					rows.Close()
 					t.Errorf("scan %d: %v", w, err)
 					return
@@ -306,7 +327,7 @@ func TestOutboxStaleWorkerCompletionIsRejected(t *testing.T) {
 	outboxIsolate(t)
 
 	enqueueOutbox(t, pool, "fence", "system-alert",
-		`{"TITLE":"t","MESSAGE":"m","APP_URL":"http://localhost:3000"}`)
+		`{"TITLE":"t","MESSAGE":"m"}`)
 
 	// The FIRST claim (worker A) holds an expired lease; the row is
 	// recovered and re-claimed by worker B.
@@ -342,7 +363,7 @@ func TestOutboxStaleWorkerCompletionIsRejected(t *testing.T) {
 	// Worker A's STALE completion (fenced by the wrong generation) must be
 	// REJECTED: it can neither complete, retry nor fail the row.
 	if _, err := pool.Exec(context.Background(),
-		`SELECT private.complete_alert_email($1, 'worker-A', 1, 'delivered', 'stale-id', 0, NULL)`,
+		`SELECT private.complete_alert_email($1, 'worker-A', 1, 'accepted', 'stale-id', 0, NULL)`,
 		first.ID); err != nil {
 		t.Fatalf("stale completion call: %v", err)
 	}
@@ -366,15 +387,19 @@ func TestOutboxStaleWorkerCompletionIsRejected(t *testing.T) {
 		t.Fatal("the unfenced legacy completion signature must be retired")
 	}
 
-	// The live owner (B, current attempts) completes successfully.
+	// The live owner (B, current attempts) completes successfully — the
+	// truthful outcome word is 'accepted' (provider acceptance).
 	if _, err := pool.Exec(context.Background(),
-		`SELECT private.complete_alert_email($1, 'worker-B', 2, 'delivered', 'resend-123', 0, NULL)`,
+		`SELECT private.complete_alert_email($1, 'worker-B', 2, 'accepted', 'resend-123', 0, NULL)`,
 		first.ID); err != nil {
 		t.Fatalf("live completion: %v", err)
 	}
 	row = loadOutboxRow(t, pool, "fence")
-	if row.Status != "delivered" || row.ProviderMessageID == nil || *row.ProviderMessageID != "resend-123" {
+	if row.Status != "accepted" || row.ProviderMessageID == nil || *row.ProviderMessageID != "resend-123" {
 		t.Fatalf("live owner's completion did not persist: %+v", row)
+	}
+	if row.AcceptedAt == nil {
+		t.Fatal("the acceptance witness (accepted_at) must be recorded")
 	}
 }
 
@@ -386,7 +411,7 @@ func TestOutboxRetryExhaustionIsTerminal(t *testing.T) {
 	outboxIsolate(t)
 
 	enqueueOutbox(t, pool, "exhaust", "system-alert",
-		`{"TITLE":"t","MESSAGE":"m","APP_URL":"http://localhost:3000"}`)
+		`{"TITLE":"t","MESSAGE":"m"}`)
 	id := loadOutboxRow(t, pool, "exhaust").ID
 
 	// Claim + retry up to the attempt bound (max_attempts defaults to 5).
@@ -421,7 +446,7 @@ func TestOutboxRetryExhaustionIsTerminal(t *testing.T) {
 	// claim: a one-attempt row (max_attempts=1) that hits a transient
 	// failure goes straight to terminal 'failed' — never back to pending.
 	enqueueOutbox(t, pool, "exhaust-direct", "system-alert",
-		`{"TITLE":"t","MESSAGE":"m","APP_URL":"http://localhost:3000"}`)
+		`{"TITLE":"t","MESSAGE":"m"}`)
 	direct := loadOutboxRow(t, pool, "exhaust-direct")
 	if _, err := oAdmin(t).Exec(context.Background(),
 		`UPDATE public.alert_email_deliveries SET max_attempts = 1 WHERE id = $1`, direct.ID); err != nil {
@@ -442,10 +467,10 @@ func TestOutboxRetryExhaustionIsTerminal(t *testing.T) {
 	// A completion without a matching live claim is inert (the fence): the
 	// row is untouched by a stale/wrong generation.
 	enqueueOutbox(t, pool, "exhaust-fence", "system-alert",
-		`{"TITLE":"t","MESSAGE":"m","APP_URL":"http://localhost:3000"}`)
+		`{"TITLE":"t","MESSAGE":"m"}`)
 	fenced := loadOutboxRow(t, pool, "exhaust-fence")
 	if _, err := pool.Exec(context.Background(),
-		`SELECT private.complete_alert_email($1, 'nobody', 1, 'delivered', 'x', 0, NULL)`, fenced.ID); err != nil {
+		`SELECT private.complete_alert_email($1, 'nobody', 1, 'accepted', 'x', 0, NULL)`, fenced.ID); err != nil {
 		t.Fatal(err)
 	}
 	if row := loadOutboxRow(t, pool, "exhaust-fence"); row.Status != "pending" {
@@ -489,7 +514,7 @@ func TestOutboxLeaseRecoveryReturnsPending(t *testing.T) {
 	outboxIsolate(t)
 
 	enqueueOutbox(t, pool, "lease", "system-alert",
-		`{"TITLE":"t","MESSAGE":"m","APP_URL":"http://localhost:3000"}`)
+		`{"TITLE":"t","MESSAGE":"m"}`)
 	id := loadOutboxRow(t, pool, "lease").ID
 	if _, err := pool.Exec(context.Background(),
 		`SELECT private.claim_due_alert_emails('crashed-worker', 30, 25)`); err != nil {
@@ -513,9 +538,14 @@ func TestOutboxLeaseRecoveryReturnsPending(t *testing.T) {
 	if row.Status != "pending" || row.Attempts != 1 {
 		t.Fatalf("recovered row = %q/%d, want pending/1", row.Status, row.Attempts)
 	}
-	// The last-attempt witness (claimed_at) survives for the window check.
+	// The attempt witnesses survive a lease recovery: claimed_at (the
+	// latest claim) AND the immutable first_attempted_at anchor — exactly
+	// what the later retry decision needs.
 	if row.ClaimedAt == nil {
-		t.Fatal("claimed_at must survive a lease recovery as the attempt witness")
+		t.Fatal("claimed_at must survive a lease recovery")
+	}
+	if row.FirstAttemptedAt == nil {
+		t.Fatal("first_attempted_at must survive a lease recovery as the window anchor")
 	}
 	// And it is claimable again.
 	if n := claimFixtureCount(t, pool, "lease"); n != 1 {
@@ -529,11 +559,11 @@ func TestOutboxIdempotencyWindowExpiry(t *testing.T) {
 	outboxIsolate(t)
 
 	enqueueOutbox(t, pool, "window", "system-alert",
-		`{"TITLE":"t","MESSAGE":"m","APP_URL":"http://localhost:3000"}`)
+		`{"TITLE":"t","MESSAGE":"m"}`)
 	id := loadOutboxRow(t, pool, "window").ID
 
-	// Attempt once (claim + retry), then age the attempt witness past the
-	// 24-hour idempotency retention.
+	// Attempt once (claim + retry), then age the IMMUTABLE first-attempt
+	// anchor past the effective 23-hour idempotency window.
 	if _, err := pool.Exec(context.Background(),
 		`SELECT private.claim_due_alert_emails('w1', 30, 25)`); err != nil {
 		t.Fatal(err)
@@ -543,14 +573,15 @@ func TestOutboxIdempotencyWindowExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := oAdmin(t).Exec(context.Background(),
-		`UPDATE public.alert_email_deliveries SET run_at = now(), claimed_at = now() - interval '25 hours'
+		`UPDATE public.alert_email_deliveries SET run_at = now(), first_attempted_at = now() - interval '25 hours'
 		 WHERE id = $1`, id); err != nil {
 		t.Fatal(err)
 	}
 
 	// The recovery sweep fails the row for operator review: a retry under
 	// the same delivery identity past the window would be a NEW email
-	// (Resend's key retention is 24 hours) — never a silent re-send.
+	// (the provider's key retention is 24 hours; the effective window is
+	// 23) — never a silent re-send. No uncertainty latched → 'failed'.
 	var swept int
 	if err := pool.QueryRow(context.Background(),
 		`SELECT private.recover_expired_alert_emails()`).Scan(&swept); err != nil {
@@ -563,12 +594,12 @@ func TestOutboxIdempotencyWindowExpiry(t *testing.T) {
 	if row.LastError == nil || *row.LastError == "" {
 		t.Fatal("the window failure must carry its reason")
 	}
-	// And the claim itself refuses rows whose witness is beyond the window
-	// (defense in depth): re-queue a fresh row with an aged witness.
+	// And the claim itself refuses rows whose first attempt is beyond the
+	// window (defense in depth): a fresh row with an aged anchor.
 	enqueueOutbox(t, pool, "window-claim", "system-alert",
-		`{"TITLE":"t","MESSAGE":"m","APP_URL":"http://localhost:3000"}`)
+		`{"TITLE":"t","MESSAGE":"m"}`)
 	if _, err := oAdmin(t).Exec(context.Background(),
-		`UPDATE public.alert_email_deliveries SET claimed_at = now() - interval '25 hours', attempts = 1
+		`UPDATE public.alert_email_deliveries SET first_attempted_at = now() - interval '25 hours', attempts = 1
 		 WHERE dedupe_key = $1`, outboxKey("window-claim")); err != nil {
 		t.Fatal(err)
 	}
@@ -583,7 +614,7 @@ func TestOutboxRateLimitSchedulingHonorsRetryAfter(t *testing.T) {
 	outboxIsolate(t)
 
 	enqueueOutbox(t, pool, "ratelimit", "system-alert",
-		`{"TITLE":"t","MESSAGE":"m","APP_URL":"http://localhost:3000"}`)
+		`{"TITLE":"t","MESSAGE":"m"}`)
 	id := loadOutboxRow(t, pool, "ratelimit").ID
 
 	if _, err := pool.Exec(context.Background(),
@@ -649,15 +680,26 @@ func runOutboxPass(t *testing.T, worker *EmailWorker) {
 	worker.runPass(context.Background(), 1)
 }
 
+// sentForKey reports whether the double delivered one intent carrying the
+// fixture's idempotency key (the provider-call witness).
+func sentForKey(sender *outboxSender, key string) bool {
+	for _, d := range sender.intents() {
+		if d.IdempotencyKey == key {
+			return true
+		}
+	}
+	return false
+}
+
 func TestOutboxWorkerDeliversAndPersistsAcceptanceID(t *testing.T) {
 	pool := itestPool(t)
 	t.Cleanup(func() { outboxCleanup(t, pool) })
 	outboxIsolate(t)
 
 	enqueueOutbox(t, pool, "worker-deliver", "system-alert",
-		`{"TITLE":"FUSION ONE alert: t","MESSAGE":"m","APP_URL":"http://localhost:3000"}`)
+		`{"TITLE":"FUSION ONE alert: t","MESSAGE":"m"}`)
 	sender := &outboxSender{}
-	worker := NewEmailWorker(pool, sender, nil, "http://localhost:3000")
+	worker := NewEmailWorker(pool, sender, nil)
 	runOutboxPass(t, worker)
 
 	fixtureIDKey := loadOutboxRow(t, pool, "worker-deliver").IDKey
@@ -677,12 +719,23 @@ func TestOutboxWorkerDeliversAndPersistsAcceptanceID(t *testing.T) {
 	if v, _ := intent.Variables["TITLE"].(string); v != "FUSION ONE alert: t" {
 		t.Fatalf("TITLE variable = %q", v)
 	}
+	// The worker rebuilt the link-free intent exactly: TITLE/MESSAGE and
+	// no APP_URL payload ever reaches the provider.
+	if len(intent.Variables) != 2 {
+		t.Fatalf("worker intent variables = %v, want exactly TITLE/MESSAGE", intent.Variables)
+	}
+	if _, exists := intent.Variables["APP_URL"]; exists {
+		t.Fatal("an APP_URL payload must never reach the provider")
+	}
 	row := loadOutboxRow(t, pool, "worker-deliver")
-	if row.Status != "delivered" {
-		t.Fatalf("row status = %q, want delivered (provider acceptance)", row.Status)
+	if row.Status != "accepted" {
+		t.Fatalf("row status = %q, want accepted (provider acceptance)", row.Status)
 	}
 	if row.ProviderMessageID == nil || *row.ProviderMessageID != "test-acceptance" {
 		t.Fatalf("acceptance id not persisted: %+v", row.ProviderMessageID)
+	}
+	if row.AcceptedAt == nil {
+		t.Fatal("the acceptance witness (accepted_at) must be recorded")
 	}
 }
 
@@ -692,10 +745,10 @@ func TestOutboxWorkerAmbiguousOutcomeRetriesNotFails(t *testing.T) {
 	outboxIsolate(t)
 
 	enqueueOutbox(t, pool, "worker-ambiguous", "system-alert",
-		`{"TITLE":"t","MESSAGE":"m","APP_URL":"http://localhost:3000"}`)
+		`{"TITLE":"t","MESSAGE":"m"}`)
 	sender := &outboxSender{failWith: apperrors.New("EMAIL_SENDER_UNAVAILABLE", 502,
 		apperrors.CategoryDependency, "unreachable")}
-	worker := NewEmailWorker(pool, sender, nil, "http://localhost:3000")
+	worker := NewEmailWorker(pool, sender, nil)
 	runOutboxPass(t, worker)
 
 	row := loadOutboxRow(t, pool, "worker-ambiguous")
@@ -704,6 +757,11 @@ func TestOutboxWorkerAmbiguousOutcomeRetriesNotFails(t *testing.T) {
 	}
 	if row.Attempts != 1 {
 		t.Fatalf("attempts = %d, want 1", row.Attempts)
+	}
+	// The UNCERTAINTY latches: a potentially accepted request must never
+	// be silently duplicated by a later retry.
+	if !row.UncertainAttempt {
+		t.Fatal("an uncertain outcome must latch uncertain_attempt")
 	}
 	// The provider acceptance is NOT claimed — the state stays truthful.
 	if row.ProviderMessageID != nil {
@@ -717,10 +775,10 @@ func TestOutboxWorkerDefiniteRejectionFailsTerminally(t *testing.T) {
 	outboxIsolate(t)
 
 	enqueueOutbox(t, pool, "worker-rejected", "system-alert",
-		`{"TITLE":"t","MESSAGE":"m","APP_URL":"http://localhost:3000"}`)
+		`{"TITLE":"t","MESSAGE":"m"}`)
 	sender := &outboxSender{failWith: apperrors.New("EMAIL_SENDER_REJECTED", 502,
 		apperrors.CategoryProvider, "rejected")}
-	worker := NewEmailWorker(pool, sender, nil, "http://localhost:3000")
+	worker := NewEmailWorker(pool, sender, nil)
 	runOutboxPass(t, worker)
 
 	if row := loadOutboxRow(t, pool, "worker-rejected"); row.Status != "failed" {
@@ -746,10 +804,10 @@ func TestOutboxWorkerFailureNeverGeneratesAlertsOrEmails(t *testing.T) {
 	}
 
 	enqueueOutbox(t, pool, "worker-norecurse", "system-alert",
-		`{"TITLE":"t","MESSAGE":"m","APP_URL":"http://localhost:3000"}`)
+		`{"TITLE":"t","MESSAGE":"m"}`)
 	sender := &outboxSender{failWith: apperrors.New("EMAIL_SENDER_UNAVAILABLE", 502,
 		apperrors.CategoryDependency, "outage")}
-	worker := NewEmailWorker(pool, sender, nil, "http://localhost:3000")
+	worker := NewEmailWorker(pool, sender, nil)
 	runOutboxPass(t, worker)
 	runOutboxPass(t, worker)
 
@@ -781,14 +839,14 @@ func TestOutboxCrashAfterProviderAcceptanceDeduplicates(t *testing.T) {
 	outboxIsolate(t)
 
 	enqueueOutbox(t, pool, "worker-crash", "system-alert",
-		`{"TITLE":"t","MESSAGE":"m","APP_URL":"http://localhost:3000"}`)
+		`{"TITLE":"t","MESSAGE":"m"}`)
 	id := loadOutboxRow(t, pool, "worker-crash").ID
 	idKey := loadOutboxRow(t, pool, "worker-crash").IDKey
 
 	// The provider ACCEPTED, but the worker crashed before recording the
 	// outcome: the row stays 'delivering' with an expired lease.
 	sender := &outboxSender{acceptID: "resend-email-id"}
-	worker := NewEmailWorker(pool, sender, nil, "http://localhost:3000")
+	worker := NewEmailWorker(pool, sender, nil)
 	if _, err := oAdmin(t).Exec(context.Background(),
 		`UPDATE public.alert_email_deliveries SET run_at = now() - interval '1 minute' WHERE id = $1`, id); err != nil {
 		t.Fatal(err)
@@ -823,7 +881,7 @@ func TestOutboxCrashAfterProviderAcceptanceDeduplicates(t *testing.T) {
 	runOutboxPass(t, worker)
 
 	row := loadOutboxRow(t, pool, "worker-crash")
-	if row.Status != "delivered" {
+	if row.Status != "accepted" {
 		t.Fatalf("post-crash redelivery must complete, got %q", row.Status)
 	}
 	if idKey == nil || row.IDKey == nil || *row.IDKey != *idKey {
@@ -852,6 +910,371 @@ func mustOutboxIntent(t *testing.T, pool *database.Pool, id string) email.Delive
 	return intent
 }
 
+// ── The 0074 corrections: the first-attempt anchor, the pre-submission
+// deadline, the uncertainty latch, the no-arg due-work sweep ─────────────────
+
+// TestOutboxFirstAttemptAnchorIsImmutable: first_attempted_at is set ONCE at
+// the first claim and never advances on later claims — the idempotency
+// window measures from the FIRST external submission, not the latest claim.
+func TestOutboxFirstAttemptAnchorIsImmutable(t *testing.T) {
+	pool := itestPool(t)
+	t.Cleanup(func() { outboxCleanup(t, pool) })
+	outboxIsolate(t)
+
+	enqueueOutbox(t, pool, "anchor", "system-alert",
+		`{"TITLE":"t","MESSAGE":"m"}`)
+	id := loadOutboxRow(t, pool, "anchor").ID
+
+	// The first claim sets the anchor.
+	if _, err := pool.Exec(context.Background(),
+		`SELECT private.claim_due_alert_emails('anchor-w1', 30, 25)`); err != nil {
+		t.Fatal(err)
+	}
+	first := loadOutboxRow(t, pool, "anchor")
+	if first.FirstAttemptedAt == nil {
+		t.Fatal("the first claim must set first_attempted_at")
+	}
+	if _, err := pool.Exec(context.Background(),
+		`SELECT private.complete_alert_email($1, 'anchor-w1', 1, 'retry', NULL, 0, 'transient')`, id); err != nil {
+		t.Fatal(err)
+	}
+	// Pull the retry due and claim again as a different worker.
+	if _, err := oAdmin(t).Exec(context.Background(),
+		`UPDATE public.alert_email_deliveries SET run_at = now() WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(),
+		`SELECT private.claim_due_alert_emails('anchor-w2', 30, 25)`); err != nil {
+		t.Fatal(err)
+	}
+
+	// The anchor did NOT advance on the second claim (compared in SQL).
+	var anchored bool
+	if err := oAdmin(t).QueryRow(context.Background(),
+		`SELECT first_attempted_at = $2 FROM public.alert_email_deliveries WHERE id = $1`,
+		id, first.FirstAttemptedAt).Scan(&anchored); err != nil {
+		t.Fatal(err)
+	}
+	if !anchored {
+		second := loadOutboxRow(t, pool, "anchor")
+		t.Fatalf("first_attempted_at advanced on a later claim: %v → %v",
+			first.FirstAttemptedAt, second.FirstAttemptedAt)
+	}
+	// claimed_at DID advance to the latest claim — the anchor is a
+	// separate, immutable witness, not a refreshed stamp.
+	second := loadOutboxRow(t, pool, "anchor")
+	if second.ClaimedAt == nil || !second.ClaimedAt.After(*first.FirstAttemptedAt) {
+		t.Fatalf("claimed_at must record the latest claim, got %v", second.ClaimedAt)
+	}
+}
+
+// TestOutboxWindowDeadlineEnforcedAtClaimAndSend: the idempotency deadline is
+// enforced by the claim (rows whose first attempt is beyond the effective
+// 23h window are refused) AND re-verified by the worker BEFORE submission
+// (a claimed row with ~23h-2m elapsed gets 'window_expired' without any
+// provider call).
+func TestOutboxWindowDeadlineEnforcedAtClaimAndSend(t *testing.T) {
+	pool := itestPool(t)
+	t.Cleanup(func() { outboxCleanup(t, pool) })
+	outboxIsolate(t)
+
+	// (i) Claim-side: a row whose immutable first attempt is beyond the
+	// effective window is not claimable (the 24h provider retention minus
+	// the safety hour).
+	enqueueOutbox(t, pool, "window-refuse", "system-alert",
+		`{"TITLE":"t","MESSAGE":"m"}`)
+	if _, err := oAdmin(t).Exec(context.Background(),
+		`UPDATE public.alert_email_deliveries SET first_attempted_at = now() - interval '25 hours', attempts = 1
+		 WHERE dedupe_key = $1`, outboxKey("window-refuse")); err != nil {
+		t.Fatal(err)
+	}
+	if n := claimFixtureCount(t, pool, "window-refuse"); n != 0 {
+		t.Fatalf("the claim must refuse a row beyond the idempotency window, got %d", n)
+	}
+
+	// (ii) Send-side: a row claimed with ~23h-2m elapsed. 22h59m is still
+	// inside the SQL claim window (23h) but past the worker's
+	// pre-submission margin (23h − 2m) → 'window_expired', provider never
+	// called, definite failure (no uncertainty latched).
+	enqueueOutbox(t, pool, "window-send", "system-alert",
+		`{"TITLE":"t","MESSAGE":"m"}`)
+	id := loadOutboxRow(t, pool, "window-send").ID
+	if _, err := pool.Exec(context.Background(),
+		`SELECT private.claim_due_alert_emails('deadline-w1', 30, 25)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(),
+		`SELECT private.complete_alert_email($1, 'deadline-w1', 1, 'retry', NULL, 0, 'transient')`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := oAdmin(t).Exec(context.Background(),
+		`UPDATE public.alert_email_deliveries
+		    SET run_at = now(), first_attempted_at = now() - interval '22 hours 59 minutes'
+		 WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	sender := &outboxSender{}
+	worker := NewEmailWorker(pool, sender, nil)
+	runOutboxPass(t, worker)
+
+	row := loadOutboxRow(t, pool, "window-send")
+	if row.Status != "failed" {
+		t.Fatalf("a window-expired claim (no uncertainty) must fail definitively, got %q", row.Status)
+	}
+	if row.LastError == nil || *row.LastError == "" {
+		t.Fatal("the window-expired failure must carry its reason")
+	}
+	if row.ProviderMessageID != nil {
+		t.Fatalf("no acceptance may be recorded for a window-expired row, got %q", *row.ProviderMessageID)
+	}
+	// The provider was NEVER called for the out-of-deadline row.
+	if sentForKey(sender, derefString(row.IDKey)) {
+		t.Fatal("the provider was called for a row past its idempotency deadline")
+	}
+	// The sweep in the same pass failed the 25h-old row (operator review
+	// state, never a duplicate-risk resend).
+	refused := loadOutboxRow(t, pool, "window-refuse")
+	if refused.Status != "failed" {
+		t.Fatalf("the sweep must fail the beyond-window pending row, got %q", refused.Status)
+	}
+}
+
+// TestOutboxUncertainOutcomeLatches: a 'retry_uncertain' outcome latches
+// uncertain_attempt; a later definite outcome never erases the latch, and an
+// exhausted or window-expired row with uncertainty is QUARANTINED (operator
+// review) — never silently duplicated. The legacy 'delivered' vocabulary no
+// longer exists.
+func TestOutboxUncertainOutcomeLatches(t *testing.T) {
+	pool := itestPool(t)
+	t.Cleanup(func() { outboxCleanup(t, pool) })
+	outboxIsolate(t)
+
+	// 1. The uncertain outcome latches: pending + uncertain_attempt.
+	enqueueOutbox(t, pool, "latch", "system-alert",
+		`{"TITLE":"t","MESSAGE":"m"}`)
+	latchID := loadOutboxRow(t, pool, "latch").ID
+	// Bound the budget at two attempts so the second claim reaches
+	// exhaustion semantics exactly.
+	if _, err := oAdmin(t).Exec(context.Background(),
+		`UPDATE public.alert_email_deliveries SET max_attempts = 2 WHERE id = $1`, latchID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(),
+		`SELECT private.claim_due_alert_emails('latch-w1', 30, 25)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(),
+		`SELECT private.complete_alert_email($1, 'latch-w1', 1, 'retry_uncertain', NULL, 0, 'timeout')`, latchID); err != nil {
+		t.Fatal(err)
+	}
+	row := loadOutboxRow(t, pool, "latch")
+	if row.Status != "pending" || !row.UncertainAttempt {
+		t.Fatalf("an uncertain outcome must retry pending with the latch set, got %q/%v", row.Status, row.UncertainAttempt)
+	}
+
+	// 2. A later definite transient outcome does NOT erase the latch — and
+	// exhaustion with the latched uncertainty is QUARANTINED (operator
+	// review), never a duplicate-risk resend.
+	if _, err := oAdmin(t).Exec(context.Background(),
+		`UPDATE public.alert_email_deliveries SET run_at = now() WHERE id = $1`, latchID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(),
+		`SELECT private.claim_due_alert_emails('latch-w2', 30, 25)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(),
+		`SELECT private.complete_alert_email($1, 'latch-w2', 2, 'retry', NULL, 0, 'definite transient')`, latchID); err != nil {
+		t.Fatal(err)
+	}
+	row = loadOutboxRow(t, pool, "latch")
+	if row.Status != "quarantined" {
+		t.Fatalf("retry exhaustion with latched uncertainty must be quarantined, got %q", row.Status)
+	}
+	if row.LastError == nil || !strings.Contains(*row.LastError, "operator review") {
+		t.Fatalf("the quarantine must carry its operator-review reason, got %+v", row.LastError)
+	}
+
+	// 3. A later definite 'fail' path does not erase the latch either: the
+	// column survives (the unresolved attempt stays visible as evidence).
+	enqueueOutbox(t, pool, "latch-fail", "system-alert",
+		`{"TITLE":"t","MESSAGE":"m"}`)
+	failID := loadOutboxRow(t, pool, "latch-fail").ID
+	if _, err := pool.Exec(context.Background(),
+		`SELECT private.claim_due_alert_emails('fail-w1', 30, 25)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(),
+		`SELECT private.complete_alert_email($1, 'fail-w1', 1, 'retry_uncertain', NULL, 0, 'timeout')`, failID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := oAdmin(t).Exec(context.Background(),
+		`UPDATE public.alert_email_deliveries SET run_at = now() WHERE id = $1`, failID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(),
+		`SELECT private.claim_due_alert_emails('fail-w2', 30, 25)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(),
+		`SELECT private.complete_alert_email($1, 'fail-w2', 2, 'fail', NULL, 0, 'rejected')`, failID); err != nil {
+		t.Fatal(err)
+	}
+	if row := loadOutboxRow(t, pool, "latch-fail"); row.Status != "failed" || !row.UncertainAttempt {
+		t.Fatalf("a definite rejection is terminal, but the uncertainty latch is never erased, got %q/%v",
+			row.Status, row.UncertainAttempt)
+	}
+
+	// 4. A window-expired row with uncertainty is QUARANTINED.
+	enqueueOutbox(t, pool, "latch-window", "system-alert",
+		`{"TITLE":"t","MESSAGE":"m"}`)
+	windowID := loadOutboxRow(t, pool, "latch-window").ID
+	if _, err := pool.Exec(context.Background(),
+		`SELECT private.claim_due_alert_emails('lw-w1', 30, 25)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(),
+		`SELECT private.complete_alert_email($1, 'lw-w1', 1, 'retry_uncertain', NULL, 0, 'timeout')`, windowID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := oAdmin(t).Exec(context.Background(),
+		`UPDATE public.alert_email_deliveries SET run_at = now() WHERE id = $1`, windowID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(),
+		`SELECT private.claim_due_alert_emails('lw-w2', 30, 25)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(),
+		`SELECT private.complete_alert_email($1, 'lw-w2', 2, 'window_expired', NULL, 0, NULL)`, windowID); err != nil {
+		t.Fatal(err)
+	}
+	if row := loadOutboxRow(t, pool, "latch-window"); row.Status != "quarantined" {
+		t.Fatalf("a window-expired row with latched uncertainty must be quarantined, got %q", row.Status)
+	}
+
+	// 5. The truthful vocabulary: the legacy 'delivered' word no longer
+	// exists as a status value; 'accepted' is the provider-acceptance word.
+	var statusCheck string
+	if err := oAdmin(t).QueryRow(context.Background(), `
+		SELECT pg_get_constraintdef(oid) FROM pg_constraint
+		 WHERE conrelid = 'public.alert_email_deliveries'::regclass
+		   AND conname = 'alert_email_deliveries_status_check'`).Scan(&statusCheck); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(statusCheck, "'delivered'") || !strings.Contains(statusCheck, "'accepted'") {
+		t.Fatalf("the status vocabulary must exclude the legacy 'delivered' word, got %s", statusCheck)
+	}
+}
+
+// TestOutboxDueWorkPassEnqueuesSystemAlertOversight: the worker's due-work
+// pass calls the NO-ARG enqueue (the 0074 sweep) — a due pending-account
+// oversight alert is enqueued as a system-alert carrying TITLE/MESSAGE
+// incident facts (no application URL anywhere), and the same pass delivers
+// it through the canonical intent rebuild.
+func TestOutboxDueWorkPassEnqueuesSystemAlertOversight(t *testing.T) {
+	pool := itestPool(t)
+	admin := oAdmin(t)
+	t.Cleanup(func() { outboxCleanup(t, pool) })
+	outboxIsolate(t)
+
+	// One DUE pending-account oversight alert (provisioned + 7 days, still
+	// incomplete) with reconstructable context.
+	conditionKey := "user_setup_pending:itest:" + itestRunToken
+	var alertID string
+	if err := pool.QueryRow(context.Background(), `
+		SELECT private.upsert_open_alert(
+			$1, 'users', 'user_setup_pending', 'user-setup-pending',
+			'user', $2::text, NULL, 'warning', NULL, NULL,
+			now() - interval '1 minute', NULL,
+			$3::jsonb, 'users_page', NULL, 1)`,
+		conditionKey, itestRunToken, `{"email":"duework.e2e@fusionone.test"}`).Scan(&alertID); err != nil {
+		t.Fatal(err)
+	}
+	dedupe := "alert:" + alertID
+	t.Cleanup(func() {
+		_, _ = admin.Exec(context.Background(),
+			`DELETE FROM public.alert_email_deliveries WHERE dedupe_key = $1`, dedupe)
+		_, _ = admin.Exec(context.Background(),
+			`DELETE FROM public.alerts WHERE condition_key = $1`, conditionKey)
+	})
+
+	sender := &outboxSender{}
+	worker := NewEmailWorker(pool, sender, nil)
+	runOutboxPass(t, worker) // recovery → due-work enqueue → claim → send
+
+	// The sweep enqueued the administrator oversight notification as a
+	// system-alert with TITLE/MESSAGE incident facts — link-free.
+	var alias, recipient, idKey, status string
+	var hasTitle, hasMessage, noAppURL bool
+	if err := admin.QueryRow(context.Background(), `
+		SELECT template_alias, recipient, idempotency_key, status,
+		       template_variables ? 'TITLE', template_variables ? 'MESSAGE',
+		       NOT (template_variables ? 'APP_URL')
+		  FROM public.alert_email_deliveries WHERE dedupe_key = $1`, dedupe).
+		Scan(&alias, &recipient, &idKey, &status, &hasTitle, &hasMessage, &noAppURL); err != nil {
+		t.Fatalf("the due-work pass must enqueue the oversight email: %v", err)
+	}
+	if alias != "system-alert" || !hasTitle || !hasMessage || !noAppURL {
+		t.Fatalf("the oversight email must be a link-free system-alert with TITLE/MESSAGE, got %q %v/%v/%v",
+			alias, hasTitle, hasMessage, noAppURL)
+	}
+	if recipient != ownerEmailFixture(t, pool) {
+		t.Fatalf("the oversight email must go to the baseline owner, got %q", recipient)
+	}
+	// The same pass claimed and delivered it through the canonical intent
+	// rebuild (the truthful acceptance word).
+	if status != "accepted" {
+		t.Fatalf("the due-work delivery must be accepted in the same pass, got %q", status)
+	}
+	if !sentForKey(sender, idKey) {
+		t.Fatal("the due-work delivery was never sent through the canonical sender")
+	}
+	for _, d := range sender.intents() {
+		if d.IdempotencyKey != idKey {
+			continue
+		}
+		if len(d.Variables) != 2 {
+			t.Fatalf("the oversight intent must carry exactly TITLE/MESSAGE, got %v", d.Variables)
+		}
+		if _, exists := d.Variables["APP_URL"]; exists {
+			t.Fatal("an APP_URL payload must never reach the provider")
+		}
+	}
+}
+
+// TestOutboxQuarantinedRowsAreNeverClaimed: operator-review state is the only
+// exit — the claim (and the worker's pass) never touches a quarantined row.
+func TestOutboxQuarantinedRowsAreNeverClaimed(t *testing.T) {
+	pool := itestPool(t)
+	t.Cleanup(func() { outboxCleanup(t, pool) })
+	outboxIsolate(t)
+
+	enqueueOutbox(t, pool, "quarantine", "system-alert",
+		`{"TITLE":"t","MESSAGE":"m"}`)
+	if _, err := oAdmin(t).Exec(context.Background(), `
+		UPDATE public.alert_email_deliveries
+		   SET status = 'quarantined', last_error = 'operator review fixture'
+		 WHERE dedupe_key = $1`, outboxKey("quarantine")); err != nil {
+		t.Fatal(err)
+	}
+	if n := claimFixtureCount(t, pool, "quarantine"); n != 0 {
+		t.Fatalf("a quarantined row was claimed (%d) — operator review is the only exit", n)
+	}
+
+	// A full worker pass never sends it either.
+	sender := &outboxSender{}
+	worker := NewEmailWorker(pool, sender, nil)
+	runOutboxPass(t, worker)
+	row := loadOutboxRow(t, pool, "quarantine")
+	if row.Status != "quarantined" {
+		t.Fatalf("the quarantined row must stay quarantined across a worker pass, got %q", row.Status)
+	}
+	if sentForKey(sender, derefString(row.IDKey)) {
+		t.Fatal("a quarantined row was sent by a worker pass")
+	}
+}
+
 // ── The Brevo cutover discipline ─────────────────────────────────────────────
 
 func TestOutboxBrevoCutoverPreservesHistoryAndQuarantines(t *testing.T) {
@@ -863,30 +1286,31 @@ func TestOutboxBrevoCutoverPreservesHistoryAndQuarantines(t *testing.T) {
 	t.Cleanup(func() { outboxCleanup(t, pool) })
 	outboxIsolate(t)
 
-	// The post-0072 schema reality: the template-intent CHECK makes the
-	// cutover end-state STRUCTURAL — a legacy pending row without a
-	// template intent can no longer exist at all.
-	// 1. Historical Brevo ACCEPTANCE survives verbatim.
+	// The post-0072/0074 schema reality: the template-intent CHECK makes
+	// the cutover end-state STRUCTURAL — a legacy pending row without a
+	// template intent can no longer exist at all. The 0074 vocabulary
+	// renamed the acceptance state to 'accepted' (accepted_at witness).
+	// 1. Historical Brevo ACCEPTANCE survives verbatim (the 0074 rename).
 	if _, err := admin.Exec(context.Background(), `
 		INSERT INTO public.alert_email_deliveries
-			(dedupe_key, recipient, subject, body, status, attempts, provider_message_id, delivered_at)
-		VALUES ($1, $2, 'FUSION ONE alert: legacy delivered', 'legacy body', 'delivered', 1, $3, now())`,
-		outboxKey("cutover-delivered"), ownerEmailFixture(t, pool), "brevo-2026-msg"); err != nil {
-		t.Fatalf("seed delivered: %v", err)
+			(dedupe_key, recipient, subject, body, status, attempts, provider_message_id, accepted_at)
+		VALUES ($1, $2, 'FUSION ONE alert: legacy accepted', 'legacy body', 'accepted', 1, $3, now())`,
+		outboxKey("cutover-accepted"), ownerEmailFixture(t, pool), "brevo-2026-msg"); err != nil {
+		t.Fatalf("seed accepted: %v", err)
 	}
-	delivered := loadOutboxRow(t, pool, "cutover-delivered")
-	if delivered.Status != "delivered" || delivered.ProviderMessageID == nil || *delivered.ProviderMessageID != "brevo-2026-msg" {
-		t.Fatalf("historical Brevo acceptance must survive verbatim: %+v", delivered)
+	accepted := loadOutboxRow(t, pool, "cutover-accepted")
+	if accepted.Status != "accepted" || accepted.ProviderMessageID == nil || *accepted.ProviderMessageID != "brevo-2026-msg" {
+		t.Fatalf("historical Brevo acceptance must survive verbatim: %+v", accepted)
 	}
-	// A legacy delivery NEVER re-sends: delivered rows are excluded from
+	// A legacy acceptance NEVER re-sends: accepted rows are excluded from
 	// claims forever.
 	if _, err := admin.Exec(context.Background(),
 		`UPDATE public.alert_email_deliveries SET run_at = now() WHERE dedupe_key = $1`,
-		outboxKey("cutover-delivered")); err != nil {
+		outboxKey("cutover-accepted")); err != nil {
 		t.Fatal(err)
 	}
-	if n := claimFixtureCount(t, pool, "cutover-delivered"); n != 0 {
-		t.Fatalf("a delivered legacy row was claimed (%d) — accepted deliveries must never re-send", n)
+	if n := claimFixtureCount(t, pool, "cutover-accepted"); n != 0 {
+		t.Fatalf("an accepted legacy row was claimed (%d) — accepted deliveries must never re-send", n)
 	}
 
 	// 2. Terminally failed rows stay terminal.
@@ -952,13 +1376,6 @@ func TestOutboxBrevoCutoverPreservesHistoryAndQuarantines(t *testing.T) {
 	}
 }
 
-func nullStr(v string) any {
-	if v == "" {
-		return nil
-	}
-	return v
-}
-
 // The worker's lease discipline: a claimed item whose remaining lease cannot
 // cover one bounded send never begins execution.
 func TestOutboxWorkerLeaseDisciplineDefersExecution(t *testing.T) {
@@ -967,9 +1384,9 @@ func TestOutboxWorkerLeaseDisciplineDefersExecution(t *testing.T) {
 	outboxIsolate(t)
 
 	enqueueOutbox(t, pool, "lease-discipline", "system-alert",
-		`{"TITLE":"t","MESSAGE":"m","APP_URL":"http://localhost:3000"}`)
+		`{"TITLE":"t","MESSAGE":"m"}`)
 	sender := &outboxSender{}
-	worker := NewEmailWorker(pool, sender, nil, "http://localhost:3000")
+	worker := NewEmailWorker(pool, sender, nil)
 
 	// Claim the row directly with a nearly-expired lease.
 	if _, err := pool.Exec(context.Background(),

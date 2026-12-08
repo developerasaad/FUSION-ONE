@@ -10,7 +10,6 @@ import {
   sendCurrentCode,
   fetchPreauthStatus,
   isPreauthInvalid,
-  type AuthChannel,
   type PreauthStatus,
 } from '@/features/auth/api'
 import { authErrorCopy } from '@/features/auth/errorCopy'
@@ -20,27 +19,29 @@ import { Input } from '@/components/ui/Input'
 import { PasswordInput } from '@/components/ui/PasswordInput'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card'
 import { useToast } from '@/components/ui/Toast'
-import { Mail, MessageCircle, KeyRound, CheckCircle2, ArrowLeft } from 'lucide-react'
+import { Mail, KeyRound, CheckCircle2 } from 'lucide-react'
 
 /**
  * /account-setup — the onboarding surface (a STATIC route: no
  * token, no query secret — the preauth HttpOnly cookie the server set is
- * the only state). The flow:
+ * the only state). The email-only flow:
  *
  *   identify by EMAIL (the provisioned account's mandatory identity) →
- *   verify a contact by OTP (email always; WhatsApp when a phone is
- *   provisioned) → create the first password → (phone-first) verify the
- *   MANDATORY email → done → normal sign-in with MFA.
+ *   verify the email by OTP → create the first password → done →
+ *   normal sign-in with MFA.
  *
- * Every step resumes after a refresh through GET /api/auth/preauth.
+ * The password step renders ONLY when the trusted transaction authorizes
+ * it (the preauth status's nextStep === 'create_password') — never on an
+ * account-level state alone. Every step resumes after a refresh through
+ * GET /api/auth/preauth; a nextStep of 'no_access' routes to /no-access.
  */
 
 type Stage =
   | 'loading' // resolving an existing preauth after refresh
   | 'identify' // no preauth: ask for the identifier
-  | 'choose' // onboarding preauth live, no challenge yet: pick a channel
+  | 'sending' // onboarding transaction live, no challenge yet: deliver the email code
   | 'otp' // a challenge is active: enter the code
-  | 'password' // a contact is verified: create the first password
+  | 'password' // email ownership proven (nextStep 'create_password'): create the first password
   | 'complete' // onboarding finished → go sign in
 
 function validateNewPassword(pw: string): string | null {
@@ -54,7 +55,6 @@ export default function AccountSetupPage() {
   const [stage, setStage] = useState<Stage>('loading')
   const [email, setEmail] = useState('')
   const [challenge, setChallenge] = useState<ChallengeState | null>(null)
-  const [hasPhone, setHasPhone] = useState(false)
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
@@ -62,39 +62,60 @@ export default function AccountSetupPage() {
   const { error, success } = useToast()
   const navigate = useNavigate()
   const resumed = useRef(false)
+  /** Guards the automatic first-code delivery: one send per transaction. */
+  const codeRequested = useRef(false)
 
-  // Map the preauth status onto the local stage machine.
-  const applyStatus = useCallback((status: PreauthStatus) => {
-    if (status.purpose !== 'onboarding') {
-      setStage('identify')
-      return
-    }
-    setHasPhone((status.channels ?? []).includes('whatsapp'))
-    if (status.stage === 'otp' && status.channel && status.destinationMask) {
-      setChallenge({
-        channel: status.channel,
-        destinationMask: status.destinationMask,
-        channels: status.channels,
-        deliveredTo: status.deliveredTo,
-        resendAvailableAt: status.resendAvailableAt,
-      })
-      setStage('otp')
-      return
-    }
-    setChallenge(null)
-    // No active challenge: the next action depends on the account state.
-    switch (status.nextStep) {
-      case 'verify_contact':
-      case 'verify_email':
-        setStage('choose')
-        break
-      case 'create_password':
-        setStage('password')
-        break
-      default:
-        setStage('complete')
-    }
-  }, [])
+  // Map the preauth status onto the local stage machine. The password
+  // stage is entered ONLY on nextStep 'create_password' — the trusted
+  // transaction's own authorization.
+  const applyStatus = useCallback(
+    (status: PreauthStatus) => {
+      if (status.purpose !== 'onboarding') {
+        setStage('identify')
+        return
+      }
+      if (status.nextStep === 'no_access') {
+        navigate('/no-access', { replace: true })
+        return
+      }
+      if (status.stage === 'otp' && status.destinationMask) {
+        setChallenge({
+          destinationMask: status.destinationMask,
+          challengeExpiresAt: status.challengeExpiresAt,
+          resendAvailableAt: status.resendAvailableAt,
+        })
+        setStage('otp')
+        return
+      }
+      setChallenge(null)
+      // No active challenge: the next action depends on the transaction.
+      switch (status.nextStep) {
+        case 'verify_email':
+          // Transaction live, code not yet delivered — send it (once per
+          // transaction; a resend inside the OTP stage is the user's).
+          if (codeRequested.current) {
+            setStage('identify')
+            return
+          }
+          codeRequested.current = true
+          setStage('sending')
+          sendCurrentCode()
+            .then((s) => applyStatus(s))
+            .catch((err) => {
+              codeRequested.current = false
+              error('Could Not Send', authErrorCopy(err))
+              setStage('identify')
+            })
+          break
+        case 'create_password':
+          setStage('password')
+          break
+        default:
+          setStage('complete')
+      }
+    },
+    [error, navigate],
+  )
 
   // Resume after a refresh (or a direct visit with a live preauth cookie).
   useEffect(() => {
@@ -110,7 +131,7 @@ export default function AccountSetupPage() {
   }, [applyStatus])
 
   // Identify: open the onboarding flow (the server sends nothing yet —
-  // the channel choice comes next; unknown identifiers get the uniform
+  // the email code comes next; unknown identifiers get the uniform
   // {ok:true} + decoy cookie, the honest gate is the OTP itself).
   const handleIdentify = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -120,6 +141,7 @@ export default function AccountSetupPage() {
     }
     setFormError(null)
     setBusy(true)
+    codeRequested.current = false
     try {
       await onboardingStart(email.trim())
       try {
@@ -140,30 +162,15 @@ export default function AccountSetupPage() {
     }
   }
 
-  // Choose the verification channel (email always; WhatsApp only when a
-  // phone is provisioned — an email-only account never sees a choice
-  // that cannot work).
-  const handleSend = async (channel: AuthChannel) => {
-    setBusy(true)
-    setFormError(null)
-    try {
-      applyStatus(await sendCurrentCode(channel))
-    } catch (err) {
-      error('Could Not Send', authErrorCopy(err))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  // Verify the code → the contact becomes verified. The server then
-  // opens a FRESH onboarding transaction (the new preauth cookie is
-  // already set on the response) and reports the next step.
+  // Verify the code → email ownership is proven. The SAME transaction
+  // continues (the response is the fresh preauth status whose nextStep
+  // becomes 'create_password').
   const handleVerify = async (code: string) => {
     applyStatus(await onboardingVerify(code))
   }
 
-  // Create the first password (only reachable after a verified contact —
-  // the backend re-enforces it).
+  // Create the first password (only reachable when the trusted
+  // transaction authorized it — nextStep 'create_password').
   const handlePassword = async (e: React.FormEvent) => {
     e.preventDefault()
     const policy = validateNewPassword(newPassword)
@@ -180,7 +187,7 @@ export default function AccountSetupPage() {
     try {
       const status = await onboardingSetPassword(newPassword)
       applyStatus(status)
-      if (status.nextStep === 'complete' || status.nextStep === 'verify_email') {
+      if (status.nextStep === 'complete') {
         success('Password Created', 'Your password is set.')
       }
     } catch (err) {
@@ -191,6 +198,7 @@ export default function AccountSetupPage() {
   }
 
   const restart = () => {
+    codeRequested.current = false
     setStage('identify')
     setChallenge(null)
     setNewPassword('')
@@ -219,7 +227,7 @@ export default function AccountSetupPage() {
           </CardTitle>
           <CardDescription className="text-slate-500 text-sm mt-2">
             {stage === 'identify' && 'Identify your account by email, then create your password.'}
-            {stage === 'choose' && 'Where should we send your verification code?'}
+            {stage === 'sending' && 'Sending your verification code…'}
             {stage === 'otp' && 'Enter the code we sent.'}
             {stage === 'password' && 'Create your password.'}
             {stage === 'complete' && 'Setup complete.'}
@@ -267,43 +275,9 @@ export default function AccountSetupPage() {
             </form>
           )}
 
-          {stage === 'choose' && (
-            <div className="space-y-3 pt-4">
-              <p className="text-sm text-slate-600 text-center">
-                Choose where to receive the verification code.
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full h-12 justify-start gap-3"
-                onClick={() => handleSend('email')}
-                disabled={busy}
-              >
-                <Mail className="h-4 w-4 text-indigo-600" />
-                <span className="font-medium">Email</span>
-                <span className="ml-auto text-xs text-slate-400">always available</span>
-              </Button>
-              {hasPhone && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full h-12 justify-start gap-3"
-                  onClick={() => handleSend('whatsapp')}
-                  disabled={busy}
-                >
-                  <MessageCircle className="h-4 w-4 text-emerald-600" />
-                  <span className="font-medium">WhatsApp</span>
-                  <span className="ml-auto text-xs text-slate-400">your saved number</span>
-                </Button>
-              )}
-              <button
-                type="button"
-                onClick={restart}
-                className="mx-auto flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-indigo-600 pt-2"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Use a different identifier
-              </button>
+          {stage === 'sending' && (
+            <div className="py-10 text-center text-sm text-slate-400" role="status">
+              Sending a verification code to your email…
             </div>
           )}
 
@@ -312,16 +286,16 @@ export default function AccountSetupPage() {
               <OtpChallengeForm
                 challenge={challenge}
                 onVerify={handleVerify}
-                onSend={async (channel?: AuthChannel) => {
+                onSend={async () => {
                   try {
-                    return await sendCurrentCode(channel)
+                    return await sendCurrentCode()
                   } catch (err) {
                     if (isPreauthInvalid(err)) restart()
                     throw err
                   }
                 }}
                 verifyLabel="Verify"
-                prompt="Enter the code to verify this contact."
+                prompt="Enter the code to verify your email."
               />
             </div>
           )}
@@ -365,7 +339,7 @@ export default function AccountSetupPage() {
                 Create Password
               </Button>
               <p className="text-center text-xs text-slate-400">
-                A verified contact is required before a password can be created.
+                A verified email is required before a password can be created.
               </p>
             </form>
           )}

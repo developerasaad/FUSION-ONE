@@ -5,6 +5,8 @@ package authentication
 
 import (
 	"net/http"
+	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -68,7 +70,7 @@ func TestCookieConfigFor(t *testing.T) {
 }
 
 // TestExpiredCookieConsistentWithSessionCookie verifies the logout (deletion)
-// cookie matches the login cookie's Name, Path, Secure, SameSite, and HttpOnly
+// cookie matches the login cookie's Name, PATH, Secure, SameSite, and HttpOnly
 // attributes. A browser only expires a cookie whose attributes match the one
 // it stored; a mismatched attribute (e.g. a different SameSite on logout)
 // creates a SECOND cookie instead of deleting the first, leaving the session
@@ -114,5 +116,67 @@ func TestExpiredCookieConsistentWithSessionCookie(t *testing.T) {
 				t.Errorf("session MaxAge = %d, want a positive lifetime", session.MaxAge)
 			}
 		})
+	}
+}
+
+// packageSources returns the package's non-test Go sources (the production
+// code the tests pin).
+func packageSources(t *testing.T) []string {
+	t.Helper()
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatalf("read package dir: %v", err)
+	}
+	var paths []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		paths = append(paths, name)
+	}
+	if len(paths) < 8 {
+		t.Fatalf("expected the package's production sources, found %d files", len(paths))
+	}
+	return paths
+}
+
+// TestAuthenticationDomainHasNoMetaDependency: authentication never
+// depends on the Meta (WhatsApp) provider — its unavailability can never
+// affect authentication. The proof is structural: no source file of the
+// domain imports the meta integration.
+func TestAuthenticationDomainHasNoMetaDependency(t *testing.T) {
+	for _, path := range packageSources(t) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		if strings.Contains(string(data), "integrations/meta") {
+			t.Fatalf("%s must not depend on the Meta provider (email-only authentication)", path)
+		}
+	}
+}
+
+// TestAuthenticationSourcesRetireLegacyPhoneState: the retired phone
+// security state (verification columns, preferences, E.164 normalization,
+// channel destination selection) must not appear anywhere in the
+// production sources.
+func TestAuthenticationSourcesRetireLegacyPhoneState(t *testing.T) {
+	forbidden := []string{
+		"phone_verified_at",
+		"preferred_mfa_channel",
+		"normalizeE164",
+		"channelDestination",
+	}
+	for _, path := range packageSources(t) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		for _, token := range forbidden {
+			if strings.Contains(string(data), token) {
+				t.Fatalf("%s must not reference the retired phone security state %q", path, token)
+			}
+		}
 	}
 }

@@ -8,10 +8,10 @@
  * successful verification the original operation resumes AUTOMATICALLY —
  * the user never repeats the action manually.
  *
- * The dialog uses the same channel-agnostic OTP architecture: a code is
- * delivered through a VERIFIED transport (the preferred one by default),
- * and "Send code to email / WhatsApp" re-delivers the SAME active code.
- * Wording stays human — no "step-up", "challenge", or "preauth".
+ * The dialog uses the same single-transport OTP architecture: the code is
+ * delivered to the verified email address (bound to the initiating
+ * session), and the resend re-delivers the SAME active code. Wording
+ * stays human — no "step-up", "challenge", or "preauth".
  */
 import { useEffect, useState } from 'react'
 import { Modal } from '@/components/ui/Modal'
@@ -50,7 +50,7 @@ export function RecentVerificationDialog({
   const [starting, setStarting] = useState(false)
   const [resuming, setResuming] = useState(false)
 
-  // Open → deliver the first code through the preferred verified transport.
+  // Open → deliver the first code to the verified email address.
   useEffect(() => {
     if (!isOpen) {
       setStatus(null)
@@ -118,7 +118,7 @@ export function RecentVerificationDialog({
         <OtpChallengeForm
           challenge={status}
           onVerify={handleVerify}
-          onSend={async (channel) => sendCurrentCode(channel)}
+          onSend={async () => sendCurrentCode()}
           verifyLabel="Verify"
         />
       )}

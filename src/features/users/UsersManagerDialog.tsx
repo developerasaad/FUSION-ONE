@@ -15,8 +15,9 @@
  * successful invitation) the dialog closes and the refreshed inline list
  * shows the result. Provisioning is users-domain only: mandatory email,
  * optional phone / display name / role, NO password, nothing pre-verified
- * — the invitee verifies a contact by code and creates their own password
- * through the static /account-setup page.
+ * — the invitee verifies their EMAIL by code and creates their own
+ * password through the static /account-setup page (the phone is
+ * ordinary optional text).
  */
 import { useState } from 'react'
 import { Modal } from '@/components/ui/Modal'
@@ -37,7 +38,7 @@ import {
   type AppUserView,
   type AppRole,
 } from '@/features/users/api'
-import { STATE_DOT, STATE_LABEL, setupPending } from '@/features/users/userView'
+import { STATE_DOT, stateLabel, setupPending } from '@/features/users/userView'
 import {
   Mail,
   KeyRound,
@@ -195,7 +196,7 @@ export function UsersManagerDialog({ request, onClose }: { request: UsersDialogR
       })
       success(
         'Account created',
-        `${trimmed} will receive an email to set up their account (no password was set — they verify through a code).`,
+        `${trimmed} will receive an email to set up their account (no password was set — they verify their email with a code).`,
       )
       // Done — back to the card, where the refreshed list shows the newcomer.
       onClose()
@@ -263,7 +264,7 @@ export function UsersManagerDialog({ request, onClose }: { request: UsersDialogR
           </div>
           <div className="space-y-1">
             <label htmlFor="invite-phone" className="text-xs font-medium text-slate-700">
-              Phone <span className="font-normal text-slate-400">(optional — WhatsApp codes)</span>
+              Phone <span className="font-normal text-slate-400">(optional)</span>
             </label>
             <Input
               id="invite-phone"
@@ -300,7 +301,7 @@ export function UsersManagerDialog({ request, onClose }: { request: UsersDialogR
             />
           </div>
           <p className="text-[11px] leading-relaxed text-slate-400">
-            No password is set here — the account stays locked until the user verifies a contact
+            No password is set here — the account stays locked until the user verifies their email
             with a code and creates their own password.
           </p>
           <div className="flex justify-end gap-2 pt-1">
@@ -359,7 +360,7 @@ export function UsersManagerDialog({ request, onClose }: { request: UsersDialogR
                   aria-hidden
                   className={cn('h-1.5 w-1.5 shrink-0 rounded-full', STATE_DOT[target.state])}
                 />
-                {STATE_LABEL[target.state]}
+                {stateLabel(target)}
               </p>
             </div>
           </div>

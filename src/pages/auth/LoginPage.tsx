@@ -24,10 +24,10 @@ import { Mail, Lock, ArrowLeft } from 'lucide-react'
 
 /**
  * The sign-in: EMAIL (the only account identity) + password → a mandatory
- * OTP second factor → session. A correct password alone NEVER establishes
- * a session — stage 1 answers the MFA challenge state (the first code
- * already went through the preferred verified transport), stage 2 (the
- * preauth HttpOnly cookie the server set) verifies the code.
+ * EMAIL OTP second factor → session. A correct password alone NEVER
+ * establishes a session — stage 1 answers the MFA challenge state (the
+ * first code already went to the account's email), stage 2 (the preauth
+ * HttpOnly cookie the server set) verifies the code.
  */
 export default function LoginPage() {
   const [email, setEmail] = useState('')
@@ -81,9 +81,9 @@ export default function LoginPage() {
     navigate(safeReturnTo(searchParams.get('redirect')) ?? '/home')
   }
 
-  const handleSend = async (channel?: Parameters<typeof sendCurrentCode>[0]): Promise<ChallengeState> => {
+  const handleSend = async (): Promise<ChallengeState> => {
     try {
-      return await sendCurrentCode(channel)
+      return await sendCurrentCode()
     } catch (err) {
       if (isPreauthInvalid(err)) {
         // The preauth window expired — restart the sign-in.

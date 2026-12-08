@@ -2,7 +2,7 @@
 // All rights reserved.
 
 /**
- * Authentication API client — the password + mandatory OTP MFA flows.
+ * Authentication API client — the password + mandatory EMAIL OTP MFA flows.
  *
  * Every call rides the unified cookie-session API client. The PRE-AUTH
  * state lives in the HttpOnly `fusion_preauth` cookie (set by the server
@@ -10,64 +10,54 @@
  * preauth token — no localStorage, no sessionStorage, no URL parameter
  * ever carries authentication state.
  *
- * Email is the ONLY account identity (login, forgot-password, and
- * account-setup lookups). One preauth transaction owns ONE active OTP
- * challenge whose code is channel-agnostic: "send the current code to
- * email / WhatsApp" re-delivers the SAME still-active code through
- * another VERIFIED transport.
+ * Email is the ONLY account identity AND the ONLY verification transport:
+ * one preauth transaction owns ONE active OTP challenge whose code always
+ * rides email. There is no channel selection anywhere — a request that
+ * still carries a channel is rejected by the backend
+ * (OTP_CHANNEL_NOT_ALLOWED). Phone numbers are ordinary optional profile
+ * text (never a verification surface).
  *
  * Backend contract (server/internal/domain/authentication/http.go):
  *   POST /api/auth/login              email+password → MFA stage (first code
- *                                     through the preferred verified transport)
- *   POST /api/auth/mfa/verify         code → session (channel-agnostic)
- *   POST /api/auth/mfa/send           deliver the CURRENT code through a
- *                                     verified transport (same code); mint a
- *                                     new one only when the current is unusable
+ *                                     already delivered to email)
+ *   POST /api/auth/mfa/verify         code → session
+ *   POST /api/auth/mfa/send           deliver the CURRENT code to email
+ *                                     (same code; a new one only when the
+ *                                     current is unusable)
  *   GET  /api/auth/preauth            safe resume state (any purpose)
  *   POST /api/auth/password/forgot    uniform start (decoy-safe)
  *   POST /api/auth/password/reset/otp code + newPassword (revokes sessions)
  *   POST /api/auth/onboarding/start   email → onboarding preauth
- *   POST /api/auth/onboarding/verify  code → contact verified
+ *   POST /api/auth/onboarding/verify  code → email ownership proven
  *   POST /api/auth/onboarding/password newPassword (first password)
  *   POST /api/auth/identity/send      recent-verification code (session-scoped)
  *   POST /api/auth/identity/verify    code → refreshes the session's proof
  *   GET  /api/auth/sessions           the user's active sessions
  *   DELETE /api/auth/sessions/:id     revoke one session
- *   POST /api/auth/mfa/preference     preferred verification method
  *   POST /api/auth/contacts/email/change    email change start (fresh-proof gated)
- *   POST /api/auth/contacts/email/confirm   code → persist new email
- *   POST /api/auth/contacts/phone           phone add/change start
- *   POST /api/auth/contacts/phone/confirm   code → persist new phone
- *   POST /api/auth/contacts/phone/remove    remove the optional phone
+ *   POST /api/auth/contacts/email/confirm  code → persist new email (session required)
  */
 import { apiFetch, ApiError } from '@/platform/api/client'
 
-/** The channels a verification code can ride. */
-export type AuthChannel = 'email' | 'whatsapp'
-
 /** The backend-derived account access state (account_state.go). */
 export type AccountAccessState =
-  | 'contact_verification_required'
-  | 'password_setup_required'
   | 'email_verification_required'
+  | 'password_setup_required'
+  | 'app_access_required'
   | 'ready'
   | 'blocked'
-
-/** One transport the current code was delivered through (masked). */
-export interface DeliveredDestination {
-  channel: AuthChannel
-  destinationMask: string
-}
 
 /** Stage-1 login answer: the MFA challenge to complete (never a session). */
 export interface LoginMfaResponse {
   mfaRequired: true
-  channel: AuthChannel
+  /** Masked email destination the code went to. */
   destinationMask: string
-  deliveredTo: DeliveredDestination[]
-  channels: AuthChannel[]
+  /** RFC3339 — when the active OTP challenge expires. */
+  challengeExpiresAt: string
+  /** RFC3339 — when the whole preauth transaction expires. */
+  transactionExpiresAt: string
+  /** RFC3339 — when the next resend is allowed (absent = now). */
   resendAvailableAt?: string
-  expiresAt: string
 }
 
 /** Stage-1 login answer for an incomplete account: onboarding routing. */
@@ -75,7 +65,7 @@ export interface LoginOnboardingResponse {
   mfaRequired: false
   onboarding: {
     state: AccountAccessState
-    nextStep: 'verify_contact' | 'create_password' | 'verify_email' | 'complete'
+    nextStep: string
   }
 }
 
@@ -83,21 +73,13 @@ export type LoginStageResponse = LoginMfaResponse | LoginOnboardingResponse
 
 /** The safe preauth resume state (GET /api/auth/preauth). */
 export interface PreauthStatus {
-  purpose:
-    | 'login_mfa'
-    | 'password_reset'
-    | 'onboarding'
-    | 'email_change'
-    | 'phone_change'
-    | 'step_up'
+  purpose: 'login_mfa' | 'password_reset' | 'onboarding' | 'email_change' | 'step_up'
   stage: 'start' | 'otp'
-  channel?: AuthChannel
   destinationMask?: string
-  channels?: AuthChannel[]
-  deliveredTo?: DeliveredDestination[]
+  challengeExpiresAt?: string
+  transactionExpiresAt: string
   resendAvailableAt?: string
-  expiresAt: string
-  nextStep: 'verify_contact' | 'create_password' | 'verify_email' | 'complete' | ''
+  nextStep: 'verify_email' | 'create_password' | 'no_access' | 'complete' | ''
 }
 
 /** One listed session (GET /api/auth/sessions). */
@@ -110,17 +92,17 @@ export interface SessionView {
   /** How the session was authenticated (every live session carries MFA
    * provenance; the nullable type mirrors the API contract). */
   authMethod: 'password_mfa' | null
-  mfaChannel: AuthChannel | null
+  /** The transport the session's MFA rode — email for every live session. */
+  mfaChannel: 'email' | null
   current: boolean
 }
 
-/** The caller's own contact + verification state (Profile security). */
+/** The caller's own contact + verification state (Profile account card). */
 export interface ContactState {
   email: string
   emailVerified: boolean
+  /** Ordinary optional profile text — never a verification surface. */
   phoneNumber: string | null
-  phoneVerified: boolean
-  preferredMfaChannel: AuthChannel | null
   /** Whether the session's proof of identity is fresh (sensitive
    * operations proceed without an extra identity verification). */
   verificationFresh: boolean
@@ -137,8 +119,7 @@ export function loginStage1(email: string, password: string): Promise<LoginStage
   })
 }
 
-/** Stage 2: verify the OTP (channel-agnostic — the code alone) → the
- * session principal. */
+/** Stage 2: verify the OTP (the code alone) → the session principal. */
 export interface SessionPrincipal {
   id: string
   email: string
@@ -154,15 +135,14 @@ export function verifyMfa(code: string): Promise<{ user: SessionPrincipal }> {
   })
 }
 
-/** Send the CURRENT code of the caller's preauth transaction through a
- * verified transport (empty channel = the current one). The SAME
- * still-usable code is re-delivered; a new one is minted only when the
- * current code is no longer usable. Purpose-agnostic (the preauth cookie
- * carries the flow). */
-export function sendCurrentCode(channel?: AuthChannel): Promise<PreauthStatus> {
+/** Send the CURRENT code of the caller's preauth transaction to email
+ * (the only transport). The SAME still-usable code is re-delivered; a new
+ * one is minted only when the current code is no longer usable.
+ * Purpose-agnostic (the preauth cookie carries the flow). */
+export function sendCurrentCode(): Promise<PreauthStatus> {
   return apiFetch('/api/auth/mfa/send', {
     method: 'POST',
-    body: channel ? { channel } : {},
+    body: {},
     allowUnauthenticated: true,
   })
 }
@@ -192,7 +172,7 @@ export function resetPasswordWithOtp(code: string, newPassword: string): Promise
 }
 
 /** Account-setup start by EMAIL (the provisioned account's mandatory
- * identity; a phone number never identifies an account). Uniform {ok:true}. */
+ * identity). Uniform {ok:true}. */
 export function onboardingStart(email: string): Promise<{ ok: boolean }> {
   return apiFetch('/api/auth/onboarding/start', {
     method: 'POST',
@@ -201,7 +181,8 @@ export function onboardingStart(email: string): Promise<{ ok: boolean }> {
   })
 }
 
-/** Verify the onboarding code → the contact becomes verified. */
+/** Verify the onboarding code → email ownership is proven (the SAME
+ * transaction continues; nextStep becomes 'create_password'). */
 export function onboardingVerify(code: string): Promise<PreauthStatus> {
   return apiFetch('/api/auth/onboarding/verify', {
     method: 'POST',
@@ -210,7 +191,8 @@ export function onboardingVerify(code: string): Promise<PreauthStatus> {
   })
 }
 
-/** Create the FIRST password (only after a contact is verified). */
+/** Create the FIRST password (only when the trusted transaction authorizes
+ * it — preauth nextStep 'create_password'). */
 export function onboardingSetPassword(newPassword: string): Promise<PreauthStatus> {
   return apiFetch('/api/auth/onboarding/password', {
     method: 'POST',
@@ -220,12 +202,12 @@ export function onboardingSetPassword(newPassword: string): Promise<PreauthStatu
 }
 
 /** Start the recent identity verification (the reusable verification
- * dialog's backend): a code is delivered through a VERIFIED transport
- * (empty channel = the preferred valid one). */
-export function startIdentityVerification(channel?: AuthChannel): Promise<PreauthStatus> {
+ * dialog's backend): a code is delivered to the verified email address,
+ * bound to the initiating session. */
+export function startIdentityVerification(): Promise<PreauthStatus> {
   return apiFetch('/api/auth/identity/send', {
     method: 'POST',
-    body: channel ? { channel } : {},
+    body: {},
   })
 }
 
@@ -235,7 +217,6 @@ export function completeIdentityVerification(code: string): Promise<{ ok: boolea
   return apiFetch('/api/auth/identity/verify', {
     method: 'POST',
     body: { code },
-    allowUnauthenticated: true,
   })
 }
 
@@ -252,11 +233,6 @@ export function fetchSessions(): Promise<{ sessions: SessionView[] }> {
 /** Revoke one of the user's OTHER sessions (sign-out owns the current). */
 export function revokeSession(sessionId: string): Promise<{ ok: boolean }> {
   return apiFetch(`/api/auth/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
-}
-
-/** Set the preferred verification method (must be a verified channel). */
-export function setPreferredMfaChannel(channel: AuthChannel): Promise<{ ok: boolean }> {
-  return apiFetch('/api/auth/mfa/preference', { method: 'POST', body: { channel } })
 }
 
 /** Change the account password (requires a fresh proof of identity + the
@@ -277,41 +253,13 @@ export function startEmailChange(newEmail: string): Promise<PreauthStatus> {
   })
 }
 
-/** Confirm the email change with the code from the NEW address. */
+/** Confirm the email change with the code from the NEW address (requires
+ * the authenticated session). */
 export function confirmEmailChange(code: string): Promise<{ ok: boolean }> {
   return apiFetch('/api/auth/contacts/email/confirm', {
     method: 'POST',
     body: { code },
-    allowUnauthenticated: true,
   })
-}
-
-/** Phone add/change start — the OTP goes to the NEW number. */
-export function startPhoneChange(newPhone: string): Promise<PreauthStatus> {
-  return apiFetch('/api/auth/contacts/phone', {
-    method: 'POST',
-    body: { newPhone },
-  })
-}
-
-/** Confirm the phone change with the code from the NEW number. */
-export function confirmPhoneChange(code: string): Promise<{ ok: boolean }> {
-  return apiFetch('/api/auth/contacts/phone/confirm', {
-    method: 'POST',
-    body: { code },
-    allowUnauthenticated: true,
-  })
-}
-
-/** Remove the optional WhatsApp security contact (the preferred method
- * atomically falls back to email when it was WhatsApp). */
-export function removePhone(): Promise<{ ok: boolean }> {
-  return apiFetch('/api/auth/contacts/phone/remove', { method: 'POST' })
-}
-
-/** Human label for a channel. */
-export function channelLabel(channel: AuthChannel): string {
-  return channel === 'whatsapp' ? 'WhatsApp' : 'Email'
 }
 
 /** The cooldown seconds remaining until the resend window opens. */

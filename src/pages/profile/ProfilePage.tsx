@@ -3,18 +3,13 @@
 
 import { useState } from 'react'
 import { useSession } from '@/components/providers/SessionProvider'
-import { validateDisplayName, updateOwnDisplayName } from '@/features/profile/display-name'
+import { validateDisplayName } from '@/features/profile/display-name'
+import { updateOwnProfile, type ProfileUpdateInput } from '@/features/profile/api'
 import { useUsers } from '@/features/users/api'
 import { UsersList } from '@/features/users/UsersList'
 import { RoleBadge } from '@/features/users/RoleBadge'
 import { UsersManagerDialog, type UsersDialogRequest } from '@/features/users/UsersManagerDialog'
-import {
-  ChangeEmailDialog,
-  ChangePasswordDialog,
-  PhoneDialog,
-  PreferenceToggle,
-  SessionsDialog,
-} from '@/features/auth/SecurityDialogs'
+import { ChangeEmailDialog, ChangePasswordDialog, SessionsDialog } from '@/features/auth/SecurityDialogs'
 import { useQuery } from '@tanstack/react-query'
 import { fetchContacts } from '@/features/auth/api'
 import { Button } from '@/components/ui/Button'
@@ -32,7 +27,7 @@ import {
   UserRound,
   Pencil,
   Mail,
-  MessageCircle,
+  Phone,
   ShieldCheck,
   KeyRound,
   Users,
@@ -43,22 +38,21 @@ import {
 
 /** ACCOUNT — the identity card (left of the pair). Name (with the role
  *  pill at the ROW'S RIGHT EDGE — the trailing state slot, like the
- *  Verified pill; the role never occupies its own row), Email and
- *  WhatsApp number — the email appears exactly ONCE on the page, here.
- *  Every change happens through a focused dialog (never permanent forms);
- *  "Edit profile" in the card header opens the name dialog. The contacts
- *  read uses the SAME query key as the Security card's, so React Query
- *  serves both cards from one cached request.
+ *  Verified pill; the role never occupies its own row), Email, and the
+ *  ordinary optional Phone — the email appears exactly ONCE on the page,
+ *  here. Every change happens through a focused dialog (never permanent
+ *  forms); "Edit profile" in the card header opens the name + phone
+ *  dialog. The contacts read uses the SAME query key as the Security
+ *  card's, so React Query serves both cards from one cached request.
  *
- *  The card is NATURAL height: the PageGrid top-aligns the pair
- *  (`items-start`) and no card stretches to its neighbour — rows keep
- *  their own comfortable rhythm (stretched cards strand dead space and
- *  artificially spread rows).
+ *  The phone number is ordinary profile TEXT: no verification badge, no
+ *  OTP, no delivery role — it is read/edited/cleared through the Edit
+ *  profile modal like the name.
  *
  *  Loading-state contract: all three rows ALWAYS render from frame 1.
  *  While the contacts read pends, the contact-driven atoms (email and
- *  WhatsApp values, their pills) are Skeleton placeholders and their
- *  actions render as REAL disabled buttons (never hidden, never
+ *  phone values, the email pill) are Skeleton placeholders and the email
+ *  action renders as a REAL disabled button (never hidden, never
  *  skeleton-shaped). The session-driven Name row (value + role pill)
  *  renders real values immediately. */
 function AccountCard() {
@@ -72,13 +66,14 @@ function AccountCard() {
 
   const [editOpen, setEditOpen] = useState(false)
   const [nameDraft, setNameDraft] = useState('')
+  const [phoneDraft, setPhoneDraft] = useState('')
   const [saving, setSaving] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
   const [emailOpen, setEmailOpen] = useState(false)
-  const [phoneOpen, setPhoneOpen] = useState(false)
 
   const openEdit = () => {
     setNameDraft(appUser?.displayName ?? '')
+    setPhoneDraft(contacts?.phoneNumber ?? '')
     setEditError(null)
     setEditOpen(true)
   }
@@ -94,19 +89,32 @@ function AccountCard() {
       setEditError(validation.message)
       return
     }
+    // Send ONLY the fields that changed — omitted fields keep their
+    // current values server-side; an empty phone string clears the number.
+    const nameChanged = nameDraft.trim() !== (appUser?.displayName ?? '')
+    const phoneChanged = phoneDraft.trim() !== (contacts?.phoneNumber ?? '')
+    if (!nameChanged && !phoneChanged) {
+      setEditOpen(false)
+      return
+    }
+    const input: ProfileUpdateInput = {}
+    if (nameChanged) input.displayName = nameDraft.trim()
+    if (phoneChanged) input.phoneNumber = phoneDraft.trim()
     setSaving(true)
     setEditError(null)
-    const result = await updateOwnDisplayName(userId, nameDraft)
+    const result = await updateOwnProfile(input)
     setSaving(false)
     if (!result.ok) {
       setEditError(result.message)
       return
     }
-    // Confirmed success: refresh the session so the principal (and the
-    // displayed name) updates — display_name stays the single source of truth.
+    // Confirmed success: refresh the session (the principal carries the
+    // name) and the contacts (the phone value) — display_name and phone
+    // stay single sources of truth.
     await refreshAccess()
+    await refetch()
     setEditOpen(false)
-    success('Profile updated', 'Your name has been saved.')
+    success('Profile updated', 'Your profile has been saved.')
   }
 
   return (
@@ -158,33 +166,10 @@ function AccountCard() {
           }
         />
         <KeyValueRow
-          icon={MessageCircle}
-          label="WhatsApp"
+          icon={Phone}
+          label="Phone"
           value={
-            pending ? (
-              <Skeleton className="h-3.5 w-32" />
-            ) : (
-              contacts.phoneNumber ?? 'Not configured'
-            )
-          }
-          state={
-            pending ? null : contacts.phoneNumber ? (
-              <StatusBadge tone={contacts.phoneVerified ? 'ok' : 'warn'} icon={BadgeCheck}>
-                {contacts.phoneVerified ? 'Verified' : 'Not verified'}
-              </StatusBadge>
-            ) : undefined
-          }
-          action={
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 text-[11px]"
-              onClick={() => setPhoneOpen(true)}
-              disabled={pending}
-              aria-label="Manage WhatsApp number"
-            >
-              {pending ? 'Manage' : contacts.phoneNumber ? 'Change' : 'Add'}
-            </Button>
+            pending ? <Skeleton className="h-3.5 w-32" /> : (contacts.phoneNumber ?? 'Not set')
           }
         />
       </SkeletonGroup>
@@ -206,6 +191,23 @@ function AccountCard() {
               aria-invalid={editError != null}
               disabled={saving}
             />
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="account-phone" className="text-xs font-medium text-slate-700">
+              Phone <span className="font-normal text-slate-400">(optional)</span>
+            </label>
+            <Input
+              id="account-phone"
+              type="tel"
+              placeholder="+919876543210"
+              value={phoneDraft}
+              onChange={(e) => setPhoneDraft(e.target.value)}
+              autoComplete="tel"
+              icon={<Phone className="h-4 w-4" />}
+              aria-invalid={editError != null}
+              disabled={saving}
+            />
+            <p className="text-[11px] text-slate-400">Clear the field to remove your phone number.</p>
           </div>
           {editError && (
             <p className="text-xs text-rose-600" role="alert">
@@ -234,92 +236,57 @@ function AccountCard() {
         onClose={() => setEmailOpen(false)}
         onContactsChanged={() => void refetch()}
       />
-      <PhoneDialog
-        isOpen={phoneOpen}
-        onClose={() => setPhoneOpen(false)}
-        contacts={contacts}
-        onContactsChanged={() => void refetch()}
-      />
     </SummaryCard>
   )
 }
 
-/** SECURITY — the security card (right of the pair). Password, the
- *  Verification method, and Signed-in devices. The verification-method
- *  control is a COMPACT segmented toggle that rides its row's trailing
- *  slot — IN FRONT of its text on the same line, never a full-width
- *  block stacked above/below it.
+/** SECURITY — the security card (right of the pair). Password and
+ *  Signed-in devices.
  *
  *  The card is NATURAL height (the PageGrid top-aligns the pair — no
  *  stretch, no flex-grow rows).
  *
- *  Loading-state contract: all three rows ALWAYS render from frame 1.
- *  While the contacts read pends, the toggle is a Skeleton placeholder;
- *  every action is a REAL button (disabled only while its data pends).
- *  The static rows (Password, Devices) render real values immediately.
- *  The contacts read shares the Account card's query key — one cached
- *  request serves both cards, and either card's refetch refreshes both. */
+ *  Loading-state contract: both rows ALWAYS render from frame 1 with real
+ *  values; every action is a REAL button enabled from frame 1 (the rows
+ *  are static, not contacts-driven). */
 function SecurityCard() {
-  const { data: contacts, isLoading, refetch } = useQuery({
-    queryKey: ['auth', 'contacts'],
-    queryFn: fetchContacts,
-  })
-  const pending = isLoading || !contacts
-
   const [passwordOpen, setPasswordOpen] = useState(false)
   const [sessionsOpen, setSessionsOpen] = useState(false)
 
   return (
     <SummaryCard icon={ShieldCheck} title="Security">
-      <SkeletonGroup active={pending}>
-        <KeyValueRow
-          icon={KeyRound}
-          label="Password"
-          value="••••••••"
-          action={
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 text-[11px]"
-              onClick={() => setPasswordOpen(true)}
-              aria-label="Change password"
-            >
-              Change
-            </Button>
-          }
-        />
-        {/* Verification method — the compact segmented toggle rides the
-            row's trailing slot: IN FRONT of its text on the same line,
-            never a block stacked above/below it. */}
-        <KeyValueRow
-          icon={ShieldCheck}
-          label="Verification method"
-          value="Where verification codes are sent first"
-          action={
-            pending ? (
-              <Skeleton className="h-7 w-44 rounded-lg" />
-            ) : (
-              <PreferenceToggle contacts={contacts} onChanged={() => void refetch()} />
-            )
-          }
-        />
-        <KeyValueRow
-          icon={MonitorSmartphone}
-          label="Signed-in devices"
-          value="Manage where you're signed in"
-          action={
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 text-[11px]"
-              onClick={() => setSessionsOpen(true)}
-              aria-label="Manage signed-in devices"
-            >
-              Manage
-            </Button>
-          }
-        />
-      </SkeletonGroup>
+      <KeyValueRow
+        icon={KeyRound}
+        label="Password"
+        value="••••••••"
+        action={
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 text-[11px]"
+            onClick={() => setPasswordOpen(true)}
+            aria-label="Change password"
+          >
+            Change
+          </Button>
+        }
+      />
+      <KeyValueRow
+        icon={MonitorSmartphone}
+        label="Signed-in devices"
+        value="Manage where you're signed in"
+        action={
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 text-[11px]"
+            onClick={() => setSessionsOpen(true)}
+            aria-label="Manage signed-in devices"
+          >
+            Manage
+          </Button>
+        }
+      />
 
       <ChangePasswordDialog isOpen={passwordOpen} onClose={() => setPasswordOpen(false)} />
       <SessionsDialog isOpen={sessionsOpen} onClose={() => setSessionsOpen(false)} />
@@ -393,15 +360,14 @@ function TeamAccessCard() {
  * by side, TOP-ALIGNED at NATURAL height — the grid never stretches a
  * card to its neighbour (`items-start`; stretched cards strand dead
  * space and spread rows artificially). Account carries the identity rows
- * (Name with the role pill at the row's right edge, Email, WhatsApp — the email
- * appears exactly ONCE); Security carries Password, Verification method
- * with its compact inline toggle, and Signed-in devices. Team & access is
- * a full-width card below carrying the user LIST INLINE (rows with
- * per-row Manage buttons — no search); its dialogs handle the focused
- * actions (Add user, per-user details). Below lg the cards stack in
- * source order. The
- * page itself is FLUID (PageContainer standard) — the content reflows
- * with the viewport, no stranded side margins at any screen size.
+ * (Name with the role pill at the row's right edge, Email, Phone — the email
+ * appears exactly ONCE); Security carries Password and Signed-in devices.
+ * Team & access is a full-width card below carrying the user LIST INLINE
+ * (rows with per-row Manage buttons — no search); its dialogs handle the
+ * focused actions (Add user, per-user details). Below lg the cards stack in
+ * source order. The page itself is FLUID (PageContainer standard) — the
+ * content reflows with the viewport, no stranded side margins at any
+ * screen size.
  *
  * Content is top-aligned and flows downward (never vertically centered).
  * Loading is structural (skeletons reserve the final layout); the static

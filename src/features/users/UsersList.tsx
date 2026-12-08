@@ -20,7 +20,7 @@ import { Button } from '@/components/ui/Button'
 import { Skeleton, useSkeletonDelay } from '@/components/ui/Skeleton'
 import { cn } from '@/components/ui/utils'
 import { RoleBadge } from '@/features/users/RoleBadge'
-import { STATE_LABEL, formatLastSeen, rowName } from '@/features/users/userView'
+import { stateLabel, formatLastSeen, rowName } from '@/features/users/userView'
 import type { AppUserView } from '@/features/users/api'
 
 export function UsersList({
@@ -109,7 +109,7 @@ export function UsersList({
                       <>
                         {!name && <span className="text-slate-500">Name not set</span>}
                         {!name && <span aria-hidden> · </span>}
-                        <span className="text-amber-600">{STATE_LABEL[u.state]}</span>
+                        <span className="text-amber-600">{stateLabel(u)}</span>
                       </>
                     )}
                   </p>

@@ -115,23 +115,15 @@ describe("manifest loading and validation", () => {
     const result = await loadManifestFile(DEFAULT_MANIFEST_PATH);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.manifest.entries.length).toBeGreaterThanOrEqual(10);
+    expect(result.manifest.entries).toHaveLength(10); // exactly the ten business templates
     const keys = result.manifest.entries.map((e) => e.logicalKey);
     expect(new Set(keys).size).toBe(keys.length); // unique logical keys
-    const categories = new Set(result.manifest.entries.map((e) => e.category));
-    expect(categories.has("UTILITY")).toBe(true);
-    expect(categories.has("AUTHENTICATION")).toBe(true); // the Auth V2 OTP template
     for (const entry of result.manifest.entries) {
+      expect(entry.category).toBe("UTILITY"); // business-only manifest
       expect(entry.metaTemplateName).toMatch(/^[a-z0-9_]+$/); // Meta name rule
       expect(entry.language).not.toBe("");
       expect(entry.body).not.toBe("");
       expect(entry.variables.length).toBeGreaterThan(0);
-      if (entry.category === "AUTHENTICATION") {
-        expect(entry.hasOtpButton).toBe(true);
-        expect(entry.otpButtonText).toBeTruthy();
-      } else {
-        expect(entry.category).toBe("UTILITY");
-      }
     }
   });
 
@@ -209,7 +201,7 @@ describe("manifest loading and validation", () => {
     const result = parseManifest(JSON.stringify(manifest));
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.errors.join("\n")).toMatch(/category must be one of AUTHENTICATION, MARKETING, UTILITY/);
+    expect(result.errors.join("\n")).toMatch(/category must be one of MARKETING, UTILITY/);
   });
 
   test("rejects body placeholders that do not match the declared variables", () => {
@@ -387,36 +379,7 @@ describe("create payload builder", () => {
     expect(payload.components.find((c) => c.type === "FOOTER")).toBeUndefined();
   });
 
-  test("AUTHENTICATION entries get BODY (example only, no text) + OTP(COPY_CODE) button and no HEADER/FOOTER", () => {
-    const entry: TemplateManifestEntry = {
-      ...SALE_INVOICE_ENTRY,
-      logicalKey: "auth_otp",
-      metaTemplateName: "fusionone_auth_otp_v1",
-      category: "AUTHENTICATION",
-      footer: "",
-      hasPayButton: false,
-      hasOtpButton: true,
-      otpButtonText: "Copy code",
-      body: "{{1}} is your FUSION ONE verification code. For your security, do not share it with anyone.",
-      variables: [{ name: "otp_code", sample: "493721" }],
-    };
-    const payload = buildCreatePayload(entry, SHARED_CONSTANTS);
-    expect(payload.category).toBe("AUTHENTICATION");
-    expect(payload.components.find((c) => c.type === "HEADER")).toBeUndefined();
-    expect(payload.components.find((c) => c.type === "FOOTER")).toBeUndefined();
-    // Graph v26: the AUTHENTICATION BODY component must NOT carry a text
-    // field — only the type and the example structure.
-    expect(payload.components.find((c) => c.type === "BODY")).toEqual({
-      type: "BODY",
-      example: { body_text: [["493721"]] },
-    });
-    expect(payload.components.find((c) => c.type === "BUTTONS")).toEqual({
-      type: "BUTTONS",
-      buttons: [{ type: "OTP", text: "Copy code", otp_type: "COPY_CODE" }],
-    });
-  });
-
-  test("business (UTILITY/MARKETING) BODY keeps its text and is unaffected by the AUTHENTICATION rules", () => {
+  test("business (UTILITY/MARKETING) BODY keeps its text and example array-of-arrays", () => {
     const payload = buildCreatePayload(SALE_INVOICE_ENTRY, SHARED_CONSTANTS);
     const body = payload.components.find((c) => c.type === "BODY");
     expect(body).toEqual({

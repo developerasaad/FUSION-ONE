@@ -173,7 +173,7 @@ func TestResendStableVariableSerialization(t *testing.T) {
 	fake := &fakeResend{body: `{"id":"abc"}`}
 	client := fake.start(t)
 	_, err := client.SendTemplate(context.Background(), "a@b.co", "system-alert",
-		Variables{"TITLE": "T", "MESSAGE": "M", "APP_URL": "https://x"},
+		Variables{"TITLE": "T", "MESSAGE": "M"},
 		"alert-email:1")
 	if err != nil {
 		t.Fatal(err)
@@ -182,7 +182,7 @@ func TestResendStableVariableSerialization(t *testing.T) {
 	fake2 := &fakeResend{body: `{"id":"abc"}`}
 	client2 := fake2.start(t)
 	_, err = client2.SendTemplate(context.Background(), "a@b.co", "system-alert",
-		Variables{"APP_URL": "https://x", "MESSAGE": "M", "TITLE": "T"},
+		Variables{"MESSAGE": "M", "TITLE": "T"},
 		"alert-email:1")
 	if err != nil {
 		t.Fatal(err)
@@ -239,7 +239,7 @@ func TestResendErrorClassification(t *testing.T) {
 			fake := &fakeResend{status: c.status, body: c.body, headers: c.headers}
 			client := fake.start(t)
 			_, err := client.SendTemplate(context.Background(), "a@b.co", "system-alert",
-				Variables{"TITLE": "T", "MESSAGE": "M", "APP_URL": "https://x"}, "key-1")
+				Variables{"TITLE": "T", "MESSAGE": "M"}, "key-1")
 			if err == nil {
 				t.Fatal("expected an error")
 			}
@@ -265,7 +265,7 @@ func TestResendRateLimitRetryAfterSurfaced(t *testing.T) {
 	}
 	client := fake.start(t)
 	_, err := client.SendTemplate(context.Background(), "a@b.co", "system-alert",
-		Variables{"TITLE": "T", "MESSAGE": "M", "APP_URL": "https://x"}, "key-1")
+		Variables{"TITLE": "T", "MESSAGE": "M"}, "key-1")
 	if err == nil {
 		t.Fatal("expected an error")
 	}
@@ -284,7 +284,7 @@ func TestResendMalformedSuccessIsUncertain(t *testing.T) {
 	fake := &fakeResend{status: 200, body: `{"unexpected":"shape"}`}
 	client := fake.start(t)
 	_, err := client.SendTemplate(context.Background(), "a@b.co", "system-alert",
-		Variables{"TITLE": "T", "MESSAGE": "M", "APP_URL": "https://x"}, "key-1")
+		Variables{"TITLE": "T", "MESSAGE": "M"}, "key-1")
 	if err == nil {
 		t.Fatal("expected an uncertain-outcome error")
 	}
@@ -302,7 +302,7 @@ func TestResendUnreachableIsTransient(t *testing.T) {
 		RequestTimeout: 1 * time.Second,
 	})
 	_, err := client.SendTemplate(context.Background(), "a@b.co", "system-alert",
-		Variables{"TITLE": "T", "MESSAGE": "M", "APP_URL": "https://x"}, "key-1")
+		Variables{"TITLE": "T", "MESSAGE": "M"}, "key-1")
 	if err == nil {
 		t.Fatal("expected an error")
 	}
@@ -320,7 +320,7 @@ func TestResendTimeoutAndCancellation(t *testing.T) {
 	t.Cleanup(slow.Close)
 	client := NewClient(Config{APIKey: "re_test", Endpoint: slow.URL, RequestTimeout: 200 * time.Millisecond})
 	_, err := client.SendTemplate(context.Background(), "a@b.co", "system-alert",
-		Variables{"TITLE": "T", "MESSAGE": "M", "APP_URL": "https://x"}, "key-1")
+		Variables{"TITLE": "T", "MESSAGE": "M"}, "key-1")
 	if err == nil {
 		t.Fatal("expected a timeout error")
 	}
@@ -335,7 +335,7 @@ func TestResendTimeoutAndCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, err = client2.SendTemplate(ctx, "a@b.co", "system-alert",
-		Variables{"TITLE": "T", "MESSAGE": "M", "APP_URL": "https://x"}, "key-1")
+		Variables{"TITLE": "T", "MESSAGE": "M"}, "key-1")
 	if err == nil {
 		t.Fatal("expected cancellation to fail the send")
 	}
@@ -354,7 +354,7 @@ func TestResendNoRedirectFollowing(t *testing.T) {
 	t.Cleanup(redirector.Close)
 	client := NewClient(Config{APIKey: "re_test", Endpoint: redirector.URL})
 	_, err := client.SendTemplate(context.Background(), "a@b.co", "system-alert",
-		Variables{"TITLE": "T", "MESSAGE": "M", "APP_URL": "https://x"}, "key-1")
+		Variables{"TITLE": "T", "MESSAGE": "M"}, "key-1")
 	if err == nil {
 		t.Fatal("the redirect response must not be treated as acceptance")
 	}
@@ -425,7 +425,7 @@ func TestResendClipsLargeErrorBodies(t *testing.T) {
 	fake := &fakeResend{status: 500, body: strings.Repeat("x", 100_000)}
 	client := fake.start(t)
 	_, err := client.SendTemplate(context.Background(), "a@b.co", "system-alert",
-		Variables{"TITLE": "T", "MESSAGE": "M", "APP_URL": "https://x"}, "k")
+		Variables{"TITLE": "T", "MESSAGE": "M"}, "k")
 	if err == nil {
 		t.Fatal("expected an error")
 	}

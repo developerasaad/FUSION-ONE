@@ -22,7 +22,7 @@ import (
 //go:embed templates.json
 var templateManifestJSON []byte
 
-// Logical keys of the templates (ten business + one authentication OTP).
+// Logical keys of the ten business templates.
 const (
 	KeySaleInvoice            = "sale_invoice"
 	KeySaleInvoicePayable     = "sale_invoice_payable"
@@ -34,7 +34,6 @@ const (
 	KeyPaymentReminderPayable = "payment_reminder_payable"
 	KeyPaymentStatementIn     = "payment_statement_in"
 	KeyPaymentStatementOut    = "payment_statement_out"
-	KeyAuthOTP                = "auth_otp"
 )
 
 // PayNowButtonText is the payable templates' quick-reply display text.
@@ -65,22 +64,6 @@ type TemplateManifestEntry struct {
 	Variables         []TemplateVariableSpec `json:"variables"`
 	Footer            string                 `json:"footer"`
 	HasPayButton      bool                   `json:"hasPayButton"`
-
-	// HasOtpButton marks the AUTHENTICATION-category template carrying
-	// Meta's OTP copy-code button (template type OTP, otp_type COPY_CODE;
-	// runtime sends use sub_type copy_code).
-	HasOtpButton  bool   `json:"hasOtpButton"`
-	OtpButtonText string `json:"otpButtonText"`
-}
-
-// AuthOTPTemplate returns the canonical authentication-OTP template
-// coordinates (name + language) the authentication WhatsApp delivery
-// sends with. One reusable approved template serves every auth purpose
-// (login MFA, onboarding, reset, contact verification, step-up) — the
-// purpose is an application concept, not a template distinction.
-func AuthOTPTemplate() (name, language string) {
-	entry := TemplateManifest[KeyAuthOTP]
-	return entry.MetaTemplateName, entry.Language
 }
 
 // templateManifestFile is the parsed shape of templates.json.

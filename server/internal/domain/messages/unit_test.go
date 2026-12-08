@@ -355,17 +355,13 @@ func TestClassifyNetworkFailure(t *testing.T) {
 // ─── template manifest ───────────────────────────────────────────────────────
 
 func TestTemplateManifestContract(t *testing.T) {
-	if len(TemplateManifest) != 11 {
-		t.Fatalf("exactly 11 templates (10 business + 1 auth OTP), got %d", len(TemplateManifest))
+	if len(TemplateManifest) != 10 {
+		t.Fatalf("exactly 10 business templates, got %d", len(TemplateManifest))
 	}
 	payable := 0
 	for key, entry := range TemplateManifest {
-		isAuth := entry.RequestedCategory == "AUTHENTICATION"
-		if !isAuth && entry.Footer != "FUSION GADGETS" {
+		if entry.Footer != "FUSION GADGETS" {
 			t.Errorf("%s: footer must be FUSION GADGETS", key)
-		}
-		if isAuth && (entry.Footer != "" || !entry.HasOtpButton || entry.OtpButtonText == "") {
-			t.Errorf("%s: authentication template must have no footer and an OTP copy-code button", key)
 		}
 		if entry.MetaTemplateName != "fusionone_"+key+"_v1" {
 			t.Errorf("%s: remote name %q does not follow fusionone_<purpose>_v1", key, entry.MetaTemplateName)
@@ -405,8 +401,8 @@ func TestTemplateManifestContract(t *testing.T) {
 		if entry.Language != "en_US" {
 			t.Errorf("%s: language must be en_US, got %s", key, entry.Language)
 		}
-		if entry.RequestedCategory != "UTILITY" && entry.RequestedCategory != "AUTHENTICATION" {
-			t.Errorf("%s: category must be UTILITY or AUTHENTICATION, got %s", key, entry.RequestedCategory)
+		if entry.RequestedCategory != "UTILITY" {
+			t.Errorf("%s: category must be UTILITY, got %s", key, entry.RequestedCategory)
 		}
 		if entry.Version != 1 {
 			t.Errorf("%s: version must be 1, got %d", key, entry.Version)

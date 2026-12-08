@@ -2,12 +2,16 @@
 // All rights reserved.
 
 // The OTP delivery COORDINATION contract tests: the durable three-phase
-// reservation. These pin the defects the reservation exists to close:
+// reservation plus the one-live-per-(user, purpose) transaction index. These
+// pin the defects the reservation exists to close:
 //
 //   - CONCURRENT FRESH-CODE REQUESTS: exactly ONE provider send may occur;
 //     the loser is stopped by the cooldown DURING ITS RESERVATION — before
 //     any email leaves the machine — so a user can never receive a code
 //     that cannot subsequently verify.
+//   - CONCURRENT TRANSACTION CREATION: the auth_transactions_one_live
+//     partial unique index is the authority — exactly one live transaction
+//     per (user, purpose) survives a burst, whatever the interleaving.
 //   - The send budget is consumed by the reservation and can never be
 //     bypassed by concurrency.
 //   - A failed delivery leaves the transaction USABLE (the challenge
@@ -32,8 +36,8 @@ func TestConcurrentFreshCodeRequestsSendExactlyOneCode(t *testing.T) {
 	pool := connectPool(t)
 	resetUserState(t, pool)
 	t.Cleanup(func() { resetUserState(t, pool) })
-	setFixtureState(t, pool, true, false, "", "V2TestPass#2026")
-	t.Cleanup(func() { setFixtureState(t, pool, false, false, "", "") })
+	setFixtureState(t, pool, true, "", "V2TestPass#2026")
+	t.Cleanup(func() { setFixtureState(t, pool, false, "", "") })
 
 	delivery := &recordingDelivery{}
 	svc, _ := newAuthTestService(t, pool, delivery)
@@ -52,22 +56,22 @@ func TestConcurrentFreshCodeRequestsSendExactlyOneCode(t *testing.T) {
 	// FRESH code (the worst competing-coordination case), and elapse the
 	// stage-1 cooldown so the burst competes for the reservation itself.
 	if _, err := pool.Exec(ctx, `
-                UPDATE public.auth_challenges SET expires_at = now() - interval '1 minute'
-                 WHERE transaction_id IN (
-                   SELECT t.id FROM public.auth_transactions t
-                     JOIN public.users u ON u.id = t.user_id
-                    WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL)`,
+		UPDATE public.auth_challenges SET expires_at = now() - interval '1 minute'
+		 WHERE transaction_id IN (
+		   SELECT t.id FROM public.auth_transactions t
+		     JOIN public.users u ON u.id = t.user_id
+		    WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL)`,
 		ownerEmail); err != nil {
 		t.Fatalf("expire challenge: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `
-                UPDATE public.auth_challenge_deliveries SET attempted_at = now() - interval '2 minutes'
-                 WHERE challenge_id IN (
-                   SELECT c.id FROM public.auth_challenges c
-                    WHERE c.transaction_id IN (
-                      SELECT t.id FROM public.auth_transactions t
-                        JOIN public.users u ON u.id = t.user_id
-                       WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL))`,
+		UPDATE public.auth_challenge_deliveries SET attempted_at = now() - interval '2 minutes'
+		 WHERE challenge_id IN (
+		   SELECT c.id FROM public.auth_challenges c
+		    WHERE c.transaction_id IN (
+		      SELECT t.id FROM public.auth_transactions t
+		        JOIN public.users u ON u.id = t.user_id
+		       WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL))`,
 		ownerEmail); err != nil {
 		t.Fatalf("elapse cooldown: %v", err)
 	}
@@ -113,12 +117,12 @@ func TestConcurrentFreshCodeRequestsSendExactlyOneCode(t *testing.T) {
 	// exactly one active challenge row exists and its id maps the delivery.
 	var active int
 	if err := pool.QueryRow(ctx, `
-                SELECT count(*) FROM public.auth_challenges c
-                 WHERE c.consumed_at IS NULL AND c.superseded_at IS NULL
-                   AND c.transaction_id IN (
-                     SELECT t.id FROM public.auth_transactions t
-                       JOIN public.users u ON u.id = t.user_id
-                      WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL)`,
+		SELECT count(*) FROM public.auth_challenges c
+		 WHERE c.consumed_at IS NULL AND c.superseded_at IS NULL
+		   AND c.transaction_id IN (
+		     SELECT t.id FROM public.auth_transactions t
+		       JOIN public.users u ON u.id = t.user_id
+		      WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL)`,
 		ownerEmail).Scan(&active); err != nil {
 		t.Fatal(err)
 	}
@@ -132,13 +136,13 @@ func TestConcurrentFreshCodeRequestsSendExactlyOneCode(t *testing.T) {
 	// un-coordinated.) The winner is the LAST recorded delivery.
 	var liveID, liveMAC string
 	if err := pool.QueryRow(ctx, `
-                SELECT c.id::text, c.otp_mac
-                  FROM public.auth_challenges c
-                 WHERE c.consumed_at IS NULL AND c.superseded_at IS NULL
-                   AND c.transaction_id IN (
-                     SELECT t.id FROM public.auth_transactions t
-                       JOIN public.users u ON u.id = t.user_id
-                      WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL)`,
+		SELECT c.id::text, c.otp_mac
+		  FROM public.auth_challenges c
+		 WHERE c.consumed_at IS NULL AND c.superseded_at IS NULL
+		   AND c.transaction_id IN (
+		     SELECT t.id FROM public.auth_transactions t
+		       JOIN public.users u ON u.id = t.user_id
+		      WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL)`,
 		ownerEmail).Scan(&liveID, &liveMAC); err != nil {
 		t.Fatal(err)
 	}
@@ -152,12 +156,71 @@ func TestConcurrentFreshCodeRequestsSendExactlyOneCode(t *testing.T) {
 	}
 }
 
+// TestConcurrentTransactionCreationSingleLive: a burst of concurrent
+// transaction creations for one (user, purpose) is arbitrated by the
+// auth_transactions_one_live partial unique index — exactly ONE live
+// transaction survives; the losers either lose the index race cleanly
+// (OTP_TXN_CONFLICT) or supersede the rival through the bounded retry.
+func TestConcurrentTransactionCreationSingleLive(t *testing.T) {
+	pool := connectPool(t)
+	resetUserState(t, pool)
+	t.Cleanup(func() { resetUserState(t, pool) })
+	setFixtureState(t, pool, true, "", "V2TestPass#2026")
+	t.Cleanup(func() { setFixtureState(t, pool, false, "", "") })
+
+	delivery := &recordingDelivery{}
+	svc, _ := newAuthTestService(t, pool, delivery)
+	ctx := context.Background()
+	userID := fixtureUserID(t, pool)
+
+	const concurrency = 8
+	results := make([]error, concurrency)
+	var wg sync.WaitGroup
+	for i := 0; i < concurrency; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, _, err := svc.createPreauthTxn(ctx, userID, "login_mfa", "9.9.9.9", "test", "")
+			results[i] = err
+		}(i)
+	}
+	wg.Wait()
+
+	conflicts, others := 0, 0
+	for _, err := range results {
+		if err == nil {
+			continue
+		}
+		if apperrors.Is(err, "OTP_TXN_CONFLICT") {
+			conflicts++
+		} else {
+			others++
+		}
+	}
+	if others > 0 {
+		t.Fatalf("unexpected concurrent-creation failures: %d non-conflict errors", others)
+	}
+	var live int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM public.auth_transactions
+		 WHERE user_id = $1 AND purpose = 'login_mfa'
+		   AND completed_at IS NULL AND cancelled_at IS NULL`, userID).Scan(&live); err != nil {
+		t.Fatal(err)
+	}
+	if live != 1 {
+		t.Fatalf("exactly ONE live (user, purpose) transaction may survive a concurrent burst, got %d", live)
+	}
+	if conflicts == 0 {
+		t.Logf("note: all %d concurrent creates serialized through the cancel-then-insert retry (no sustained conflict)", concurrency)
+	}
+}
+
 func TestSendBudgetIsReservedNotBypassed(t *testing.T) {
 	pool := connectPool(t)
 	resetUserState(t, pool)
 	t.Cleanup(func() { resetUserState(t, pool) })
-	setFixtureState(t, pool, true, false, "", "V2TestPass#2026")
-	t.Cleanup(func() { setFixtureState(t, pool, false, false, "", "") })
+	setFixtureState(t, pool, true, "", "V2TestPass#2026")
+	t.Cleanup(func() { setFixtureState(t, pool, false, "", "") })
 
 	delivery := &recordingDelivery{}
 	svc, _ := newAuthTestService(t, pool, delivery)
@@ -172,13 +235,13 @@ func TestSendBudgetIsReservedNotBypassed(t *testing.T) {
 	// budget accumulate naturally: 4 more sends fit, the 6th is refused.
 	for i := 0; i < 4; i++ {
 		if _, err := pool.Exec(ctx, `
-                        UPDATE public.auth_challenge_deliveries SET attempted_at = now() - interval '2 minutes'
-                         WHERE challenge_id IN (
-                           SELECT c.id FROM public.auth_challenges c
-                            WHERE c.transaction_id IN (
-                              SELECT t.id FROM public.auth_transactions t
-                                JOIN public.users u ON u.id = t.user_id
-                               WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL))`,
+			UPDATE public.auth_challenge_deliveries SET attempted_at = now() - interval '2 minutes'
+			 WHERE challenge_id IN (
+			   SELECT c.id FROM public.auth_challenges c
+			    WHERE c.transaction_id IN (
+			      SELECT t.id FROM public.auth_transactions t
+			        JOIN public.users u ON u.id = t.user_id
+			       WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL))`,
 			ownerEmail); err != nil {
 			t.Fatal(err)
 		}
@@ -189,13 +252,13 @@ func TestSendBudgetIsReservedNotBypassed(t *testing.T) {
 	// The budget is spent (5 sends used): the next request must hit
 	// OTP_SEND_LIMIT — concurrency can never bypass the reservation count.
 	if _, err := pool.Exec(ctx, `
-                UPDATE public.auth_challenge_deliveries SET attempted_at = now() - interval '2 minutes'
-                 WHERE challenge_id IN (
-                   SELECT c.id FROM public.auth_challenges c
-                    WHERE c.transaction_id IN (
-                      SELECT t.id FROM public.auth_transactions t
-                        JOIN public.users u ON u.id = t.user_id
-                       WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL))`,
+		UPDATE public.auth_challenge_deliveries SET attempted_at = now() - interval '2 minutes'
+		 WHERE challenge_id IN (
+		   SELECT c.id FROM public.auth_challenges c
+		    WHERE c.transaction_id IN (
+		      SELECT t.id FROM public.auth_transactions t
+		        JOIN public.users u ON u.id = t.user_id
+		       WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL))`,
 		ownerEmail); err != nil {
 		t.Fatal(err)
 	}
@@ -204,9 +267,9 @@ func TestSendBudgetIsReservedNotBypassed(t *testing.T) {
 	}
 	var sends int
 	if err := pool.QueryRow(ctx, `
-                SELECT sends_used FROM public.auth_transactions t
-                 JOIN public.users u ON u.id = t.user_id
-                 WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL`,
+		SELECT sends_used FROM public.auth_transactions t
+		 JOIN public.users u ON u.id = t.user_id
+		 WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL`,
 		ownerEmail).Scan(&sends); err != nil {
 		t.Fatal(err)
 	}
@@ -219,8 +282,8 @@ func TestFailedDeliveryLeavesTransactionUsable(t *testing.T) {
 	pool := connectPool(t)
 	resetUserState(t, pool)
 	t.Cleanup(func() { resetUserState(t, pool) })
-	setFixtureState(t, pool, true, false, "", "V2TestPass#2026")
-	t.Cleanup(func() { setFixtureState(t, pool, false, false, "", "") })
+	setFixtureState(t, pool, true, "", "V2TestPass#2026")
+	t.Cleanup(func() { setFixtureState(t, pool, false, "", "") })
 
 	delivery := &recordingDelivery{}
 	svc, _ := newAuthTestService(t, pool, delivery)
@@ -233,13 +296,13 @@ func TestFailedDeliveryLeavesTransactionUsable(t *testing.T) {
 		t.Fatalf("stage 1: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `
-                UPDATE public.auth_challenge_deliveries SET attempted_at = now() - interval '2 minutes'
-                 WHERE challenge_id IN (
-                   SELECT c.id FROM public.auth_challenges c
-                    WHERE c.transaction_id IN (
-                      SELECT t.id FROM public.auth_transactions t
-                        JOIN public.users u ON u.id = t.user_id
-                       WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL))`,
+		UPDATE public.auth_challenge_deliveries SET attempted_at = now() - interval '2 minutes'
+		 WHERE challenge_id IN (
+		   SELECT c.id FROM public.auth_challenges c
+		    WHERE c.transaction_id IN (
+		      SELECT t.id FROM public.auth_transactions t
+		        JOIN public.users u ON u.id = t.user_id
+		       WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL))`,
 		ownerEmail); err != nil {
 		t.Fatal(err)
 	}
@@ -247,24 +310,25 @@ func TestFailedDeliveryLeavesTransactionUsable(t *testing.T) {
 	if sendErr := sendCodeErr(svc, ctx, result.PreauthToken); sendErr == nil {
 		t.Fatal("a failing provider must fail the resend")
 	}
-	var deliveryRows, failedRows, liveTxn int
+	var deliveryRows, failedRows int
 	if err := pool.QueryRow(ctx, `
-                SELECT count(*),
-                       count(*) FILTER (WHERE d.status = 'failed' AND d.failure IS NOT NULL)
-                  FROM public.auth_challenge_deliveries d
-                 JOIN public.auth_challenges c ON c.id = d.challenge_id
-                 JOIN public.auth_transactions t ON t.id = c.transaction_id
-                 JOIN public.users u ON u.id = t.user_id
-                WHERE u.email = $1`, ownerEmail).Scan(&deliveryRows, &failedRows); err != nil {
+		SELECT count(*),
+		       count(*) FILTER (WHERE d.status = 'failed' AND d.failure IS NOT NULL)
+		  FROM public.auth_challenge_deliveries d
+		  JOIN public.auth_challenges c ON c.id = d.challenge_id
+		  JOIN public.auth_transactions t ON t.id = c.transaction_id
+		  JOIN public.users u ON u.id = t.user_id
+		 WHERE u.email = $1`, ownerEmail).Scan(&deliveryRows, &failedRows); err != nil {
 		t.Fatal(err)
 	}
 	if deliveryRows != 2 || failedRows != 1 {
 		t.Fatalf("delivery rows = %d (failed %d), want 2 total with 1 failed", deliveryRows, failedRows)
 	}
+	var liveTxn int
 	if err := pool.QueryRow(ctx, `
-                SELECT count(*) FROM public.auth_transactions t
-                 JOIN public.users u ON u.id = t.user_id
-                WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL`,
+		SELECT count(*) FROM public.auth_transactions t
+		 JOIN public.users u ON u.id = t.user_id
+		 WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL`,
 		ownerEmail).Scan(&liveTxn); err != nil {
 		t.Fatal(err)
 	}
@@ -274,13 +338,13 @@ func TestFailedDeliveryLeavesTransactionUsable(t *testing.T) {
 
 	// After the cooldown the SAME code re-delivers successfully.
 	if _, err := pool.Exec(ctx, `
-                UPDATE public.auth_challenge_deliveries SET attempted_at = now() - interval '2 minutes'
-                 WHERE challenge_id IN (
-                   SELECT c.id FROM public.auth_challenges c
-                    WHERE c.transaction_id IN (
-                      SELECT t.id FROM public.auth_transactions t
-                        JOIN public.users u ON u.id = t.user_id
-                       WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL))`,
+		UPDATE public.auth_challenge_deliveries SET attempted_at = now() - interval '2 minutes'
+		 WHERE challenge_id IN (
+		   SELECT c.id FROM public.auth_challenges c
+		    WHERE c.transaction_id IN (
+		      SELECT t.id FROM public.auth_transactions t
+		        JOIN public.users u ON u.id = t.user_id
+		       WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL))`,
 		ownerEmail); err != nil {
 		t.Fatal(err)
 	}
@@ -297,8 +361,8 @@ func TestProviderAcceptanceIdIsPersisted(t *testing.T) {
 	pool := connectPool(t)
 	resetUserState(t, pool)
 	t.Cleanup(func() { resetUserState(t, pool) })
-	setFixtureState(t, pool, true, false, "", "V2TestPass#2026")
-	t.Cleanup(func() { setFixtureState(t, pool, false, false, "", "") })
+	setFixtureState(t, pool, true, "", "V2TestPass#2026")
+	t.Cleanup(func() { setFixtureState(t, pool, false, "", "") })
 
 	delivery := &recordingDelivery{}
 	svc, _ := newAuthTestService(t, pool, delivery)
@@ -311,13 +375,13 @@ func TestProviderAcceptanceIdIsPersisted(t *testing.T) {
 	// on BOTH the delivery row and the challenge — never the OTP.
 	var deliveryID, providerID, challengeProvider, challengeStatus string
 	if err := pool.QueryRow(ctx, `
-                SELECT d.id::text, d.provider_message_id, c.provider_message_id, c.delivery_status
-                  FROM public.auth_challenge_deliveries d
-                  JOIN public.auth_challenges c ON c.id = d.challenge_id
-                  JOIN public.auth_transactions t ON t.id = c.transaction_id
-                  JOIN public.users u ON u.id = t.user_id
-                 WHERE u.email = $1
-                 ORDER BY d.attempted_at DESC LIMIT 1`, ownerEmail).
+		SELECT d.id::text, d.provider_message_id, c.provider_message_id, c.delivery_status
+		  FROM public.auth_challenge_deliveries d
+		  JOIN public.auth_challenges c ON c.id = d.challenge_id
+		  JOIN public.auth_transactions t ON t.id = c.transaction_id
+		  JOIN public.users u ON u.id = t.user_id
+		 WHERE u.email = $1
+		 ORDER BY d.attempted_at DESC LIMIT 1`, ownerEmail).
 		Scan(&deliveryID, &providerID, &challengeProvider, &challengeStatus); err != nil {
 		t.Fatal(err)
 	}
@@ -334,11 +398,11 @@ func TestProviderAcceptanceIdIsPersisted(t *testing.T) {
 	// a challenge id alone is not the idempotency identity.
 	var intents int
 	if err := pool.QueryRow(ctx, `
-                SELECT count(DISTINCT d.id::text) FROM public.auth_challenge_deliveries d
-                 JOIN public.auth_challenges c ON c.id = d.challenge_id
-                 JOIN public.auth_transactions t ON t.id = c.transaction_id
-                 JOIN public.users u ON u.id = t.user_id
-                WHERE u.email = $1`, ownerEmail).Scan(&intents); err != nil {
+		SELECT count(DISTINCT d.id::text) FROM public.auth_challenge_deliveries d
+		 JOIN public.auth_challenges c ON c.id = d.challenge_id
+		 JOIN public.auth_transactions t ON t.id = c.transaction_id
+		 JOIN public.users u ON u.id = t.user_id
+		 WHERE u.email = $1`, ownerEmail).Scan(&intents); err != nil {
 		t.Fatal(err)
 	}
 	if intents != 1 {
@@ -350,8 +414,8 @@ func TestExpiryAdvertisesActualRemainingValidity(t *testing.T) {
 	pool := connectPool(t)
 	resetUserState(t, pool)
 	t.Cleanup(func() { resetUserState(t, pool) })
-	setFixtureState(t, pool, true, false, "", "V2TestPass#2026")
-	t.Cleanup(func() { setFixtureState(t, pool, false, false, "", "") })
+	setFixtureState(t, pool, true, "", "V2TestPass#2026")
+	t.Cleanup(func() { setFixtureState(t, pool, false, "", "") })
 
 	delivery := &recordingDelivery{}
 	svc, _ := newAuthTestService(t, pool, delivery)
@@ -369,23 +433,23 @@ func TestExpiryAdvertisesActualRemainingValidity(t *testing.T) {
 	// Age the challenge: 3 minutes left. The same-code redelivery must
 	// advertise 3 minutes — NEVER a fresh five-minute lifetime.
 	if _, err := pool.Exec(ctx, `
-                UPDATE public.auth_challenges
-                   SET expires_at = now() + interval '3 minutes'
-                 WHERE transaction_id IN (
-                   SELECT t.id FROM public.auth_transactions t
-                     JOIN public.users u ON u.id = t.user_id
-                    WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL)`,
+		UPDATE public.auth_challenges
+		   SET expires_at = now() + interval '3 minutes'
+		 WHERE transaction_id IN (
+		   SELECT t.id FROM public.auth_transactions t
+		     JOIN public.users u ON u.id = t.user_id
+		    WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL)`,
 		ownerEmail); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `
-                UPDATE public.auth_challenge_deliveries SET attempted_at = now() - interval '2 minutes'
-                 WHERE challenge_id IN (
-                   SELECT c.id FROM public.auth_challenges c
-                    WHERE c.transaction_id IN (
-                      SELECT t.id FROM public.auth_transactions t
-                        JOIN public.users u ON u.id = t.user_id
-                       WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL))`,
+		UPDATE public.auth_challenge_deliveries SET attempted_at = now() - interval '2 minutes'
+		 WHERE challenge_id IN (
+		   SELECT c.id FROM public.auth_challenges c
+		    WHERE c.transaction_id IN (
+		      SELECT t.id FROM public.auth_transactions t
+		        JOIN public.users u ON u.id = t.user_id
+		       WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL))`,
 		ownerEmail); err != nil {
 		t.Fatal(err)
 	}
@@ -408,8 +472,8 @@ func TestReservationCrashRecoverySweep(t *testing.T) {
 	pool := connectPool(t)
 	resetUserState(t, pool)
 	t.Cleanup(func() { resetUserState(t, pool) })
-	setFixtureState(t, pool, true, false, "", "V2TestPass#2026")
-	t.Cleanup(func() { setFixtureState(t, pool, false, false, "", "") })
+	setFixtureState(t, pool, true, "", "V2TestPass#2026")
+	t.Cleanup(func() { setFixtureState(t, pool, false, "", "") })
 
 	delivery := &recordingDelivery{}
 	svc, _ := newAuthTestService(t, pool, delivery)
@@ -424,35 +488,35 @@ func TestReservationCrashRecoverySweep(t *testing.T) {
 	// send-timeout bound. The next reservation sweeps it to 'failed'
 	// telemetry; the cooldown already held through attempted_at.
 	if _, err := pool.Exec(ctx, `
-                UPDATE public.auth_challenge_deliveries
-                   SET status = 'sending', attempted_at = now() - interval '10 minutes'
-                 WHERE challenge_id IN (
-                   SELECT c.id FROM public.auth_challenges c
-                    WHERE c.transaction_id IN (
-                      SELECT t.id FROM public.auth_transactions t
-                        JOIN public.users u ON u.id = t.user_id
-                       WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL))`,
+		UPDATE public.auth_challenge_deliveries
+		   SET status = 'sending', attempted_at = now() - interval '10 minutes'
+		 WHERE challenge_id IN (
+		   SELECT c.id FROM public.auth_challenges c
+		    WHERE c.transaction_id IN (
+		      SELECT t.id FROM public.auth_transactions t
+		        JOIN public.users u ON u.id = t.user_id
+		       WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL))`,
 		ownerEmail); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `
-                UPDATE public.auth_challenges SET delivery_status = 'sending'
-                 WHERE transaction_id IN (
-                   SELECT t.id FROM public.auth_transactions t
-                     JOIN public.users u ON u.id = t.user_id
-                    WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL)`, ownerEmail); err != nil {
+		UPDATE public.auth_challenges SET delivery_status = 'sending'
+		 WHERE transaction_id IN (
+		   SELECT t.id FROM public.auth_transactions t
+		     JOIN public.users u ON u.id = t.user_id
+		    WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL)`, ownerEmail); err != nil {
 		t.Fatal(err)
 	}
 
 	// Cooldown elapsed: a new reservation sweeps and succeeds.
 	if _, err := pool.Exec(ctx, `
-                UPDATE public.auth_challenge_deliveries SET attempted_at = now() - interval '10 minutes'
-                 WHERE challenge_id IN (
-                   SELECT c.id FROM public.auth_challenges c
-                    WHERE c.transaction_id IN (
-                      SELECT t.id FROM public.auth_transactions t
-                        JOIN public.users u ON u.id = t.user_id
-                       WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL))`, ownerEmail); err != nil {
+		UPDATE public.auth_challenge_deliveries SET attempted_at = now() - interval '10 minutes'
+		 WHERE challenge_id IN (
+		   SELECT c.id FROM public.auth_challenges c
+		    WHERE c.transaction_id IN (
+		      SELECT t.id FROM public.auth_transactions t
+		        JOIN public.users u ON u.id = t.user_id
+		       WHERE u.email = $1 AND t.completed_at IS NULL AND t.cancelled_at IS NULL))`, ownerEmail); err != nil {
 		t.Fatal(err)
 	}
 	if err := sendCodeErr(svc, ctx, result.PreauthToken); err != nil {
@@ -460,11 +524,11 @@ func TestReservationCrashRecoverySweep(t *testing.T) {
 	}
 	var swept int
 	if err := pool.QueryRow(ctx, `
-                SELECT count(*) FROM public.auth_challenge_deliveries d
-                 JOIN public.auth_challenges c ON c.id = d.challenge_id
-                 JOIN public.auth_transactions t ON t.id = c.transaction_id
-                 JOIN public.users u ON u.id = t.user_id
-                WHERE u.email = $1 AND d.status = 'failed' AND d.failure = 'send_unresolved'`,
+		SELECT count(*) FROM public.auth_challenge_deliveries d
+		 JOIN public.auth_challenges c ON c.id = d.challenge_id
+		 JOIN public.auth_transactions t ON t.id = c.transaction_id
+		 JOIN public.users u ON u.id = t.user_id
+		 WHERE u.email = $1 AND d.status = 'failed' AND d.failure = 'send_unresolved'`,
 		ownerEmail).Scan(&swept); err != nil {
 		t.Fatal(err)
 	}

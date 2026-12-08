@@ -32,7 +32,6 @@ type DevOTPCapture struct {
 
 type devCaptureEntry struct {
 	code      string
-	channel   string
 	expiresAt time.Time
 }
 
@@ -46,7 +45,7 @@ func NewDevOTPCapture() *DevOTPCapture {
 // ttl is the challenge lifetime; the service layer calls this from
 // deliverOTP with the live transaction id after the delivery boundary
 // accepted the code.
-func (c *DevOTPCapture) Record(transactionID, channel, code string, ttl time.Duration) {
+func (c *DevOTPCapture) Record(transactionID, code string, ttl time.Duration) {
 	if c == nil {
 		return
 	}
@@ -54,7 +53,6 @@ func (c *DevOTPCapture) Record(transactionID, channel, code string, ttl time.Dur
 	defer c.mu.Unlock()
 	c.entries[transactionID] = devCaptureEntry{
 		code:      code,
-		channel:   channel,
 		expiresAt: time.Now().Add(ttl),
 	}
 }
@@ -66,21 +64,21 @@ func (c *DevOTPCapture) Record(transactionID, channel, code string, ttl time.Dur
 // (a resend or a new code supersedes), on expiry, or becomes unreachable
 // the moment its transaction completes (the preauth cookie no longer
 // resolves). Missing/expired → "".
-func (c *DevOTPCapture) Code(transactionID string) (code, channel string) {
+func (c *DevOTPCapture) Code(transactionID string) string {
 	if c == nil {
-		return "", ""
+		return ""
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry, ok := c.entries[transactionID]
 	if !ok {
-		return "", ""
+		return ""
 	}
 	if time.Now().After(entry.expiresAt) {
 		delete(c.entries, transactionID)
-		return "", ""
+		return ""
 	}
-	return entry.code, entry.channel
+	return entry.code
 }
 
 // sweep drops expired entries (called opportunistically).
@@ -115,8 +113,8 @@ func NewDevCaptureDelivery(log func(format string, args ...any)) OTPDelivery {
 // Deliver implements OTPDelivery: dev-outbox log only. The raw code NEVER
 // enters standard logs — the development capture ENDPOINT is the one
 // sanctioned retrieval path (in-memory, preauth-cookie-scoped).
-func (d *devCaptureDelivery) Deliver(_ context.Context, channel, destination, code, purposeLabel string, expiryMinutes int, deliveryID string) (string, error) {
-	d.log("dev outbox OTP delivered → purpose=%s channel=%s destination=%s expiryMinutes=%d intent=%s (code available through the dev capture endpoint)",
-		purposeLabel, channel, maskedDestination(channel, destination), expiryMinutes, deliveryID)
+func (d *devCaptureDelivery) Deliver(_ context.Context, destination, code, purposeLabel string, expiryMinutes int, deliveryID string) (string, error) {
+	d.log("dev outbox OTP delivered → purpose=%s destination=%s expiryMinutes=%d intent=%s (code available through the dev capture endpoint)",
+		purposeLabel, maskedEmail(destination), expiryMinutes, deliveryID)
 	return "dev-outbox:" + deliveryID, nil
 }

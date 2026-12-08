@@ -129,10 +129,11 @@ func run() error {
 	// Platform services and domains.
 	sessions := authorization.NewSessionService(pool.Pool)
 
-	// The OTP delivery boundary: production delivers through the
-	// security-email sender (Resend HTTPS) and the ONE WhatsApp sender;
-	// development captures the SAME real codes in memory (the dev-only
-	// capture endpoint retrieves them — no bypass exists).
+	// The OTP delivery boundary: production delivers through the ONE
+	// canonical security-email sender (Resend HTTPS); development captures
+	// the SAME real codes in memory (the dev-only capture endpoint retrieves
+	// them — no bypass exists). Email is the ONLY authentication transport;
+	// the WhatsApp sender below serves business messaging exclusively.
 	metaCfg := meta.Config{
 		AccessToken:    cfg.Messaging.MetaAccessToken,
 		GraphVersion:   cfg.Messaging.WhatsAppGraphVersion,
@@ -143,8 +144,8 @@ func run() error {
 		RequestTimeout: time.Duration(cfg.Messaging.MetaRequestTimeoutMs) * time.Millisecond,
 	}
 	metaClient := meta.NewClient(metaCfg)
-	// The ONE WhatsApp sender identity: authentication OTPs (synchronous)
-	// and business messaging (the durable pipeline) share it.
+	// The ONE WhatsApp sender identity: business messaging (the durable
+	// pipeline) owns it — authentication never touches it.
 	whatsappSender := meta.NewSender(metaClient, cfg.Messaging.WhatsAppPhoneNumberID)
 
 	var otpCapture *authentication.DevOTPCapture
@@ -158,10 +159,10 @@ func run() error {
 			logger.Warn("AUTH_OTP_HMAC_KEY unset — an ephemeral key was derived (in-flight challenges do not survive a restart; development only)")
 		}
 	} else {
-		otpDelivery = authentication.NewProductionOTPDelivery(mailer, whatsappSender, messages.AuthOTPTemplate)
+		otpDelivery = authentication.NewProductionOTPDelivery(mailer)
 	}
 	authnService := authentication.NewService(pool, sessions, cfg.OTP.OTPHMACKey, otpDelivery, otpCapture, logger)
-	usersService := users.NewService(pool, mailer, cfg.AppOrigin)
+	usersService := users.NewService(pool, mailer)
 
 	// Routes.
 	router := httpapi.NewRouter()
@@ -382,7 +383,7 @@ func run() error {
 		"alerts.read": permissionGate("alerts.read"),
 	})
 	alertsHandler.RegisterRoutes(router, originCheck)
-	alertEmailWorker := alerts.NewEmailWorker(pool, mailer, logger, cfg.AppOrigin)
+	alertEmailWorker := alerts.NewEmailWorker(pool, mailer, logger)
 
 	// Boot the messaging runtime (dispatcher + LISTEN only with SEND;
 	// webhook processing + recovery always).

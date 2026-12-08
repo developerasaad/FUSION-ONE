@@ -286,24 +286,6 @@
       ],
       "footer": "FUSION GADGETS",
       "hasPayButton": false
-    },
-    {
-      "logicalKey": "auth_otp",
-      "metaTemplateName": "fusionone_auth_otp_v1",
-      "version": 1,
-      "language": "en_US",
-      "category": "AUTHENTICATION",
-      "body": "{{1}} is your FUSION ONE verification code. For your security, do not share it with anyone.",
-      "variables": [
-        {
-          "name": "otp_code",
-          "sample": "493721"
-        }
-      ],
-      "footer": "",
-      "hasPayButton": false,
-      "hasOtpButton": true,
-      "otpButtonText": "Copy code"
     }
   ]
 }

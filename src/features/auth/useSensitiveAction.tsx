@@ -3,11 +3,11 @@
 
 /**
  * The sensitive-action wrapper — the §17 flow's frontend half. A sensitive
- * operation (changing email, adding a phone, changing password, removing
- * a phone) runs through here: when the backend answers
- * RECENT_VERIFICATION_REQUIRED, the reusable verification dialog opens,
- * and after a successful identity verification the ORIGINAL operation
- * resumes automatically — the user never repeats the action manually.
+ * operation (changing the email, changing the password) runs through
+ * here: when the backend answers RECENT_VERIFICATION_REQUIRED, the
+ * reusable verification dialog opens, and after a successful identity
+ * verification the ORIGINAL operation resumes automatically — the user
+ * never repeats the action manually.
  */
 import { useCallback, useRef, useState } from 'react'
 import { RecentVerificationDialog } from '@/features/auth/RecentVerificationDialog'

@@ -79,7 +79,7 @@ func TestUserManagementFlows(t *testing.T) {
 	pool := connectPool(t)
 	ctx := context.Background()
 	mailer := &captureMailer{}
-	service := NewService(pool, mailer, "http://localhost:3000")
+	service := NewService(pool, mailer)
 
 	ownerID := userIDByEmail(t, pool, ownerEmail)
 	staffID := userIDByEmail(t, pool, staffEmail)
@@ -145,8 +145,8 @@ func TestUserManagementFlows(t *testing.T) {
 	// one for this assertion — restored by the cleanup.
 	var otherOwnerIDs []string
 	rows, rerr := pool.Query(ctx, `
-		SELECT id::text FROM public.users
-		 WHERE user_type = 'owner' AND status = 'active' AND id <> $1`, ownerID)
+                SELECT id::text FROM public.users
+                 WHERE user_type = 'owner' AND status = 'active' AND id <> $1`, ownerID)
 	if rerr != nil {
 		t.Fatalf("list other owners: %v", rerr)
 	}
@@ -177,8 +177,9 @@ func TestUserManagementFlows(t *testing.T) {
 		t.Fatalf("last-owner demotion must be rejected by the database trigger, got %v", err)
 	}
 
-	// 6. Administrative password reset sends exactly one reset email to
-	// the target user.
+	// 6. Administrative password reset sends exactly one reset notification
+	// to the target user — the link-free password-reset-notification intent
+	// (no variables, no URL, no token).
 	mailer.Deliveries = nil
 	if err := service.RequestPasswordReset(ctx, ownerID, staffID); err != nil {
 		t.Fatalf("administrative reset: %v", err)
@@ -189,6 +190,11 @@ func TestUserManagementFlows(t *testing.T) {
 	if mailer.Deliveries[0].To != staffEmail {
 		t.Fatalf("reset email went to %s", mailer.Deliveries[0].To)
 	}
+	if mailer.Deliveries[0].Template != email.TemplatePasswordResetNotification {
+		t.Fatalf("reset notification template = %q, want %q",
+			mailer.Deliveries[0].Template, email.TemplatePasswordResetNotification)
+	}
+	requireSetupNotification(t, mailer.Deliveries[0])
 
 	// 7. The audit trail recorded the administrative actions.
 	var auditCount int
@@ -209,28 +215,32 @@ func TestUserManagementFlows(t *testing.T) {
 	}
 }
 
-// requireSetupURL asserts that a notification email points at the STATIC
-// account-setup route and carries NO token/query secret of any kind.
-func requireSetupURL(t *testing.T, delivery email.Delivery) {
+// requireSetupNotification asserts that a provisioning/reset notification is
+// the canonical link-free intent: the published template alias, the
+// recipient, an EMPTY variable set (the template carries the complete
+// instruction — there is no URL, token or link anywhere), and a stable
+// delivery identity.
+func requireSetupNotification(t *testing.T, delivery email.Delivery) {
 	t.Helper()
-	// The account-setup pointers ride the APP_URL template variable —
-	// the STATIC /account-setup route, never a tokenized URL.
-	appURL, _ := delivery.Variables["APP_URL"].(string)
-	if !strings.Contains(appURL, "/account-setup") {
-		t.Fatalf("notification email must point at /account-setup, got %q", appURL)
-	}
-	if strings.Contains(appURL, "token=") || strings.Contains(appURL, "?") {
-		t.Fatalf("notification email must carry no URL secret, got %q", appURL)
-	}
-	if delivery.Template != email.TemplateAccountSetup && delivery.Template != email.TemplateAccountSetupReminder &&
-		delivery.Template != email.TemplatePasswordResetNotification {
+	switch delivery.Template {
+	case email.TemplateAccountSetup, email.TemplateAccountSetupReminder, email.TemplatePasswordResetNotification:
+	default:
 		t.Fatalf("unexpected notification template %q", delivery.Template)
+	}
+	if len(delivery.Variables) != 0 {
+		t.Fatalf("the link-free notification must carry NO variables, got %v", delivery.Variables)
+	}
+	if _, exists := delivery.Variables["APP_URL"]; exists {
+		t.Fatal("a notification intent must never carry an APP_URL variable")
+	}
+	if delivery.IdempotencyKey == "" {
+		t.Fatal("the notification must carry its delivery identity")
 	}
 }
 
 func TestListCarriesLastSignInAt(t *testing.T) {
 	pool := connectPool(t)
-	svc := NewService(pool, nil, "")
+	svc := NewService(pool, nil)
 	ctx := context.Background()
 
 	ownerID := userIDByEmail(t, pool, ownerEmail)
@@ -275,18 +285,19 @@ func TestListCarriesLastSignInAt(t *testing.T) {
 }
 
 // TestInviteResendRemoveLifecycle covers the Auth V2 provisioning surface
-// end to end (admin-only creation, static account-setup notification,
-// resend, removal).
+// end to end (admin-only creation, the link-free account-setup notification,
+// duplicate-phone tolerance, the readiness-gated resend, removal).
 func TestInviteResendRemoveLifecycle(t *testing.T) {
 	pool := connectPool(t)
 	ctx := context.Background()
 	mailer := &captureMailer{}
-	service := NewService(pool, mailer, "http://localhost:3000")
+	service := NewService(pool, mailer)
 
 	ownerID := userIDByEmail(t, pool, ownerEmail)
 	staffID := userIDByEmail(t, pool, staffEmail)
 
 	const inviteeEmail = "invitee.e2e@fusionone.test"
+	const sharedPhone = "+91 98765 43210"
 
 	// Deterministic fixtures: remove any earlier invitee rows first
 	// (through the service itself, so the cleanup doubles as a
@@ -307,15 +318,20 @@ func TestInviteResendRemoveLifecycle(t *testing.T) {
 
 	// 1. Provision creates the managed user (passwordless, unverified)
 	//    and sends the account-setup notification to the canonical
-	//    address — a static route, no token.
+	//    address — the link-free intent (no URL, no token: the template
+	//    carries the complete instruction).
 	mailer.Deliveries = nil
-	if err := service.Provision(ctx, ownerID, "  Invitee.E2E@FusionOne.test  ", "", "", ""); err != nil {
+	if err := service.Provision(ctx, ownerID, "  Invitee.E2E@FusionOne.test  ", sharedPhone, "", ""); err != nil {
 		t.Fatalf("provision: %v", err)
 	}
 	if len(mailer.Deliveries) != 1 || mailer.Deliveries[0].To != inviteeEmail {
 		t.Fatalf("provision email must go to the canonical address, got %+v", mailer.Deliveries)
 	}
-	requireSetupURL(t, mailer.Deliveries[0])
+	if mailer.Deliveries[0].Template != email.TemplateAccountSetup {
+		t.Fatalf("provision template = %q, want %q",
+			mailer.Deliveries[0].Template, email.TemplateAccountSetup)
+	}
+	requireSetupNotification(t, mailer.Deliveries[0])
 	inviteeID := userIDByEmail(t, pool, inviteeEmail)
 
 	users, err := service.List(ctx, ownerID)
@@ -328,6 +344,9 @@ func TestInviteResendRemoveLifecycle(t *testing.T) {
 			inviteeListed = true
 			if u.Role == nil || *u.Role != "user" || u.HasPassword {
 				t.Fatalf("invitee must list as a passwordless 'user', got %+v", u)
+			}
+			if u.PhoneNumber == nil || *u.PhoneNumber != sharedPhone {
+				t.Fatalf("the profile phone must be ordinary stored text, got %+v", u.PhoneNumber)
 			}
 		}
 	}
@@ -344,6 +363,20 @@ func TestInviteResendRemoveLifecycle(t *testing.T) {
 	if err := service.Provision(ctx, ownerID, "not-an-email", "", "", ""); !apperrors.Is(err, "API_REQUEST_INVALID") {
 		t.Fatalf("invalid invite email must be API_REQUEST_INVALID, got %v", err)
 	}
+
+	// 3b. Phone numbers are ORDINARY profile text — no uniqueness
+	//     semantic: provisioning a second account with the SAME phone as
+	//     the invitee succeeds.
+	const twinEmail = "phone.twin.e2e@fusionone.test"
+	if err := service.Provision(ctx, ownerID, twinEmail, sharedPhone, "", ""); err != nil {
+		t.Fatalf("provisioning with a duplicate phone number must be allowed: %v", err)
+	}
+	twinID := userIDByEmail(t, pool, twinEmail)
+	t.Cleanup(func() {
+		if err := service.Remove(ctx, ownerID, twinID); err != nil {
+			t.Logf("twin cleanup: %v", err)
+		}
+	})
 
 	// 4. A staff actor is denied by the PostgreSQL second challenge.
 	if err := service.Provision(ctx, staffID, "someone.e2e@fusionone.test", "", "", ""); !apperrors.Is(err, "API_PERMISSION_DENIED") {
@@ -368,8 +401,16 @@ func TestInviteResendRemoveLifecycle(t *testing.T) {
 		t.Fatalf("unknown target must be USER_NOT_FOUND, got %v", err)
 	}
 
-	// 6. Resend on an activated user is rejected — the staff fixture
-	//    carries a (fixture-planted) password here, restored after.
+	// 6. The resend readiness gate is ACTUAL setup incompleteness: an
+	//    account with a password but an UNVERIFIED email is still
+	//    incomplete and can receive the setup resend. The staff fixture
+	//    carries a (fixture-planted) password here, restored after. The
+	//    unverified state is normalized explicitly: parallel suites may
+	//    stamp verification on any temporarily-promoted owner.
+	if _, err := pool.Exec(ctx, `
+                UPDATE public.users SET email_verified_at = NULL WHERE id = $1`, staffID); err != nil {
+		t.Fatalf("normalize staff verification: %v", err)
+	}
 	if _, err := pool.Exec(ctx, `
                 UPDATE public.users
                    SET password_hash = 'argon2id$v=19$m=65536,t=2,p=2$0123456789abcdef$0123456789abcdef',
@@ -380,15 +421,33 @@ func TestInviteResendRemoveLifecycle(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = pool.Exec(ctx, `
                         UPDATE public.users
-                           SET password_hash = NULL, password_algo = NULL, password_updated_at = NULL
+                           SET password_hash = NULL, password_algo = NULL, password_updated_at = NULL,
+                               email_verified_at = NULL
                          WHERE id = $1`, staffID)
 	})
+	mailer.Deliveries = nil
+	if err := service.ResendInvite(ctx, ownerID, staffID); err != nil {
+		t.Fatalf("a password-but-unverified account must still receive the setup resend: %v", err)
+	}
+	if len(mailer.Deliveries) != 1 || mailer.Deliveries[0].To != staffEmail {
+		t.Fatalf("the readiness-gated resend must go to the staff account, got %+v", mailer.Deliveries)
+	}
+	if mailer.Deliveries[0].Template != email.TemplateAccountSetupReminder {
+		t.Fatalf("resend template = %q, want %q",
+			mailer.Deliveries[0].Template, email.TemplateAccountSetupReminder)
+	}
+	requireSetupNotification(t, mailer.Deliveries[0])
+	// Once BOTH a password and a verified email are present the account is
+	// READY — the resend is rejected.
+	if _, err := pool.Exec(ctx, `UPDATE public.users SET email_verified_at = now() WHERE id = $1`, staffID); err != nil {
+		t.Fatal(err)
+	}
 	if err := service.ResendInvite(ctx, ownerID, staffID); !apperrors.Is(err, "USER_ACTION_INVALID") {
-		t.Fatalf("activated resend must be rejected, got %v", err)
+		t.Fatalf("resend on a ready account must be rejected, got %v", err)
 	}
 
-	// 7. Resend on the pending invitee re-sends the account-setup
-	//    notification (static route, no token — nothing to supersede).
+	// 7. Resend on the pending invitee re-sends the account-setup reminder
+	//    (link-free: no URL, no token — nothing to supersede).
 	mailer.Deliveries = nil
 	if err := service.ResendInvite(ctx, ownerID, inviteeID); err != nil {
 		t.Fatalf("resend: %v", err)
@@ -396,7 +455,11 @@ func TestInviteResendRemoveLifecycle(t *testing.T) {
 	if len(mailer.Deliveries) != 1 || mailer.Deliveries[0].To != inviteeEmail {
 		t.Fatalf("resend email must go to the invitee, got %+v", mailer.Deliveries)
 	}
-	requireSetupURL(t, mailer.Deliveries[0])
+	if mailer.Deliveries[0].Template != email.TemplateAccountSetupReminder {
+		t.Fatalf("resend template = %q, want %q",
+			mailer.Deliveries[0].Template, email.TemplateAccountSetupReminder)
+	}
+	requireSetupNotification(t, mailer.Deliveries[0])
 
 	// 8. Removal deletes the account; sessions and tokens cascade.
 	if _, err := pool.Exec(ctx, `

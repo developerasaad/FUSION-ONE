@@ -28,11 +28,13 @@ import (
 
 // Service implements authentication.
 type Service struct {
-	pool              *database.Pool
-	sessions          *authorization.SessionService
-	loginLimiter      *RateLimiter
-	resetLimiter      *RateLimiter
-	onboardingLimiter *RateLimiter
+	pool               *database.Pool
+	sessions           *authorization.SessionService
+	loginLimiter       *RateLimiter
+	resetLimiter       *RateLimiter
+	onboardingLimiter  *RateLimiter
+	stepUpLimiter      *RateLimiter
+	emailChangeLimiter *RateLimiter
 
 	log     *slog.Logger
 	otp     OTPPolicy
@@ -52,11 +54,18 @@ func NewService(pool *database.Pool, sessions *authorization.SessionService, otp
 		loginLimiter:      NewRateLimiter(5, 10*time.Minute),
 		resetLimiter:      NewRateLimiter(3, 15*time.Minute),
 		onboardingLimiter: NewRateLimiter(3, 15*time.Minute),
-		log:               slog.Default(),
-		otp:               DefaultOTPPolicy(),
-		mac:               NewOTPMACer(otpMACKey),
-		deliver:           delivery,
-		capture:           capture,
+		// Bounded abuse controls for repeatedly OPENING transactions (the
+		// per-user step-up and email-change starts): the OTP cadence itself
+		// stays governed by the cross-transaction cooldown; these bound
+		// transaction churn. In-memory windows (no permanent lockout — a
+		// restart clears them, and the DB-level cooldown/budgets hold).
+		stepUpLimiter:      NewRateLimiter(6, 10*time.Minute),
+		emailChangeLimiter: NewRateLimiter(3, 15*time.Minute),
+		log:                slog.Default(),
+		otp:                DefaultOTPPolicy(),
+		mac:                NewOTPMACer(otpMACKey),
+		deliver:            delivery,
+		capture:            capture,
 	}
 	if log != nil {
 		svc.log = log
@@ -65,23 +74,23 @@ func NewService(pool *database.Pool, sessions *authorization.SessionService, otp
 }
 
 // deliverOTP routes one generated code through the active delivery
-// boundary (production providers; development captures the same real
-// code). expiryMinutes is the ACTUAL remaining validity to advertise;
+// boundary (the ONE canonical email sender; development captures the same
+// real code). expiryMinutes is the ACTUAL remaining validity to advertise;
 // deliveryID is the durable identity of this individual send intent.
 // Returns the provider acceptance id ("" when none).
-func (s *Service) deliverOTP(ctx context.Context, txn *preauthTxn, channel, destination, code, purpose string, expiryMinutes int, deliveryID string) (string, error) {
+func (s *Service) deliverOTP(ctx context.Context, txn *preauthTxn, destination, code, purpose string, expiryMinutes int, deliveryID string) (string, error) {
 	if s.deliver == nil {
 		return "", apperrors.New("OTP_DELIVERY_UNAVAILABLE", 503, apperrors.CategoryDependency,
 			"OTP delivery is not configured.")
 	}
-	messageID, err := s.deliver.Deliver(ctx, channel, destination, code, purpose, expiryMinutes, deliveryID)
+	messageID, err := s.deliver.Deliver(ctx, destination, code, purpose, expiryMinutes, deliveryID)
 	if err != nil {
 		return "", err
 	}
 	// Development capture: record the SAME real code for the current
 	// transaction (in-memory only; expires with the challenge).
 	if s.capture != nil {
-		s.capture.Record(txn.ID, channel, code, time.Duration(expiryMinutes)*time.Minute)
+		s.capture.Record(txn.ID, code, time.Duration(expiryMinutes)*time.Minute)
 	}
 	return messageID, nil
 }
@@ -98,9 +107,9 @@ func (s *Service) audit(ctx context.Context, actorID, action, targetType, target
 
 // capturedOTP reads the development capture for a transaction ("" in
 // production — the capture is nil and the dev endpoint is unregistered).
-func (s *Service) capturedOTP(transactionID string) (code, channel string) {
+func (s *Service) capturedOTP(transactionID string) string {
 	if s.capture == nil {
-		return "", ""
+		return ""
 	}
 	return s.capture.Code(transactionID)
 }
@@ -129,8 +138,6 @@ type userRecord struct {
 	Status              string
 	PasswordHash        *string
 	PasswordHashPresent bool
-	PhoneNumber         *string
-	PhoneVerified       bool
 }
 
 // loadUserByEmail resolves the canonical email identity (the only login
@@ -161,13 +168,16 @@ func (s *Service) StoreSetupState(ctx context.Context, role string) (bool, error
 	return complete != nil && *complete, nil
 }
 
-// ChangePassword verifies the current password, stores the new one, and
-// revokes every OTHER session of the user. The session's proof of
-// identity must be fresh (the ONE centralized recent-verification window)
-// — a stale session first re-verifies through the reusable verification
-// dialog. The own-row scope is anchored to the transaction-local identity
-// (app.user_id), not to an id supplied by the caller — a second-line
-// guard against wrong-row mutations.
+// ChangePassword verifies the current password, stores the new one,
+// revokes every OTHER session of the user, and INVALIDATES every
+// outstanding authentication transaction of the user (the superseded
+// login/recovery authorizations die with the password they proved). The
+// session's proof of identity must be fresh (the ONE centralized
+// recent-verification window) — a stale session first re-verifies
+// through the reusable verification dialog. The own-row scope is
+// anchored to the transaction-local identity (app.user_id), not to an
+// id supplied by the caller — a second-line guard against wrong-row
+// mutations.
 func (s *Service) ChangePassword(ctx context.Context, userID, currentPassword, newPassword, currentSessionID string, recentVerificationAt *time.Time) error {
 	if err := s.requireRecentVerification(recentVerificationAt); err != nil {
 		return err
@@ -190,6 +200,19 @@ func (s *Service) ChangePassword(ctx context.Context, userID, currentPassword, n
 	}
 
 	err = s.pool.WithUserTransaction(ctx, userID, func(tx pgx.Tx) error {
+		// Lock order (the ONE canonical auth order — auth_transactions
+		// rows first, then users, then app_sessions): lock the user's
+		// live authentication transactions BEFORE touching the user
+		// row, so a concurrent OTP-consumption flow holding a
+		// transaction row and waiting for the user row can never
+		// deadlock against this flow.
+		if _, err := tx.Exec(ctx, `
+                        SELECT id FROM public.auth_transactions
+                         WHERE user_id = current_setting('app.user_id')::uuid
+                           AND completed_at IS NULL AND cancelled_at IS NULL
+                         FOR UPDATE`); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `
                         UPDATE public.users
                            SET password_hash = $1, password_algo = 'argon2id', password_updated_at = now()
@@ -206,6 +229,18 @@ func (s *Service) ChangePassword(ctx context.Context, userID, currentPassword, n
                            SET revoked_at = now(), revoked_reason = 'password_changed'
                          WHERE user_id = current_setting('app.user_id')::uuid
                            AND id <> $1 AND revoked_at IS NULL`, currentSessionID)
+		if err != nil {
+			return err
+		}
+		// Invalidate the superseded proofs: every live authentication
+		// transaction (login authorizations carrying the old password proof,
+		// recovery/step-up/onboarding continuations) is cancelled in the
+		// SAME transaction as the password change.
+		_, err = tx.Exec(ctx, `
+                        UPDATE public.auth_transactions
+                           SET cancelled_at = now(), completion_reason = 'password_superseded', updated_at = now()
+                         WHERE user_id = current_setting('app.user_id')::uuid
+                           AND completed_at IS NULL AND cancelled_at IS NULL`)
 		return err
 	})
 	if err != nil {

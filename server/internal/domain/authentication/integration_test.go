@@ -2,11 +2,11 @@
 // All rights reserved.
 
 // Integration coverage shared by the authentication package: the HTTP
-// surface (logout regression, CSRF), login rate limiting (including the
-// success reset), the blocked-user lockout path through the real
-// user-management service, and the PostgreSQL permission second challenge.
-// The flow-level MFA behavior (state machine, OTP policy, onboarding,
-// reset, contact changes) lives in flows_test.go.
+// surface (logout regression, CSRF, the email-only response shapes), login
+// rate limiting (including the success reset), the blocked-user lockout
+// path through the real user-management service, and the PostgreSQL
+// permission second challenge. The flow-level MFA behavior (state machine,
+// OTP policy, onboarding, reset, contact changes) lives in flows_test.go.
 package authentication
 
 import (
@@ -121,8 +121,8 @@ func TestHTTPLogoutRevokesSession(t *testing.T) {
 	handler.RegisterRoutes(router, requireSession, optionalSession, originCheck, true)
 
 	// A ready fixture account (verified email + password).
-	setFixtureState(t, pool, true, false, "", "Logout#2026pass")
-	t.Cleanup(func() { setFixtureState(t, pool, false, false, "", "") })
+	setFixtureState(t, pool, true, "", "Logout#2026pass")
+	t.Cleanup(func() { setFixtureState(t, pool, false, "", "") })
 
 	// Login stage 1 over HTTP.
 	loginBody := `{"email":"` + ownerEmail + `","password":"Logout#2026pass"}`
@@ -244,6 +244,190 @@ func TestHTTPLogoutRevokesSession(t *testing.T) {
 	}
 }
 
+// TestLoginAndDevOTPResponseShapes: the login response carries ONLY the
+// email-only MFA state (masked destination + expiries + resend
+// availability — no channel concepts); the preauth status and the dev
+// capture responses are equally lean.
+func TestLoginAndDevOTPResponseShapes(t *testing.T) {
+	pool := connectPool(t)
+	resetUserState(t, pool)
+	t.Cleanup(func() { resetUserState(t, pool) })
+
+	sessions := authorization.NewSessionService(pool.Pool)
+	capture := NewDevOTPCapture()
+	service := NewService(pool, sessions, []byte("test-otp-hmac-key-32-bytes-long!xy"),
+		NewDevCaptureDelivery(func(format string, args ...any) {}), capture, nil)
+	handler := NewHandler(service, CookieConfigFor(false, "lax"))
+	router := httpapi.NewRouter()
+	originCheck := httpapi.OriginValidation(mustTrusted(t, "http://localhost:3000"))
+	requireSession := authorization.RequireSession(sessions)
+	optionalSession := authorization.OptionalSession(sessions)
+	handler.RegisterRoutes(router, requireSession, optionalSession, originCheck, true)
+
+	setFixtureState(t, pool, true, "", "Shape#2026pass")
+	t.Cleanup(func() { setFixtureState(t, pool, false, "", "") })
+
+	// ── Login stage 1 response shape. ───────────────────────────────────
+	loginBody := `{"email":"` + ownerEmail + `","password":"Shape#2026pass"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(loginBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://localhost:3000")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var loginBodyMap map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &loginBodyMap); err != nil {
+		t.Fatalf("decode login response: %v", err)
+	}
+	allowed := map[string]bool{
+		"mfaRequired":          true,
+		"destinationMask":      true,
+		"challengeExpiresAt":   true,
+		"transactionExpiresAt": true,
+		"resendAvailableAt":    true,
+	}
+	for key := range loginBodyMap {
+		if !allowed[key] {
+			t.Fatalf("the login response must not carry %q (email-only: no channel concepts)", key)
+		}
+	}
+	for _, required := range []string{"mfaRequired", "destinationMask", "challengeExpiresAt", "transactionExpiresAt", "resendAvailableAt"} {
+		if _, ok := loginBodyMap[required]; !ok {
+			t.Fatalf("the login response must carry %q, got %v", required, loginBodyMap)
+		}
+	}
+	if loginBodyMap["mfaRequired"] != true {
+		t.Fatalf("mfaRequired must be true, got %v", loginBodyMap["mfaRequired"])
+	}
+	if mask, _ := loginBodyMap["destinationMask"].(string); mask == "" || strings.Contains(mask, ownerEmail) {
+		t.Fatalf("destinationMask must be a masked form, got %v", loginBodyMap["destinationMask"])
+	}
+
+	// ── The preauth status shape. ────────────────────────────────────────
+	var preauth *http.Cookie
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == "fusion_preauth" {
+			preauth = c
+		}
+	}
+	if preauth == nil {
+		t.Fatal("login must set the preauth cookie")
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/auth/preauth", nil)
+	req.AddCookie(preauth)
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("preauth status failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var statusMap map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &statusMap); err != nil {
+		t.Fatalf("decode status: %v", err)
+	}
+	statusAllowed := map[string]bool{
+		"purpose":              true,
+		"stage":                true,
+		"destinationMask":      true,
+		"challengeExpiresAt":   true,
+		"transactionExpiresAt": true,
+		"resendAvailableAt":    true,
+		"nextStep":             true,
+	}
+	for key := range statusMap {
+		if !statusAllowed[key] {
+			t.Fatalf("the preauth status must not carry %q", key)
+		}
+	}
+	if statusMap["purpose"] != "login_mfa" || statusMap["stage"] != "otp" {
+		t.Fatalf("the status must report the login_mfa otp stage, got %v", statusMap)
+	}
+
+	// ── The dev capture response is {code} only. ────────────────────────
+	req = httptest.NewRequest(http.MethodGet, "/api/auth/dev/otp", nil)
+	req.AddCookie(preauth)
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("dev capture failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var captureMap map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &captureMap); err != nil {
+		t.Fatalf("decode capture: %v", err)
+	}
+	if len(captureMap) != 1 {
+		t.Fatalf("the dev capture response must carry ONLY the code, got %v", captureMap)
+	}
+	if code, _ := captureMap["code"].(string); code == "" {
+		t.Fatalf("the dev capture response must carry the code, got %v", captureMap)
+	}
+}
+
+// TestForgotPasswordHTTPUniformity: the recovery entry is
+// enumeration-resistant at the HTTP level: every request — existing,
+// unknown, or ineligible — answers the IDENTICAL {ok:true} body with a
+// (real or decoy) preauth cookie, so neither the body nor Set-Cookie
+// presence discloses account existence.
+func TestForgotPasswordHTTPUniformity(t *testing.T) {
+	pool := connectPool(t)
+	resetUserState(t, pool)
+	t.Cleanup(func() { resetUserState(t, pool) })
+
+	sessions := authorization.NewSessionService(pool.Pool)
+	service := NewService(pool, sessions, []byte("test-otp-hmac-key-32-bytes-long!xy"),
+		NewDevCaptureDelivery(func(format string, args ...any) {}), nil, nil)
+	handler := NewHandler(service, CookieConfigFor(false, "lax"))
+	router := httpapi.NewRouter()
+	originCheck := httpapi.OriginValidation(mustTrusted(t, "http://localhost:3000"))
+	requireSession := authorization.RequireSession(sessions)
+	optionalSession := authorization.OptionalSession(sessions)
+	handler.RegisterRoutes(router, requireSession, optionalSession, originCheck, false)
+
+	setFixtureState(t, pool, true, "", "Uniform#2026pass")
+	t.Cleanup(func() { setFixtureState(t, pool, false, "", "") })
+
+	post := func(emailAddr string) (int, string, *http.Cookie) {
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/password/forgot",
+			strings.NewReader(`{"email":"`+emailAddr+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", "http://localhost:3000")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		var preauth *http.Cookie
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == "fusion_preauth" {
+				preauth = c
+			}
+		}
+		return rec.Code, rec.Body.String(), preauth
+	}
+
+	codeKnown, bodyKnown, cookieKnown := post(ownerEmail)
+	if codeKnown != http.StatusOK {
+		t.Fatalf("known eligible account: %d %s", codeKnown, bodyKnown)
+	}
+	codeUnknown, bodyUnknown, cookieUnknown := post("ghost@nowhere.test")
+	if codeUnknown != http.StatusOK {
+		t.Fatalf("unknown account: %d %s", codeUnknown, bodyUnknown)
+	}
+	// Unverified (ineligible) account: the identical response.
+	setFixtureState(t, pool, false, "", "Uniform#2026pass")
+	codeIneligible, bodyIneligible, cookieIneligible := post(ownerEmail)
+	if codeIneligible != http.StatusOK {
+		t.Fatalf("ineligible account: %d %s", codeIneligible, bodyIneligible)
+	}
+	if bodyKnown != bodyUnknown || bodyKnown != bodyIneligible {
+		t.Fatalf("the recovery entry must be byte-identical for every outcome, got %q / %q / %q", bodyKnown, bodyUnknown, bodyIneligible)
+	}
+	if cookieKnown == nil || cookieUnknown == nil || cookieIneligible == nil {
+		t.Fatal("every recovery entry must set a (real or decoy) preauth cookie")
+	}
+	if cookieKnown.Value == "" || cookieUnknown.Value == "" || cookieIneligible.Value == "" {
+		t.Fatal("Set-Cookie presence must never distinguish outcomes")
+	}
+}
+
 func TestLoginRateLimiting(t *testing.T) {
 	pool := connectPool(t)
 	resetUserState(t, pool)
@@ -252,8 +436,8 @@ func TestLoginRateLimiting(t *testing.T) {
 	ctx := context.Background()
 	delivery := &recordingDelivery{}
 	service, _ := newAuthTestService(t, pool, delivery)
-	setFixtureState(t, pool, true, false, "", "Rate#2026pass")
-	t.Cleanup(func() { setFixtureState(t, pool, false, false, "", "") })
+	setFixtureState(t, pool, true, "", "Rate#2026pass")
+	t.Cleanup(func() { setFixtureState(t, pool, false, "", "") })
 
 	// Five failed attempts from one ip+identifier are allowed, then blocked.
 	var lastErr error
@@ -300,7 +484,7 @@ func TestLoginRateLimiting(t *testing.T) {
 	// A phone number is NEVER a login identity: supplying one in the email
 	// field is rejected as malformed input (uniform REQUEST_INVALID — no
 	// account disclosure, no rate-limit interplay).
-	setFixtureState(t, pool, true, true, "+919999900003", "Rate#2026pass")
+	setFixtureState(t, pool, true, "+919999900003", "Rate#2026pass")
 	if _, err := service.LoginMFA(ctx, "+919999900003", "wrong-password-123", "7.7.7.7", "test"); err == nil || apperrors.Is(err, "INVALID_CREDENTIALS") || apperrors.Is(err, "API_RATE_LIMITED") {
 		t.Fatalf("phone-as-identifier must be rejected as malformed input (never credentials), got %v", err)
 	}
@@ -315,15 +499,27 @@ func TestBlockedStaffUserLosesAccessImmediately(t *testing.T) {
 	delivery := &recordingDelivery{}
 	service, sessions := newAuthTestService(t, pool, delivery)
 
+	// The STAFF fixture carries the mutable state (the owner fixture is
+	// protected by the never-zero-active-owners invariant). The restore
+	// puts its baseline back (unverified, password-less).
+	staffID := userIDByEmail(t, pool, staffEmail)
+	restore := func() {
+		_, _ = pool.Exec(ctx, `UPDATE public.users SET status = 'active', user_type = 'user',
+                        password_hash = NULL, password_algo = NULL, password_updated_at = NULL,
+                        email_verified_at = NULL WHERE id = $1`, staffID)
+	}
+	restore()
+	t.Cleanup(restore)
+
 	// The staff fixture signs in through the full MFA flow.
-	setFixtureState(t, pool, false, false, "", "")
+	setFixtureState(t, pool, false, "", "")
 	if _, err := pool.Exec(ctx, `
-		UPDATE public.users SET email_verified_at = now(), phone_number = NULL, phone_verified_at = NULL,
-		       password_hash = $2, password_algo = 'argon2id', password_updated_at = now()
-		 WHERE email = $1`, staffEmail, mustHash(t, "Staffable#2026pass")); err != nil {
+                UPDATE public.users SET email_verified_at = now(), phone_number = NULL,
+                       password_hash = $2, password_algo = 'argon2id', password_updated_at = now()
+                 WHERE email = $1`, staffEmail, mustHash(t, "Staffable#2026pass")); err != nil {
 		t.Fatalf("staff fixture: %v", err)
 	}
-	t.Cleanup(func() { setFixtureState(t, pool, false, false, "", "") })
+	t.Cleanup(func() { setFixtureState(t, pool, false, "", "") })
 	result, err := service.LoginMFA(ctx, staffEmail, "Staffable#2026pass", "1.2.3.4", "test")
 	if err != nil {
 		t.Fatalf("staff stage 1: %v", err)
@@ -343,8 +539,7 @@ func TestBlockedStaffUserLosesAccessImmediately(t *testing.T) {
 	// service (the real path: permission guard + DB + audit + session
 	// revocation).
 	ownerID := userIDByEmail(t, pool, ownerEmail)
-	staffID := userIDByEmail(t, pool, staffEmail)
-	usersService := users.NewService(pool, &captureMailer{}, "")
+	usersService := users.NewService(pool, &captureMailer{})
 	if err := usersService.Disable(ctx, ownerID, staffID); err != nil {
 		t.Fatalf("disable through the service failed: %v", err)
 	}
@@ -357,10 +552,12 @@ func TestBlockedStaffUserLosesAccessImmediately(t *testing.T) {
 		t.Fatalf("disabled login should be ACCOUNT_BLOCKED, got %v", err)
 	}
 
-	// Re-enable restores access (a new login is required).
+	// Re-enable restores access (a new login is required; the delivery
+	// cooldown from the first login is aged out for determinism).
 	if err := usersService.Enable(ctx, ownerID, staffID); err != nil {
 		t.Fatalf("enable failed: %v", err)
 	}
+	ageUserDeliveries(t, pool, staffEmail)
 	result, err = service.LoginMFA(ctx, staffEmail, "Staffable#2026pass", "1.2.3.4", "test")
 	if err != nil {
 		t.Fatalf("re-enabled stage 1 should work: %v", err)

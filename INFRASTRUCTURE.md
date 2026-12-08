@@ -337,20 +337,20 @@ The observed trusted-origin list includes a localhost development origin, a prev
 
 ### 8.1 Supabase
 
-The Go service uses a runtime PostgreSQL DSN for a bounded connection pool and a separate dedicated LISTEN connection. Use the least-privileged runtime role, not the migration or database owner role. Keep TLS enabled. The actual endpoint, route and IP family used by the live DSN are not disclosed here. Database pool connection, schema compatibility with `0072_resend_email_outbox.sql`, messaging database access and LISTEN on `message_job_ready` passed at startup.
+The Go service uses a runtime PostgreSQL DSN for a bounded connection pool and a separate dedicated LISTEN connection. Use the least-privileged runtime role, not the migration or database owner role. Keep TLS enabled. The actual endpoint, route and IP family used by the live DSN are not disclosed here. Database pool connection, schema compatibility with `0074_link_free_alert_outbox.sql`, messaging database access and LISTEN on `message_job_ready` passed at startup.
 
 ### 8.2 Resend
 
-The backend uses Resend HTTPS REST API with published templates. A configured sending-only API key is required in production. The optional endpoint override is for tests and should be omitted in production.
+The backend uses Resend HTTPS REST API with published templates. A configured sending-only API key is required in production (a full-access key is operator-only and temporary, for template provisioning). The optional endpoint override is for tests and should be omitted in production. The six templates are LINK-FREE: no template variable carries an application URL and no template renders links, buttons or deep links — `scripts/provision-resend-templates.ts` is the one idempotent alias-based provisioning/verification tool.
 
 | Template alias | Required variables |
 |---|---|
 | `security-verification` | `OTP_CODE`, `PURPOSE`, `EXPIRY_MINUTES` |
-| `account-setup` | `APP_URL` |
-| `account-setup-reminder` | `APP_URL` |
-| `password-reset-notification` | `APP_URL` |
-| `security-alert` | `TITLE`, `MESSAGE`, `APP_URL` |
-| `system-alert` | `TITLE`, `MESSAGE`, `APP_URL` |
+| `account-setup` | (none) |
+| `account-setup-reminder` | (none) |
+| `password-reset-notification` | (none) |
+| `security-alert` | `TITLE`, `MESSAGE` |
+| `system-alert` | `TITLE`, `MESSAGE` |
 
 Template publication, verified sender/domain configuration and actual email delivery must be tested in the application. The startup logs establish transport initialization and alert email worker startup, not proof of a delivered email.
 

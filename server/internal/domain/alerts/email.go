@@ -6,25 +6,46 @@
 // never a business-data scan) it:
 //
 //  1. recovers expired delivery claims (crashed workers) and sweeps the
-//     idempotency-window failures,
-//  2. enqueues due delayed user-setup emails (the outbox's OWN due-work —
-//     alerts is alert-system state, not business data),
+//     first-attempt-anchored idempotency-window failures,
+//  2. enqueues due pending-account oversight notifications (the outbox's
+//     OWN due-work — alerts state, not business data; system-alert
+//     TITLE/MESSAGE incident facts, no application URL anywhere),
 //  3. claims a small due batch (SKIP LOCKED + lease, fenced by
 //     claimed_by + attempts-at-claim) and sends it through the canonical
 //     email.Sender (Resend templates; the development log outbox when
 //     unconfigured),
 //  4. occasionally runs the retention cleanup.
 //
-// EXECUTION SAFETY (the mandate's batch/lease discipline): the lease is
-// sized to the WHOLE sequential batch (batch × per-send timeout +
-// margin), and each item re-checks its remaining lease before its
-// provider call — a later claimed delivery can never begin execution
-// with an already-expired lease.
+// EXECUTION SAFETY (the batch/lease discipline): the lease is sized to
+// the WHOLE sequential batch (batch × per-send timeout + margin), each
+// item re-checks its remaining lease before its provider call — a later
+// claimed delivery can never begin execution with an already-expired
+// lease — and each item RE-VERIFIES the idempotency deadline (the
+// immutable first-attempt anchor + the effective 23h window) before
+// submission: the deadline is enforced at claim time AND at send time.
+//
+// OUTCOME SEMANTICS (truthful states, per the contract):
+//
+//	accepted        — the provider ACCEPTED (acceptance id recorded; NOT
+//	                  inbox delivery);
+//	retry           — a DEFINITE transient refusal (rate/quota): bounded
+//	                  backoff, nothing was accepted;
+//	retry_uncertain — an UNCERTAIN outcome (timeout / interrupted
+//	                  request / malformed success): same backoff, with
+//	                  the uncertainty latched — an exhausted or
+//	                  window-expired uncertain row is QUARANTINED, never
+//	                  silently duplicated;
+//	fail            — a definite permanent rejection (terminal);
+//	window_expired  — the deadline re-check before submission found the
+//	                  idempotency window gone: quarantined with
+//	                  uncertainty, failed otherwise.
+//
+// A malformed stored intent is a terminal configuration failure.
 //
 // LOOP PREVENTION (the invariant): this worker NEVER opens alerts and
 // NEVER enqueues emails from its own failures. A provider outage records
-// terminal-failure rows in the outbox (last_error / status='failed')
-// and structured logs — nothing else. There is no code path from an
+// terminal-failure rows in the outbox (last_error / status='failed') and
+// structured logs — nothing else. There is no code path from an
 // email-delivery failure to a new alert or a new email, so an alert
 // email about email failing cannot exist.
 package alerts
@@ -50,17 +71,28 @@ const (
 	outboxLeaseSeconds = 90 // >= batch × sendTimeout + margin
 )
 
+// outboxWindowMargin is the safety margin the worker requires BEFORE
+// submitting: the remaining idempotency window must cover the bounded
+// send (plus slack) — the deadline is re-verified immediately before
+// the external request, never merely at claim time. Together with the
+// SQL-side 23h effective window (one hour inside the provider's 24-hour
+// key retention) a request can never straddle the deadline mid-flight.
+const outboxWindowMargin = 2 * time.Minute
+
+// outboxWindow is the effective idempotency window the deadline check
+// uses (mirrors the SQL-side 23h window).
+const outboxWindow = 23 * time.Hour
+
 // EmailWorker is the outbox executor.
 type EmailWorker struct {
-	pool      *database.Pool
-	sender    email.Sender
-	log       *slog.Logger
-	appOrigin string
-	workerID  string
-	interval  time.Duration
-	batch     int
-	sendTTL   time.Duration
-	lease     int
+	pool     *database.Pool
+	sender   email.Sender
+	log      *slog.Logger
+	workerID string
+	interval time.Duration
+	batch    int
+	sendTTL  time.Duration
+	lease    int
 
 	stopOnce sync.Once
 	cancel   context.CancelFunc
@@ -69,24 +101,22 @@ type EmailWorker struct {
 
 // NewEmailWorker creates the outbox executor. The sender is the canonical
 // email.Sender (the Resend-backed template sender in production, the log
-// outbox in development). appOrigin is the application origin passed to
-// the outbox's own due-work sweep (user-setup reminders) and never
-// appears in message bodies — the published templates own presentation.
-func NewEmailWorker(pool *database.Pool, sender email.Sender, logger *slog.Logger, appOrigin string) *EmailWorker {
+// outbox in development). The worker knows NO application origin: the
+// link-free template contracts carry no URLs anywhere.
+func NewEmailWorker(pool *database.Pool, sender email.Sender, logger *slog.Logger) *EmailWorker {
 	if logger == nil {
 		logger = slog.Default()
 	}
 	return &EmailWorker{
-		pool:      pool,
-		sender:    sender,
-		log:       logger,
-		appOrigin: appOrigin,
-		workerID:  fmt.Sprintf("alerts-%s-%d-%d", hostname(), os.Getpid(), time.Now().UnixNano()&0xffff),
-		interval:  15 * time.Second,
-		batch:     outboxBatch,
-		sendTTL:   outboxSendTimeout,
-		lease:     outboxLeaseSeconds,
-		done:      make(chan struct{}),
+		pool:     pool,
+		sender:   sender,
+		log:      logger,
+		workerID: fmt.Sprintf("alerts-%s-%d-%d", hostname(), os.Getpid(), time.Now().UnixNano()&0xffff),
+		interval: 15 * time.Second,
+		batch:    outboxBatch,
+		sendTTL:  outboxSendTimeout,
+		lease:    outboxLeaseSeconds,
+		done:     make(chan struct{}),
 	}
 }
 
@@ -134,23 +164,26 @@ func (w *EmailWorker) loop(ctx context.Context) {
 	}
 }
 
-// claimedOutboxRow is one fenced outbox claim: the template intent plus
-// the fencing token (attempts-at-claim) the completion must echo back.
+// claimedOutboxRow is one fenced outbox claim: the template intent, the
+// fencing token (attempts-at-claim) the completion must echo back, and
+// the immutable first-attempt anchor for the deadline re-check.
 type claimedOutboxRow struct {
-	ID             string
-	Recipient      string
-	TemplateAlias  string
-	TemplateVars   []byte
-	IdempotencyKey string
-	Attempts       int
-	MaxAttempts    int
-	ClaimExpiresAt time.Time
+	ID               string
+	Recipient        string
+	TemplateAlias    string
+	TemplateVars     []byte
+	IdempotencyKey   string
+	Attempts         int
+	MaxAttempts      int
+	FirstAttemptedAt *time.Time
+	ClaimExpiresAt   time.Time
 }
 
 // runPass executes one bounded outbox pass.
 func (w *EmailWorker) runPass(ctx context.Context, pass int) {
-	// 1. Recover expired claims (crashed workers) + idempotency-window
-	//    failures (never blindly retried past the 24-hour key retention).
+	// 1. Recover expired claims (crashed workers) + first-attempt-anchored
+	//    idempotency-window failures (never blindly retried past the
+	//    provider's key retention).
 	var recovered int
 	if err := w.pool.QueryRow(ctx,
 		`SELECT private.recover_expired_alert_emails()`).Scan(&recovered); err != nil {
@@ -159,11 +192,11 @@ func (w *EmailWorker) runPass(ctx context.Context, pass int) {
 		w.log.Warn("alert email claims recovered after lease expiry", "count", recovered)
 	}
 
-	// 2. Due delayed user-setup emails (the origin is the worker's own
-	//    configured application origin).
+	// 2. Due pending-account oversight notifications (the outbox's own
+	//    due-work; system-alert incident facts — no application URL).
 	var enqueuedSetup int
 	if err := w.pool.QueryRow(ctx,
-		`SELECT private.enqueue_due_user_setup_emails($1)`, w.appOrigin).Scan(&enqueuedSetup); err != nil {
+		`SELECT private.enqueue_due_user_setup_emails()`).Scan(&enqueuedSetup); err != nil {
 		w.log.Error("alert email due-work enqueue failed", "cause", err.Error())
 	} else if enqueuedSetup > 0 {
 		w.log.Info("alert email due-work enqueued (user setup)",
@@ -182,7 +215,7 @@ func (w *EmailWorker) runPass(ctx context.Context, pass int) {
 	for rows.Next() {
 		var r claimedOutboxRow
 		if err := rows.Scan(&r.ID, &r.Recipient, &r.TemplateAlias, &r.TemplateVars,
-			&r.IdempotencyKey, &r.Attempts, &r.MaxAttempts, &r.ClaimExpiresAt); err != nil {
+			&r.IdempotencyKey, &r.Attempts, &r.MaxAttempts, &r.FirstAttemptedAt, &r.ClaimExpiresAt); err != nil {
 			rows.Close()
 			w.log.Error("alert email claim scan failed", "cause", err.Error())
 			return
@@ -195,7 +228,7 @@ func (w *EmailWorker) runPass(ctx context.Context, pass int) {
 		return
 	}
 
-	delivered, retried, failed := 0, 0, 0
+	accepted, retried, failed, quarantined := 0, 0, 0, 0
 	for _, r := range batch {
 		// Lease discipline: an item whose remaining lease cannot cover one
 		// bounded send never begins execution — it is returned untouched
@@ -219,11 +252,11 @@ func (w *EmailWorker) runPass(ctx context.Context, pass int) {
 			continue
 		}
 		switch outcome {
-		case "delivered":
-			delivered++
+		case "accepted":
+			accepted++
 			w.log.Info("alert email accepted by provider",
 				"deliveryId", r.ID, "template", r.TemplateAlias, "attempt", r.Attempts)
-		case "retry":
+		case "retry", "retry_uncertain":
 			retried++
 			w.log.Warn("alert email delivery failed — retry scheduled",
 				"deliveryId", r.ID, "attempt", r.Attempts, "maxAttempts", r.MaxAttempts,
@@ -233,6 +266,10 @@ func (w *EmailWorker) runPass(ctx context.Context, pass int) {
 			w.log.Error("alert email delivery FAILED TERMINALLY",
 				"deliveryId", r.ID, "attempt", r.Attempts, "maxAttempts", r.MaxAttempts,
 				"cause", sendErrText(sendErr))
+		case "window_expired":
+			quarantined++
+			w.log.Warn("alert email idempotency window expired before submission — outcome recorded",
+				"deliveryId", r.ID, "attempt", r.Attempts)
 		}
 	}
 
@@ -249,32 +286,53 @@ func (w *EmailWorker) runPass(ctx context.Context, pass int) {
 
 	if len(batch) > 0 {
 		w.log.Info("alert email pass complete",
-			"claimed", len(batch), "delivered", delivered,
-			"retried", retried, "failed", failed,
+			"claimed", len(batch), "accepted", accepted,
+			"retried", retried, "failed", failed, "windowExpired", quarantined,
 			"recoveredClaims", recovered, "enqueuedSetup", enqueuedSetup)
 	}
 }
 
 // sendOne performs one provider send and classifies the outcome:
-// delivered | retry (transient — bounded exponential backoff, extended
-// by the provider's Retry-After, in SQL) | fail (a definite provider
-// rejection: invalid credentials/recipient/template, unverified domain).
+// accepted | retry (definite transient refusal) | retry_uncertain
+// (uncertain outcome — the unresolved acceptance latches) | fail
+// (definite permanent rejection) | window_expired (the deadline
+// re-verification failed before submission — the provider was never
+// called). A malformed stored intent is a terminal configuration
+// failure.
 func (w *EmailWorker) sendOne(ctx context.Context, r claimedOutboxRow) (outcome, providerID string, err error) {
 	intent, intentErr := email.NewOutboxDelivery(r.Recipient, r.TemplateAlias, r.TemplateVars, r.IdempotencyKey)
 	if intentErr != nil {
 		// A malformed stored intent is a terminal configuration defect.
 		return "fail", "", intentErr
 	}
+	// The idempotency deadline is RE-VERIFIED before submission (never
+	// merely at claim time): the remaining window must cover one bounded
+	// send plus the safety margin.
+	if !w.windowCoversSend(r.FirstAttemptedAt) {
+		return "window_expired", "", nil
+	}
 	sendCtx, cancel := context.WithTimeout(ctx, w.sendTTL)
 	defer cancel()
 	acceptanceID, sendErr := w.sender.Send(sendCtx, intent)
 	if sendErr == nil {
-		return "delivered", acceptanceID, nil
+		return "accepted", acceptanceID, nil
 	}
 	if appErr := apperrors.As(sendErr); appErr != nil && appErr.Code == "EMAIL_SENDER_REJECTED" {
 		return "fail", "", sendErr
 	}
-	return "retry", "", sendErr
+	if appErr := apperrors.As(sendErr); appErr != nil {
+		switch appErr.Code {
+		case "EMAIL_SENDER_RATE_LIMITED", "EMAIL_SENDER_QUOTA":
+			// A definite refusal with the provider's own retry guidance —
+			// nothing was accepted, no uncertainty latches.
+			return "retry", "", sendErr
+		}
+	}
+	// Unavailable / timeout / network-interrupted / malformed-success
+	// classes: the outcome is UNCERTAIN (a potentially accepted request
+	// that may still land) — the uncertainty latches and a later definite
+	// error never erases it.
+	return "retry_uncertain", "", sendErr
 }
 
 // retryAfterSeconds surfaces a provider-advertised retry delay when one
@@ -308,6 +366,17 @@ func sendErrText(err error) string {
 // its lease never begins execution.
 func (w *EmailWorker) leaseCoversSend(claimExpiresAt time.Time) bool {
 	return time.Until(claimExpiresAt) >= w.sendTTL+2*time.Second
+}
+
+// windowCoversSend reports whether the remaining idempotency window (from
+// the IMMUTABLE first attempt) can cover one bounded provider send plus
+// the safety margin. A row with no first-attempt witness is never sent
+// (the claim side already refuses it; the check is fail-closed anyway).
+func (w *EmailWorker) windowCoversSend(firstAttemptedAt *time.Time) bool {
+	if firstAttemptedAt == nil {
+		return false
+	}
+	return time.Since(*firstAttemptedAt) <= outboxWindow-outboxWindowMargin
 }
 
 // hostname is the best-effort machine name for the worker id.

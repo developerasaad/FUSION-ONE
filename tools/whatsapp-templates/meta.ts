@@ -274,36 +274,6 @@ export function buildCreatePayload(
     bodyComponent.example = { body_text: [entry.variables.map((v) => v.sample)] };
   }
 
-  if (entry.category === "AUTHENTICATION") {
-    // Meta's authentication templates (Graph v26+): BODY carrying the OTP
-    // variable example — WITHOUT a text field (Meta rejects a text field on
-    // authentication-template BODY components; the body text is derived by
-    // Meta from the add_security_recommendation flow) — plus exactly one
-    // OTP button of type "OTP". No header, no footer, no quick replies.
-    const authBody: Record<string, unknown> = { type: "BODY" };
-    if (entry.variables.length > 0) {
-      authBody.example = { body_text: [entry.variables.map((v) => v.sample)] };
-    }
-    components.push(authBody);
-    components.push({
-      type: "BUTTONS",
-      buttons: [
-        {
-          type: "OTP",
-          text: entry.otpButtonText ?? "Copy code",
-          otp_type: "COPY_CODE",
-        },
-      ],
-    });
-    return {
-      name: entry.metaTemplateName,
-      language: entry.language,
-      category: entry.category,
-      parameter_format: "POSITIONAL",
-      components,
-    };
-  }
-
   components.push({ type: "HEADER", format: sharedConstants.documentHeaderFormat });
   components.push(bodyComponent);
 

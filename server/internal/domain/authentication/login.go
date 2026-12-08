@@ -2,11 +2,11 @@
 // All rights reserved.
 
 // The login flow: email (the ONLY account identity) + password → preauth
-// transaction → mandatory OTP MFA → application session, plus the OTP-based
-// password recovery (no links, no URL tokens anywhere). The OTP challenge
-// is channel-agnostic: one transaction, one active challenge, one code —
-// deliverable through every VERIFIED transport (email or WhatsApp) without
-// minting a new code.
+// transaction → mandatory email OTP → application session, plus the OTP-based
+// password recovery (no links, no URL tokens anywhere). One transaction, one
+// active challenge, one code — delivered to the exact email the server
+// resolved from authoritative state; the browser never selects a transport
+// or a destination.
 package authentication
 
 import (
@@ -27,26 +27,23 @@ func loginLimiterKey(ip, emailAddr string) string {
 	return ip + "|" + emailAddr
 }
 
-// errChannelNotAllowed is the stable machine error a send request receives
-// when it asks for a transport that is invalid for the current verification
-// purpose (e.g. "send the phone-change code to email"). The browser hides
-// the disallowed button, but the backend owns the decision — a direct API
-// request can never bypass it. CategoryAuthentication keeps it with the
-// other OTP policy errors (OTP_CHANNEL_UNAVAILABLE / OTP_RESEND_COOLDOWN).
+// errChannelNotAllowed is the stable machine error an obsolete request
+// receives when it selects an unsupported authentication transport
+// (e.g. channel "whatsapp"): the request is rejected explicitly, never
+// silently reinterpreted as an email request.
 var errChannelNotAllowed = apperrors.New("OTP_CHANNEL_NOT_ALLOWED", 400, apperrors.CategoryAuthentication,
 	"That delivery method is not available for this verification.")
 
 // loadIdentity loads the full identity snapshot for a user id.
 func (s *Service) loadIdentity(ctx context.Context, userID string) (AccountIdentity, error) {
 	var id AccountIdentity
-	var phone, preferred, role *string
-	var emailVerified, phoneVerified *time.Time
+	var role *string
+	var emailVerified, passwordUpdatedAt *time.Time
 	err := s.pool.QueryRow(ctx, `
-                SELECT email, email_verified_at, password_hash IS NOT NULL,
-                       phone_number, phone_verified_at, user_type, status, preferred_mfa_channel
+                SELECT email, email_verified_at, (password_hash IS NOT NULL),
+                       password_updated_at, user_type, status
                   FROM public.users WHERE id = $1`, userID).
-		Scan(&id.Email, &emailVerified, &id.HasPassword, &phone, &phoneVerified,
-			&role, &id.Status, &preferred)
+		Scan(&id.Email, &emailVerified, &id.HasPassword, &passwordUpdatedAt, &role, &id.Status)
 	if role != nil {
 		id.Role = *role
 	}
@@ -59,51 +56,22 @@ func (s *Service) loadIdentity(ctx context.Context, userID string) (AccountIdent
 	if emailVerified != nil {
 		id.EmailVerified = true
 	}
-	if phone != nil {
-		id.PhoneNumber = *phone
-	}
-	if phoneVerified != nil {
-		id.PhoneVerified = true
-	}
-	if preferred != nil {
-		id.PreferredMFA = *preferred
-	}
+	id.PasswordUpdatedAt = passwordUpdatedAt
 	return id, nil
 }
 
-// maskedDestination renders a masked display form (never the complete
-// contact).
-func maskedDestination(channel, destination string) string {
-	if channel == "email" {
-		at := strings.IndexByte(destination, '@')
-		if at <= 0 {
-			return "***"
-		}
-		local := destination[:at]
-		if len(local) <= 2 {
-			return local[:1] + "•••" + destination[at:]
-		}
-		return local[:2] + "•••" + destination[at:]
+// maskedEmail renders a masked display form of an email address (never
+// the complete address).
+func maskedEmail(destination string) string {
+	at := strings.IndexByte(destination, '@')
+	if at <= 0 {
+		return "***"
 	}
-	// Phone: last 4 digits.
-	if len(destination) <= 4 {
-		return "••••"
+	local := destination[:at]
+	if len(local) <= 2 {
+		return local[:1] + "•••" + destination[at:]
 	}
-	return "••••" + destination[len(destination)-4:]
-}
-
-// channelDestination resolves the verified destination for a channel from
-// the identity (the browser NEVER supplies it). Phone is a SECONDARY
-// VERIFICATION TRANSPORT only: it must be verified before any code may be
-// delivered to it, and it is never an account identity.
-func channelDestination(id AccountIdentity, channel string) (destination string, ok bool) {
-	switch channel {
-	case "email":
-		return id.Email, id.EmailVerified
-	case "whatsapp":
-		return id.PhoneNumber, id.PhoneNumber != "" && id.PhoneVerified
-	}
-	return "", false
+	return local[:2] + "•••" + destination[at:]
 }
 
 // purposeLabel maps a transaction purpose to the human label the email
@@ -118,117 +86,47 @@ func purposeLabel(purpose string) string {
 		return "account setup"
 	case "email_change":
 		return "email change"
-	case "phone_change":
-		return "phone verification"
 	case "step_up":
 		return "security confirmation"
 	}
 	return "verification"
 }
 
-// DeliveredDestination is one transport the current code was delivered
-// through (display state for the browser — masked only).
-type DeliveredDestination struct {
-	Channel         string `json:"channel"`
-	DestinationMask string `json:"destinationMask"`
-}
-
-// deliveredTransports lists the DISTINCT transports the transaction's
-// CURRENT challenge code was delivered through (email and/or WhatsApp) —
-// the "we sent the same verification code to…" display state.
-func (s *Service) deliveredTransports(ctx context.Context, challengeID string) []DeliveredDestination {
-	rows, err := s.pool.Query(ctx, `
-                SELECT DISTINCT transport, destination_masked
-                  FROM public.auth_challenge_deliveries
-                 WHERE challenge_id = $1 AND status = 'sent'
-                 ORDER BY transport`, challengeID)
-	if err != nil {
-		return []DeliveredDestination{}
-	}
-	defer rows.Close()
-	out := []DeliveredDestination{}
-	for rows.Next() {
-		var d DeliveredDestination
-		if err := rows.Scan(&d.Channel, &d.DestinationMask); err != nil {
-			return out
-		}
-		out = append(out, d)
-	}
-	return out
-}
-
-// allowedChannelsForPurpose returns the channels a verification code MAY be
-// delivered through for the given transaction purpose — the source of truth
-// the browser consumes to decide which "Send code to …" buttons to render.
-//
-// Purpose-aware delivery (mandate): the same active OTP may travel through
-// any VERIFIED account transport for identity verification (login MFA,
-// password recovery, recent verification / step-up) — but a NEW-contact
-// ownership proof (email change, phone change) is deliverable ONLY to the
-// pending NEW contact being proven. Onboarding offers every CONFIGURED
-// contact (proving either is a separate proof, never a transport switch of
-// the same code).
-func allowedChannelsForPurpose(purpose string, identity AccountIdentity) []string {
-	switch purpose {
-	case "email_change":
-		// The OTP proves the NEW email — email is the only transport.
-		return []string{"email"}
-	case "phone_change":
-		// The OTP proves the NEW phone — WhatsApp is the only transport.
-		return []string{"whatsapp"}
-	case "onboarding":
-		return onboardingChannels(identity)
-	default:
-		// login_mfa / password_reset / step_up: every VERIFIED transport.
-		return MFAChannels(identity)
-	}
-}
-
-// validateChannelForPurpose enforces the purpose-aware delivery rule BEFORE
-// any destination resolution or provider call: a request for an invalid
-// transport for the current verification purpose fails with the stable
-// machine error OTP_CHANNEL_NOT_ALLOWED (the browser hides the button, but
-// the backend owns the decision — a direct API request can never bypass it).
-func validateChannelForPurpose(purpose, channel string) error {
-	switch purpose {
-	case "email_change":
-		if channel != "email" {
-			return errChannelNotAllowed
-		}
-	case "phone_change":
-		if channel != "whatsapp" {
-			return errChannelNotAllowed
-		}
-	}
-	return nil
-}
-
 // challengeStatusShape renders the safe post-send state for the browser:
-// where the code went, which OTHER verified transports may carry the SAME
-// code (per the purpose-aware delivery rule), when a resend becomes
-// available, and the expiry.
-func (s *Service) challengeStatusShape(ctx context.Context, ch *authChallenge, identity AccountIdentity, purpose string, expiresAt time.Time) *PreauthStatus {
-	resendAt := ch.CreatedAt.Add(s.otp.ResendCooldown)
+// where the code went (masked only), the AUTHORITATIVE challenge expiry,
+// the transaction expiry, when a resend becomes available, and the next
+// valid operation. Channel selection and multichannel delivery state no
+// longer exist — there is exactly one transport.
+func (s *Service) challengeStatusShape(ctx context.Context, ch *authChallenge, purpose string, txn *preauthTxn) *PreauthStatus {
 	status := &PreauthStatus{
-		Purpose:           purpose,
-		Stage:             "otp",
-		Channel:           ch.Channel,
-		DestinationMask:   ch.DestinationMask,
-		DeliveredTo:       s.deliveredTransports(ctx, ch.ID),
-		ResendAvailableAt: &resendAt,
-		ExpiresAt:         expiresAt,
+		Purpose:              purpose,
+		Stage:                "otp",
+		DestinationMask:      ch.DestinationMask,
+		ChallengeExpiresAt:   &ch.ExpiresAt,
+		TransactionExpiresAt: txn.ExpiresAt,
 	}
-	if identity != (AccountIdentity{}) {
-		status.Channels = allowedChannelsForPurpose(purpose, identity)
+	if resendAt := s.resendAvailableAt(ctx, txn.ID); !resendAt.IsZero() {
+		status.ResendAvailableAt = &resendAt
 	}
 	return status
+}
+
+// resendAvailableAt computes when the next send may be reserved: the
+// transaction's latest delivery attempt plus the cooldown (the
+// authoritative delivery-attempt timing, never challenge creation time).
+func (s *Service) resendAvailableAt(ctx context.Context, txnID string) time.Time {
+	last, ok, err := s.lastDeliveryAt(ctx, txnID)
+	if err != nil || !ok {
+		return time.Time{}
+	}
+	return last.Add(s.otp.ResendCooldown)
 }
 
 // ── Login: email + password → preauth + OTP → (verify) session ─────────
 
 // LoginMFAResult is the stage-1 outcome.
 type LoginMFAResult struct {
-	PreauthToken  string // the raw cookie value
+	PreauthToken  string
 	TransactionID string
 	Status        *PreauthStatus
 	// Onboarding routing for incomplete accounts (no OTP sent in that
@@ -238,11 +136,12 @@ type LoginMFAResult struct {
 }
 
 // LoginMFA starts the login: verify the password, then open a login-MFA
-// preauth transaction and deliver the first OTP through the user's valid
-// PREFERRED transport automatically (an email-only account never sees a
-// pointless method choice). A wrong password NEVER triggers a delivery.
+// preauth transaction and deliver the first OTP to the account's verified
+// email automatically. A wrong password NEVER triggers a delivery.
 // Incomplete accounts are routed into onboarding (a preauth transaction
-// with purpose=onboarding is opened so the account-setup page can resume).
+// with purpose=onboarding is opened so the account-setup page can resume);
+// role-less accounts get the explicit no-access response (never an
+// onboarding detour), blocked accounts the blocked response.
 func (s *Service) LoginMFA(ctx context.Context, rawEmail, password, ip, userAgent string) (*LoginMFAResult, error) {
 	emailAddr := normalizeEmail(rawEmail)
 	if emailAddr == "" || !strings.Contains(emailAddr, "@") || password == "" {
@@ -255,15 +154,21 @@ func (s *Service) LoginMFA(ctx context.Context, rawEmail, password, ip, userAgen
 			"Too many sign-in attempts. Try again in a few minutes.").WithRetryable(true)
 	}
 
-	// Resolve the user by the canonical EMAIL identity. A phone number is
-	// never a login identifier — supplying one here simply does not match
-	// an account.
+	// Resolve the user by the canonical EMAIL identity (the only login
+	// identifier there ever was).
 	user, err := s.loadUserByEmail(ctx, emailAddr)
 	if err != nil {
 		return nil, err
 	}
-	if user == nil || user.PasswordHash == nil || !VerifyPassword(password, *user.PasswordHash) {
+	if user == nil || user.PasswordHash == nil {
 		dummyVerify(password)
+		return nil, invalidCredentials()
+	}
+	if !VerifyPassword(password, *user.PasswordHash) {
+		// Exactly ONE Argon2id derivation ran — the same cost as the
+		// nonexistent-account dummy above — so login timing never
+		// discloses account existence (a second dummy burn here would
+		// be a measurable account-exists oracle).
 		return nil, invalidCredentials()
 	}
 
@@ -277,16 +182,22 @@ func (s *Service) LoginMFA(ctx context.Context, rawEmail, password, ip, userAgen
 		return nil, err
 	}
 
-	if identity.Status != "active" {
+	state := DeriveAccountState(identity)
+	switch state {
+	case StateBlocked:
 		return nil, apperrors.New("ACCOUNT_BLOCKED", 403, apperrors.CategoryAuthorization,
 			"This account has been blocked.")
-	}
-
-	state := DeriveAccountState(identity)
-	if state != StateReady {
-		// Route into onboarding: open an onboarding transaction (no OTP
-		// here — the account-setup flow picks the channel).
-		raw, txn, err := s.createPreauthTxn(ctx, user.ID, "onboarding", ip, userAgent)
+	case StateAppAccessRequired:
+		// A role-less/unprovisioned account is never misreported as
+		// awaiting email verification.
+		return nil, apperrors.New("APP_ACCESS_REQUIRED", 403, apperrors.CategoryAuthorization,
+			"This account does not have access to FUSION ONE.")
+	case StateReady:
+	default:
+		// Email verification or first-password setup: route into
+		// onboarding (no OTP here — the account-setup flow owns
+		// verification of the exact email).
+		raw, txn, err := s.createPreauthTxn(ctx, user.ID, "onboarding", ip, userAgent, "")
 		if err != nil {
 			return nil, err
 		}
@@ -296,48 +207,70 @@ func (s *Service) LoginMFA(ctx context.Context, rawEmail, password, ip, userAgen
 		}, nil
 	}
 
-	if identity.Role == "" {
-		return nil, apperrors.New("APP_ACCESS_REQUIRED", 403, apperrors.CategoryAuthorization,
-			"This account does not have access to FUSION ONE.")
-	}
-
-	// READY: open the login-MFA transaction and deliver the first OTP
-	// through the valid preferred transport (automatic — the user is never
-	// asked to pick a channel at login).
-	raw, txn, err := s.createPreauthTxn(ctx, user.ID, "login_mfa", ip, userAgent)
+	// READY: open the login-MFA transaction (password proof recorded),
+	// deliver the first OTP to the account's verified email.
+	raw, txn, err := s.createPreauthTxn(ctx, user.ID, "login_mfa", ip, userAgent, "")
 	if err != nil {
 		return nil, err
 	}
 	if err := s.markPasswordVerified(ctx, txn.ID); err != nil {
 		return nil, err
 	}
-	channels := MFAChannels(identity)
-	channel := channels[0]
-	destination, _ := channelDestination(identity, channel)
-	ch, err := s.deliverCode(ctx, txn, channel, destination, maskedDestination(channel, destination), false)
+	destination := identity.Email
+	ch, err := s.deliverCode(ctx, txn, destination)
 	if err != nil {
 		return nil, err
 	}
-	s.audit(ctx, user.ID, "auth.mfa_started", "user", user.ID, map[string]string{"channel": ch.Channel})
+	s.audit(ctx, user.ID, "auth.mfa_started", "user", user.ID, nil)
 	return &LoginMFAResult{
 		PreauthToken:  raw,
 		TransactionID: txn.ID,
-		Status:        s.challengeStatusShape(ctx, ch, identity, "login_mfa", txn.ExpiresAt),
+		Status:        s.challengeStatusShape(ctx, ch, "login_mfa", txn),
 	}, nil
 }
 
-// MFAVerify completes the login: verify the OTP (channel-agnostic — the
-// code alone, never channel+code), consume the transaction, mint a
-// brand-new app_session (never an upgrade of the preauth token).
+// MFAVerify completes the login: verify the OTP — revalidating purpose,
+// user identity, the EXACT email destination binding, password-proof
+// freshness, account status and role under the authoritative lock —
+// consume the transaction, and mint a brand-new app_session (never an
+// upgrade of the preauth token) ATOMICALLY with the proof consumption.
+// A password change or reset after the proof was recorded invalidates
+// the superseded login authorization (freshness check here + the
+// invalidation writes in the password flows).
 func (s *Service) MFAVerify(ctx context.Context, preauthToken, code, ip, userAgent string) (string, *Principal, error) {
 	txn, err := s.resolvePreauthTxn(ctx, preauthToken, "login_mfa")
 	if err != nil {
 		return "", nil, err
 	}
-	if !txn.PasswordVerified {
+	if txn.PasswordVerifiedAt == nil {
 		return "", nil, errPreauthInvalid
 	}
-	ch, err := s.verifyChallenge(ctx, txn, code)
+	// The account is revalidated from authoritative state at final
+	// verification (status, role, verified email — the exact destination
+	// the challenge must be bound to).
+	identity, err := s.loadIdentity(ctx, txn.UserID)
+	if err != nil {
+		return "", nil, err
+	}
+	if DeriveAccountState(identity) != StateReady {
+		// The account degraded between stage 1 and now (blocked,
+		// deprovisioned, unverified…): no session.
+		return "", nil, apperrors.New("ACCOUNT_BLOCKED", 403, apperrors.CategoryAuthorization,
+			"This account can no longer sign in.")
+	}
+	// Credential freshness: the password must not have been updated after
+	// the proof this transaction carries (a reset/change supersedes the
+	// login authorization; the invalidation also cancels the transaction).
+	if identity.PasswordUpdatedAt != nil && txn.PasswordVerifiedAt.Before(*identity.PasswordUpdatedAt) {
+		return "", nil, errPreauthInvalid
+	}
+
+	var rawSession, sessionID string
+	_, err = s.consumeChallengeTx(ctx, txn, code, identity.Email, false, func(tx pgx.Tx, ch *authChallenge) error {
+		var sessionErr error
+		rawSession, sessionID, sessionErr = s.sessions.CreateTx(ctx, tx, txn.UserID, ip, userAgent, "password_mfa", "email")
+		return sessionErr
+	})
 	if err != nil {
 		s.audit(ctx, txn.UserID, "auth.mfa_failed", "user", txn.UserID, nil)
 		// Alerts (0067): count the failure toward the repeated-failed-
@@ -348,23 +281,8 @@ func (s *Service) MFAVerify(ctx context.Context, preauthToken, code, ip, userAge
 		}
 		return "", nil, err
 	}
-	identity, err := s.loadIdentity(ctx, txn.UserID)
-	if err != nil {
-		return "", nil, err
-	}
-	if DeriveAccountState(identity) != StateReady {
-		// The account degraded between stage 1 and now (disabled,
-		// deprovisioned…): no session.
-		s.audit(ctx, txn.UserID, "auth.login_blocked", "user", txn.UserID, nil)
-		return "", nil, apperrors.New("ACCOUNT_BLOCKED", 403, apperrors.CategoryAuthorization,
-			"This account can no longer sign in.")
-	}
-	raw, _, err := s.sessions.Create(ctx, txn.UserID, ip, userAgent, "password_mfa", ch.Channel)
-	if err != nil {
-		return "", nil, err
-	}
 	s.audit(ctx, txn.UserID, "auth.login_completed", "user", txn.UserID,
-		map[string]string{"method": "password_mfa", "channel": ch.Channel})
+		map[string]string{"method": "password_mfa", "sessionId": sessionID})
 	// Alerts (0067): a successful sign-in ends any open repeated-failed-
 	// sign-ins incident for this identity (best effort).
 	if alertErr := alerts.ResolveAuthFailures(ctx, s.pool.Pool, txn.UserID); alertErr != nil {
@@ -374,145 +292,89 @@ func (s *Service) MFAVerify(ctx context.Context, preauthToken, code, ip, userAge
 	if err != nil {
 		return "", nil, err
 	}
-	return raw, &Principal{ID: user.ID, Email: user.Email, DisplayName: user.DisplayName, Role: derefString(user.Role)}, nil
+	return rawSession, &Principal{ID: user.ID, Email: user.Email, DisplayName: user.DisplayName, Role: derefString(user.Role)}, nil
 }
 
 // SendCurrentCode delivers the CURRENT code of the transaction resolved
-// from the preauth cookie through the requested verified channel (an
-// empty channel means the challenge's current channel). The SAME active
-// code is re-delivered when the challenge is usable — transport switching
-// never mints a new OTP, never resets expiry, never resets attempts, and
-// never widens the brute-force budget. When the current challenge is no
-// longer usable (expired or exhausted), a NEW code is minted through the
-// requested channel (the explicit regeneration policy — bounded by the
-// same cooldown, send, and attempt budgets).
+// from the preauth cookie to the exact destination the server resolves
+// for the transaction's purpose. The SAME active code is re-delivered
+// when the challenge is usable — a resend never mints a new OTP, never
+// resets expiry, never resets attempts, and never widens the
+// brute-force budget. When the current challenge is no longer usable
+// (expired or exhausted), a NEW code is minted (the explicit
+// regeneration policy — bounded by the same cooldown, send, and
+// attempt budgets).
 //
-// The destination is resolved from the transaction's purpose:
-//   - login_mfa / password_reset / step_up: the account's VERIFIED contacts;
-//   - onboarding: the account's CONFIGURED contacts (verification state
-//     irrelevant — proving them is the point);
-//   - email_change / phone_change: the pending NEW contact awaiting proof.
+// A request that selects an obsolete transport ("whatsapp") is rejected
+// explicitly; it is never silently reinterpreted as an email request.
 func (s *Service) SendCurrentCode(ctx context.Context, preauthToken, channel string) (*PreauthStatus, error) {
+	if channel != "" && channel != "email" {
+		return nil, errChannelNotAllowed
+	}
 	txn, err := s.resolvePreauthTxnAny(ctx, preauthToken)
 	if err != nil {
 		return nil, err
 	}
-	if txn.Purpose == "login_mfa" || txn.Purpose == "password_reset" {
-		if !txn.PasswordVerified {
-			return nil, errPreauthInvalid
-		}
+	if txn.Purpose == "login_mfa" && txn.PasswordVerifiedAt == nil {
+		return nil, errPreauthInvalid
 	}
 	identity, err := s.loadIdentity(ctx, txn.UserID)
 	if err != nil {
 		return nil, err
 	}
-
-	// Resolve the default channel from the active challenge (the code's
-	// current transport) when the caller did not choose one.
-	current, err := s.activeChallenge(ctx, txn.ID)
-	if err != nil {
-		return nil, err
-	}
-	if channel == "" {
-		if current != nil {
-			channel = current.Channel
-		} else {
-			switch txn.Purpose {
-			case "email_change", "phone_change":
-				channel = pendingDestinationChannel(txn)
-			default:
-				if chans := MFAChannels(identity); len(chans) > 0 {
-					channel = chans[0]
-				}
-			}
-		}
-	}
-	if channel != "email" && channel != "whatsapp" {
-		return nil, apperrors.RequestInvalid().WithMessage("Choose email or WhatsApp.")
-	}
-	// Purpose-aware delivery enforcement (mandate): a NEW-contact ownership
-	// proof (email change, phone change) is deliverable ONLY to the pending
-	// NEW contact — a request for any other transport fails with the stable
-	// machine error OTP_CHANNEL_NOT_ALLOWED. The browser hides the button;
-	// the backend owns the decision (a direct API request can never bypass
-	// it). Identity verification (login/reset/step-up) accepts any verified
-	// transport and re-delivers the SAME active code.
-	if err := validateChannelForPurpose(txn.Purpose, channel); err != nil {
-		return nil, err
-	}
-
-	destination, ok := sendDestination(txn, identity, channel)
+	destination, ok := sendDestination(txn, identity)
 	if !ok {
-		return nil, apperrors.New("OTP_CHANNEL_UNAVAILABLE", 400, apperrors.CategoryAuthentication,
-			"That delivery method is not available for your account.")
+		// The destination the transaction was opened against is no
+		// longer valid on the account (e.g. a reset/recovery transaction
+		// whose email is no longer verified).
+		return nil, errPreauthInvalid
 	}
 
-	ch, err := s.deliverCode(ctx, txn, channel, destination, maskedDestination(channel, destination), mintFreshFor(txn, current, channel))
+	ch, err := s.deliverCode(ctx, txn, destination)
 	if err != nil {
 		return nil, err
 	}
-	// Telemetry distinction: re-delivering the still-active code through
-	// an additional transport vs a first/new code.
-	if current != nil && current.ID == ch.ID {
-		s.audit(ctx, txn.UserID, "auth.code_resent", "user", txn.UserID,
-			map[string]string{"channel": channel, "purpose": txn.Purpose})
-	} else {
-		s.audit(ctx, txn.UserID, "auth.code_sent", "user", txn.UserID,
-			map[string]string{"channel": channel, "purpose": txn.Purpose})
-	}
-	return s.challengeStatusShape(ctx, ch, identity, txn.Purpose, txn.ExpiresAt), nil
+	// Telemetry distinction: re-delivering the still-active code vs a
+	// first/new code.
+	s.audit(ctx, txn.UserID, "auth.code_sent", "user", txn.UserID,
+		map[string]string{"purpose": txn.Purpose})
+	return s.challengeStatusShape(ctx, ch, txn.Purpose, txn), nil
 }
 
-// sendDestination resolves the delivery destination for a channel by the
-// transaction's purpose (server-side only — the browser never supplies a
-// destination).
-func sendDestination(txn *preauthTxn, identity AccountIdentity, channel string) (string, bool) {
+// sendDestination resolves the delivery destination for the
+// transaction's purpose (server-side only — the browser never supplies
+// a destination):
+//   - login_mfa / password_reset / step_up: the account's VERIFIED email;
+//   - onboarding: the account's CONFIGURED email (proving it is the
+//     point of the flow);
+//   - email_change: the exact pending replacement address awaiting
+//     proof.
+func sendDestination(txn *preauthTxn, identity AccountIdentity) (string, bool) {
 	switch txn.Purpose {
 	case "email_change":
-		if channel != "email" || txn.PendingDestination == nil || *txn.PendingDestination == "" {
-			return "", false
-		}
-		return *txn.PendingDestination, true
-	case "phone_change":
-		if channel != "whatsapp" || txn.PendingDestination == nil || *txn.PendingDestination == "" {
+		if txn.PendingDestination == nil || *txn.PendingDestination == "" {
 			return "", false
 		}
 		return *txn.PendingDestination, true
 	case "onboarding":
-		// The CONFIGURED contacts (verification is the point of the flow).
-		switch channel {
-		case "email":
-			return identity.Email, identity.Email != ""
-		case "whatsapp":
-			return identity.PhoneNumber, identity.PhoneNumber != ""
-		}
-		return "", false
+		return identity.Email, identity.Email != ""
 	default:
-		// login_mfa / password_reset / step_up: VERIFIED contacts only.
-		return channelDestination(identity, channel)
+		return identity.Email, identity.EmailVerified
 	}
 }
 
-// pendingDestinationChannel names the fixed channel of a contact-change
-// transaction's pending destination.
-func pendingDestinationChannel(txn *preauthTxn) string {
-	if txn.Purpose == "phone_change" {
-		return "whatsapp"
-	}
-	return "email"
-}
-
-// PreauthStatus is the safe resume surface for the browser.
+// PreauthStatus is the safe resume surface for the browser: purpose,
+// stage, the masked email destination, the AUTHORITATIVE challenge
+// expiry, the transaction expiry, resend availability, and the next
+// valid operation — nothing else.
 type PreauthStatus struct {
-	Purpose           string                 `json:"purpose"`
-	Stage             string                 `json:"stage"`
-	Channel           string                 `json:"channel,omitempty"`
-	DestinationMask   string                 `json:"destinationMask,omitempty"`
-	Channels          []string               `json:"channels,omitempty"`
-	DeliveredTo       []DeliveredDestination `json:"deliveredTo,omitempty"`
-	ResendAvailableAt *time.Time             `json:"resendAvailableAt,omitempty"`
-	ExpiresAt         time.Time              `json:"expiresAt"`
-	NextStep          string                 `json:"nextStep"`
+	Purpose              string     `json:"purpose"`
+	Stage                string     `json:"stage"`
+	DestinationMask      string     `json:"destinationMask,omitempty"`
+	ChallengeExpiresAt   *time.Time `json:"challengeExpiresAt,omitempty"`
+	TransactionExpiresAt time.Time  `json:"transactionExpiresAt"`
+	ResendAvailableAt    *time.Time `json:"resendAvailableAt,omitempty"`
+	NextStep             string     `json:"nextStep"`
 }
 
 // PreauthStatus resolves the current preauth state from the cookie (any
@@ -530,61 +392,35 @@ func (s *Service) PreauthStatus(ctx context.Context, preauthToken string) (*Prea
 		return nil, err
 	}
 	status := &PreauthStatus{
-		Purpose:   txn.Purpose,
-		ExpiresAt: txn.ExpiresAt,
-		NextStep:  OnboardingNextStep(DeriveAccountState(identity)),
+		Purpose:              txn.Purpose,
+		TransactionExpiresAt: txn.ExpiresAt,
+		NextStep:             OnboardingNextStep(DeriveAccountState(identity)),
 	}
 	if ch, _ := s.activeChallenge(ctx, txn.ID); ch != nil {
 		status.Stage = "otp"
-		status.Channel = ch.Channel
 		status.DestinationMask = ch.DestinationMask
-		status.DeliveredTo = s.deliveredTransports(ctx, ch.ID)
-		resendAt := ch.CreatedAt.Add(s.otp.ResendCooldown)
-		status.ResendAvailableAt = &resendAt
+		status.ChallengeExpiresAt = &ch.ExpiresAt
+		if resendAt := s.resendAvailableAt(ctx, txn.ID); !resendAt.IsZero() {
+			status.ResendAvailableAt = &resendAt
+		}
 	} else {
 		status.Stage = "start"
 	}
-	// The channels a code may be delivered through for this purpose (the
-	// purpose-aware delivery rule — see allowedChannelsForPurpose). The
-	// browser renders "Send code to …" only for these.
-	status.Channels = allowedChannelsForPurpose(txn.Purpose, identity)
 	return status, nil
-}
-
-// resolvePreauthTxnAny resolves a live transaction of any purpose.
-func (s *Service) resolvePreauthTxnAny(ctx context.Context, rawToken string) (*preauthTxn, error) {
-	var txn preauthTxn
-	err := s.pool.QueryRow(ctx, `
-                SELECT id, user_id, purpose,
-                       (password_verified_at IS NOT NULL), sends_used, expires_at,
-                       completed_at, cancelled_at, pending_destination
-                  FROM public.auth_transactions
-                 WHERE token_digest = $1`,
-		preauthDigest(rawToken)).Scan(
-		&txn.ID, &txn.UserID, &txn.Purpose, &txn.PasswordVerified, &txn.SendsUsed,
-		&txn.ExpiresAt, &txn.CompletedAt, &txn.CancelledAt, &txn.PendingDestination)
-	if err == pgx.ErrNoRows {
-		return nil, errPreauthInvalid
-	}
-	if err != nil {
-		return nil, apperrors.InternalError().WithCause(err)
-	}
-	if txn.CompletedAt.Valid || txn.CancelledAt.Valid || !time.Now().Before(txn.ExpiresAt) {
-		return nil, errPreauthInvalid
-	}
-	return &txn, nil
 }
 
 // ── Password reset via OTP (no links) ────────────────────────────────────
 
 // ForgotPasswordStart is enumeration-resistant: the response is uniform
 // whether the email resolves, the account is eligible, or the delivery
-// fails — the OTP flows only to the VERIFIED stored contact of a resolved
-// eligible account. It returns the raw preauth token when a reset
-// transaction actually opened ("" otherwise — the handler then sets a
-// random DECOY cookie so Set-Cookie presence never discloses account
-// existence to an HTTP-level prober). The account is identified by EMAIL
-// ONLY (a phone number is never a forgot-password identity).
+// fails — the OTP flows only to the VERIFIED stored email of a resolved
+// eligible account (only the verified account email may authorize
+// password recovery; proving email ownership is a DIFFERENT proof from
+// knowing the password — the reset transaction carries NO password
+// proof). It returns the raw preauth token when a reset transaction
+// actually opened ("" otherwise — the handler then sets a random DECOY
+// cookie so Set-Cookie presence never discloses account existence to an
+// HTTP-level prober). The account is identified by EMAIL ONLY.
 func (s *Service) ForgotPasswordStart(ctx context.Context, rawEmail, ip, userAgent string) (string, error) {
 	emailAddr := normalizeEmail(rawEmail)
 	if emailAddr == "" || !strings.Contains(emailAddr, "@") {
@@ -604,19 +440,14 @@ func (s *Service) ForgotPasswordStart(ctx context.Context, rawEmail, ip, userAge
 	if err != nil {
 		return "", err
 	}
-	if !identity.EmailVerified && !(identity.PhoneNumber != "" && identity.PhoneVerified) {
-		return "", nil // no verified contact → uniform
+	if !identity.EmailVerified {
+		return "", nil // only the verified email authorizes recovery — uniform
 	}
-	raw, txn, err := s.createPreauthTxn(ctx, user.ID, "password_reset", ip, userAgent)
+	raw, txn, err := s.createPreauthTxn(ctx, user.ID, "password_reset", ip, userAgent, "")
 	if err != nil {
 		return "", err
 	}
-	if err := s.markPasswordVerified(ctx, txn.ID); err != nil {
-		return "", err
-	}
-	channels := MFAChannels(identity)
-	destination, _ := channelDestination(identity, channels[0])
-	if _, err := s.deliverCode(ctx, txn, channels[0], destination, maskedDestination(channels[0], destination), false); err != nil {
+	if _, err := s.deliverCode(ctx, txn, identity.Email); err != nil {
 		// Delivery failure must not disclose account existence — uniform
 		// success; the user retries.
 		s.log.Warn("password-reset OTP delivery failed (uniform response)", "cause", err.Error())
@@ -625,17 +456,23 @@ func (s *Service) ForgotPasswordStart(ctx context.Context, rawEmail, ip, userAge
 	return raw, nil
 }
 
-// ResetPasswordWithOTP completes the reset: verify the OTP from the
-// preauth cookie, write the new Argon2id password, revoke ALL sessions.
+// ResetPasswordWithOTP completes the reset. The proposed password is
+// VALIDATED (and its Argon2id hash prepared outside any lock) BEFORE the
+// OTP is consumed — an invalid password proposal never destroys the
+// recovery authorization. The proof consumption and the protected
+// mutation run in ONE database transaction:
+//
+//	validate + consume the OTP (bound to the exact verified email),
+//	update the password + credential lifecycle metadata,
+//	revoke every session,
+//	cancel every other live authentication transaction of the user
+//	(the superseded login and recovery proofs).
+//
+// A genuine database failure rolls the whole thing back — the recovery
+// authorization survives a failed attempt.
 func (s *Service) ResetPasswordWithOTP(ctx context.Context, preauthToken, code, newPassword string) error {
 	txn, err := s.resolvePreauthTxn(ctx, preauthToken, "password_reset")
 	if err != nil {
-		return err
-	}
-	if !txn.PasswordVerified {
-		return errPreauthInvalid
-	}
-	if _, err := s.verifyChallenge(ctx, txn, code); err != nil {
 		return err
 	}
 	if err := ValidateNewPassword(newPassword); err != nil {
@@ -645,7 +482,16 @@ func (s *Service) ResetPasswordWithOTP(ctx context.Context, preauthToken, code, 
 	if err != nil {
 		return apperrors.InternalError().WithCause(err)
 	}
-	err = s.pool.WithTransaction(ctx, func(tx pgx.Tx) error {
+	identity, err := s.loadIdentity(ctx, txn.UserID)
+	if err != nil {
+		return err
+	}
+	if !identity.EmailVerified || identity.Status != "active" {
+		// Only a verified ACTIVE account may complete a recovery (a block
+		// that lands mid-transaction freezes the outstanding proof).
+		return errPreauthInvalid
+	}
+	_, err = s.consumeChallengeTx(ctx, txn, code, identity.Email, false, func(tx pgx.Tx, ch *authChallenge) error {
 		tag, err := tx.Exec(ctx, `
                         UPDATE public.users
                            SET password_hash = $1, password_algo = 'argon2id', password_updated_at = now()
@@ -656,14 +502,19 @@ func (s *Service) ResetPasswordWithOTP(ctx context.Context, preauthToken, code, 
 		if tag.RowsAffected() != 1 {
 			return apperrors.InternalError().WithDetail("reason", "password row not updated")
 		}
-		_, err = tx.Exec(ctx, `
+		if _, err := tx.Exec(ctx, `
                         UPDATE public.app_sessions
                            SET revoked_at = now(), revoked_reason = 'password_reset'
-                         WHERE user_id = $1 AND revoked_at IS NULL`, txn.UserID)
-		return err
+                         WHERE user_id = $1 AND revoked_at IS NULL`, txn.UserID); err != nil {
+			return err
+		}
+		// Superseded proofs: every other live transaction (login
+		// authorizations, any onboarding continuation) is cancelled with
+		// the password change.
+		return cancelLiveTxnsTx(ctx, tx, txn.UserID, txn.ID, "password_superseded")
 	})
 	if err != nil {
-		return apperrors.InternalError().WithCause(err)
+		return err
 	}
 	s.audit(ctx, txn.UserID, "auth.password_reset_completed", "user", txn.UserID, nil)
 	return nil

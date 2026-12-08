@@ -32,10 +32,6 @@ export interface TemplateManifestEntry {
   variables: TemplateVariableSpec[];
   footer: string;
   hasPayButton: boolean;
-  /** AUTHENTICATION-category only: Meta's OTP (COPY_CODE) button. */
-  hasOtpButton?: boolean;
-  /** Button label (≤25 chars). Required when hasOtpButton is true. */
-  otpButtonText?: string;
 }
 
 /** sharedConstants block of the manifest (creation-time facts this tool needs). */
@@ -74,7 +70,7 @@ export const DEFAULT_MANIFEST_PATH = fileURLToPath(
 // fails loudly here instead of as a cryptic Meta rejection.
 const META_TEMPLATE_NAME_PATTERN = /^[a-z0-9_]+$/;
 const META_TEMPLATE_NAME_MAX = 512;
-const CREATABLE_CATEGORIES = new Set(["AUTHENTICATION", "MARKETING", "UTILITY"]);
+const CREATABLE_CATEGORIES = new Set(["MARKETING", "UTILITY"]);
 const MAX_BODY_CHARS = 1024;
 const MAX_FOOTER_CHARS = 60;
 const MAX_QUICK_REPLY_TEXT_CHARS = 25;
@@ -167,7 +163,7 @@ function validateEntry(
   if (category === null) {
     ok = false;
   } else if (!CREATABLE_CATEGORIES.has(category)) {
-    errors.push(`${where}.category must be one of AUTHENTICATION, MARKETING, UTILITY (Meta creatable categories; got "${category}")`);
+    errors.push(`${where}.category must be one of MARKETING, UTILITY (Meta creatable categories; got "${category}")`);
     ok = false;
   }
 
@@ -223,44 +219,6 @@ function validateEntry(
     }
   }
 
-  // hasOtpButton is optional; default false. Mutually
-  // exclusive with hasPayButton and reserved for AUTHENTICATION.
-  let hasOtpButton = false;
-  if (raw.hasOtpButton !== undefined) {
-    if (typeof raw.hasOtpButton !== "boolean") {
-      errors.push(`${where}.hasOtpButton must be a boolean`);
-      ok = false;
-    } else {
-      hasOtpButton = raw.hasOtpButton;
-    }
-  }
-  if (hasOtpButton && hasPayButton) {
-    errors.push(`${where}: hasOtpButton and hasPayButton are mutually exclusive`);
-    ok = false;
-  }
-  if (hasOtpButton && category !== "AUTHENTICATION") {
-    errors.push(`${where}.hasOtpButton requires category AUTHENTICATION`);
-    ok = false;
-  }
-  let otpButtonText: string | undefined;
-  if (raw.otpButtonText !== undefined) {
-    if (typeof raw.otpButtonText !== "string") {
-      errors.push(`${where}.otpButtonText must be a string`);
-      ok = false;
-    } else {
-      otpButtonText = raw.otpButtonText;
-    }
-  }
-  if (hasOtpButton) {
-    if (!otpButtonText || otpButtonText.trim() === "") {
-      errors.push(`${where}.otpButtonText is required when hasOtpButton is true`);
-      ok = false;
-    } else if (otpButtonText.length > 25) {
-      errors.push(`${where}.otpButtonText must be at most 25 characters`);
-      ok = false;
-    }
-  }
-
   // version is optional; default 1.
   let version = 1;
   if (raw.version !== undefined) {
@@ -288,9 +246,6 @@ function validateEntry(
 
   if (!ok || logicalKey === null || metaTemplateName === null || language === null || category === null || body === null) {
     return null;
-  }
-  if (hasOtpButton) {
-    return { logicalKey, metaTemplateName, version, language, category, body, variables, footer, hasPayButton, hasOtpButton, otpButtonText };
   }
   return { logicalKey, metaTemplateName, version, language, category, body, variables, footer, hasPayButton };
 }

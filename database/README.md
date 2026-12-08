@@ -3,10 +3,8 @@
 The canonical migration chain and database documentation for FUSION ONE.
 
 - **TEST** (Supabase project `egdrnhtmclvhsfjvhyam`) carries the full chain
-  `0001–0071` (0070–0071 pending application — the admin credential is
-  currently unavailable; see `IMPLEMENTATION_PROGRESS.md`) — the live
-  application state (the Go server refuses to boot below the required
-  schema version gate).
+  `0001–0074` (applied in order through tools/apply.ts; the Go server's
+  required schema version is `0074_link_free_alert_outbox.sql`).
 - **One canonical process** (REARCH-3): `database/migrations/` is the sole
   authoritative SQL migration history. There is no second production
   schema tree, no parallel restore path, and no production-migration
@@ -102,14 +100,44 @@ database/
                        #   FK joins) and the retirement of
                        #   public.analytics_workspace (0058 remains immutable
                        #   history; the closing-snapshot RPC is kept — the
-                       #   compact frozen-position read). Pending application
-                       #   (the admin credential is currently unavailable).
+                       #   compact frozen-position read).
+    0072               # RESEND EMAIL OUTBOX: the template-based durable
+                       #   alert_email_deliveries intent (claim fencing,
+                       #   exhaustion-aware retry, the 24h idempotency-window
+                       #   discipline, payload immutability) and the auth
+                       #   delivery reservation states ('sending').
+    0073               # EMAIL-ONLY AUTHENTICATION: phone_number becomes
+                       #   ordinary profile text (phone_verified_at /
+                       #   preferred_mfa_channel + the phone uniqueness and
+                       #   shape-security constraints retired);
+                       #   transaction-scoped email-ownership proofs
+                       #   (verified_destination/verified_at), step_up/
+                       #   email_change session binding
+                       #   (initiating_session_id), the exact challenge
+                       #   destination binding, the one-live-per-(user,purpose)
+                       #   partial unique index, and the cutover (live
+                       #   transactions cancelled, WhatsApp-MFA sessions
+                       #   revoked, recent-verification cleared; historical
+                       #   evidence preserved).
+    0074               # LINK-FREE ALERT OUTBOX: the immutable first-attempt
+                       #   idempotency anchor (first_attempted_at) + the
+                       #   uncertainty latch (uncertain_attempt) with the
+                       #   truthful accepted/failed/pending/quarantined
+                       #   outcome vocabulary (accepted_at), the no-arg
+                       #   enqueue_due_user_setup_emails() (system-alert
+                       #   TITLE/MESSAGE admin oversight), and the safe
+                       #   conversion of existing intents to the six
+                       #   link-free template contracts.
   tools/               # the canonical migration + TEST-fixture tooling ONLY:
                        #   apply.ts (the runner), reset-test.ts,
                        #   seed-test-baseline.ts, staff-user-fixture.ts,
                        #   owner-password-reset.ts, job-terminal.ts,
                        #   baseline-check.ts, set-role-password.ts,
-                       #   probe-claimer.ts, probe-pooler-role.ts, r2-verify.ts
+                       #   probe-claimer.ts, probe-pooler-role.ts, r2-verify.ts,
+                       #   supabase-platform-shim.sql (the local/CI platform
+                       #   emulation), verify-forward-0072.ts +
+                       #   verify-forward-0073-0074.ts (the isolated
+                       #   forward-migration verification harnesses)
                        #   (the point-in-time prodreconc/drill/message-tests
                        #   runbook tools were deleted with the parallel
                        #   trees at REARCH-3; git history preserves them)

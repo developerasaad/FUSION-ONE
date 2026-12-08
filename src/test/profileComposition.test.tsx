@@ -3,28 +3,32 @@
 
 /**
  * ProfilePage — the divided two-card composition + feature-ownership
- * contract:
+ * contract (email-only authentication):
  *
  *   - TWO side-by-side cards, TOP-ALIGNED at NATURAL height: "Account"
  *     (Name — with the role pill at the ROW'S RIGHT EDGE (the trailing
- *     state slot, like the Verified pill), Email, WhatsApp — the email
- *     appears exactly ONCE on the page) and "Security"
- *     (Password, Verification method with its compact inline toggle,
- *     Signed-in devices). The merged "Account & security" rectangle is
- *     gone; the grid top-aligns the pair and NEVER stretches a card to
- *     its neighbour's height (items-start, no h-full, no flex-grow rows —
- *     stretched cards strand dead space); the Role NEVER occupies its own
- *     row;
+ *     state slot, like the Verified pill), Email, and the ordinary
+ *     optional Phone — the email appears exactly ONCE on the page) and
+ *     "Security" (Password, Signed-in devices — the Verification-method
+ *     row and its preference toggle are GONE). The merged "Account &
+ *     security" rectangle is gone; the grid top-aligns the pair and NEVER
+ *     stretches a card to its neighbour's height (items-start, no h-full,
+ *     no flex-grow rows — stretched cards strand dead space); the Role
+ *     NEVER occupies its own row;
+ *   - the phone number is ordinary optional profile TEXT: no verification
+ *     badge, no OTP dialog, no manage action — it is read/edited/cleared
+ *     through the "Edit profile" modal (name + phone), which submits ONLY
+ *     the changed fields (phoneNumber:'' clears);
  *   - Team & access is a separate, full-width card below that carries the
  *     user LIST INLINE (count + one row per user, each row with a role
  *     pill and a "Manage" button — no 3-dot icon, NO search). The header
  *     action is "Add user". The dialogs handle the focused actions only
  *     (Add user / per-user details, request-driven and mount-fresh);
  *   - every change stays dialog-based (Edit profile, Change email,
- *     Manage WhatsApp number, Change password, Manage devices).
+ *     Change password, Manage devices).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, within } from '@testing-library/react'
+import { render, screen, fireEvent, within, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ProfilePage from '@/pages/profile/ProfilePage'
@@ -41,14 +45,14 @@ const defaultContacts = {
   email: 'owner@example.com',
   emailVerified: true,
   phoneNumber: '+919876543210',
-  phoneVerified: true,
-  preferredMfaChannel: 'email',
   verificationFresh: true,
 }
 const contactsMock = vi.hoisted(() => ({
   data: null as unknown,
   isLoading: false,
+  refetch: vi.fn(),
 }))
+const updateOwnProfileMock = vi.hoisted(() => vi.fn())
 const usersMock = vi.hoisted(() => ({
   data: [
     {
@@ -57,6 +61,8 @@ const usersMock = vi.hoisted(() => ({
       displayName: 'Wamiq',
       userType: 'owner',
       state: 'ready',
+      hasPassword: true,
+      emailVerified: true,
       lastSignInAt: null,
     },
     {
@@ -64,7 +70,9 @@ const usersMock = vi.hoisted(() => ({
       email: 'user2@example.com',
       displayName: 'Ravi',
       userType: 'user',
-      state: 'pending_verification',
+      state: 'email_verification_required',
+      hasPassword: false,
+      emailVerified: false,
       lastSignInAt: null,
     },
   ],
@@ -87,7 +95,10 @@ vi.mock('@/features/auth/api', () => ({
 
 vi.mock('@/features/profile/display-name', () => ({
   validateDisplayName: (v: string) => (v.trim() ? { valid: true } : { valid: false, message: 'Required' }),
-  updateOwnDisplayName: vi.fn(async () => ({ ok: true })),
+}))
+
+vi.mock('@/features/profile/api', () => ({
+  updateOwnProfile: updateOwnProfileMock,
 }))
 
 vi.mock('@/features/users/api', () => ({
@@ -104,9 +115,6 @@ vi.mock('@/features/auth/SecurityDialogs', () => ({
     isOpen ? <div data-testid="email-dialog" /> : null,
   ChangePasswordDialog: ({ isOpen }: { isOpen: boolean }) =>
     isOpen ? <div data-testid="password-dialog" /> : null,
-  PhoneDialog: ({ isOpen }: { isOpen: boolean }) =>
-    isOpen ? <div data-testid="phone-dialog" /> : null,
-  PreferenceToggle: () => <div data-testid="preference-toggle" />,
   SessionsDialog: ({ isOpen }: { isOpen: boolean }) =>
     isOpen ? <div data-testid="sessions-dialog" /> : null,
 }))
@@ -149,6 +157,8 @@ function teamCard() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  updateOwnProfileMock.mockReset()
+  updateOwnProfileMock.mockResolvedValue({ ok: true })
   sessionMock.isOwner = true
   contactsMock.isLoading = false
   contactsMock.data = defaultContacts
@@ -166,14 +176,19 @@ describe('ProfilePage — divided Account + Security cards', () => {
     expect(document.querySelectorAll('section')).toHaveLength(3)
   })
 
-  it('the Account card carries Name, Email and WhatsApp — the role rides the Name row at its right edge, never its own row', () => {
+  it('the Account card carries Name, Email and the ordinary Phone — the role rides the Name row at its right edge, never its own row', () => {
     renderPage()
     const account = screen.getByText('Account').closest('section') as HTMLElement
     expect(within(account).getByText('Name')).toBeTruthy()
     // THE deduplication contract: one Email row on the whole page (the
     // old Account + Security cards each had one).
     expect(screen.getAllByText('Email').length).toBe(1)
-    expect(within(account).getByText('WhatsApp')).toBeTruthy()
+    expect(within(account).getByText('Phone')).toBeTruthy()
+    expect(screen.getByText('+919876543210')).toBeTruthy()
+    // The phone number is ORDINARY TEXT: the email carries the ONE
+    // verification badge on the page; the phone row carries none.
+    expect(screen.getAllByText('Verified').length).toBe(1)
+    expect(screen.queryByText('Not verified')).toBeNull()
     // The Role ROW is gone — the label no longer exists anywhere.
     expect(screen.queryByText('Role')).toBeNull()
     // The role pill sits in the SAME row as the name — at the row's
@@ -184,14 +199,12 @@ describe('ProfilePage — divided Account + Security cards', () => {
     expect(row?.textContent).toContain('Wamiq')
   })
 
-  it('the Security card carries Password, Verification method and Signed-in devices', () => {
+  it('the Security card carries Password and Signed-in devices — the Verification-method row and its toggle are GONE', () => {
     renderPage()
     expect(screen.getByText('Password')).toBeTruthy()
-    expect(screen.getByText('Verification method')).toBeTruthy()
     expect(screen.getByText('Signed-in devices')).toBeTruthy()
-    // The compact verification-method toggle rides the row (rendered
-    // inline, in front of its text).
-    expect(screen.getByTestId('preference-toggle')).toBeTruthy()
+    expect(screen.queryByText('Verification method')).toBeNull()
+    expect(screen.queryByTestId('preference-toggle')).toBeNull()
   })
 
   it('renders the pair side by side, TOP-ALIGNED at natural height (no card stretches)', () => {
@@ -236,6 +249,10 @@ describe('ProfilePage — Team & access (the list lives in the section)', () => 
     // The list itself renders INLINE — one row per managed user.
     expect(within(card).getAllByTestId('user-row')).toHaveLength(2)
     expect(within(card).getByText('Ravi')).toBeTruthy()
+    // A passwordless unverified invite shows "Setup pending" (the whole
+    // setup is still owed); the "Email verification needed" wording is
+    // reserved for accounts that already have a password.
+    expect(within(card).getByText('Setup pending')).toBeTruthy()
     // Each row ends in a "Manage" button — the 3-dot icon is gone.
     expect(within(card).getAllByRole('button', { name: /Manage / })).toHaveLength(2)
     // The header action is "Add user"; "Manage users" is gone (the list
@@ -276,48 +293,127 @@ describe('ProfilePage — dialogs stay dialog-based', () => {
     expect(screen.getByRole('dialog', { name: 'Edit profile' })).toBeTruthy()
   })
 
-  it('each row action opens its focused dialog', () => {
+  it('each remaining row action opens its focused dialog (the phone row carries NO dialog action)', () => {
     renderPage()
-    // Email / WhatsApp / Password / Devices each open their dialog.
+    // Email / Password / Devices each open their dialog.
     fireEvent.click(screen.getByRole('button', { name: 'Change email' }))
     expect(screen.getByTestId('email-dialog')).toBeTruthy()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Manage WhatsApp number' }))
-    expect(screen.getByTestId('phone-dialog')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Change password' }))
     expect(screen.getByTestId('password-dialog')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Manage signed-in devices' }))
     expect(screen.getByTestId('sessions-dialog')).toBeTruthy()
+
+    // The ordinary Phone row has no manage/change action and no phone
+    // dialog surface anywhere.
+    expect(screen.queryByTestId('phone-dialog')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Manage WhatsApp/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Add WhatsApp/i })).toBeNull()
+  })
+})
+
+describe('ProfilePage — Edit profile (name + ordinary phone)', () => {
+  function openEdit() {
+    fireEvent.click(screen.getByRole('button', { name: /Edit profile/ }))
+    const dialog = screen.getByRole('dialog', { name: 'Edit profile' })
+    const name = within(dialog).getByLabelText(/Name/) as HTMLInputElement
+    const phone = within(dialog).getByLabelText(/Phone/i) as HTMLInputElement
+    return { dialog, name, phone }
+  }
+
+  it('carries BOTH fields prefilled (name from the session, phone from contacts)', () => {
+    renderPage()
+    const { name, phone } = openEdit()
+    expect(name.value).toBe('Wamiq')
+    expect(phone.value).toBe('+919876543210')
+  })
+
+  it('editing ONLY the phone submits only the phone field (omitted fields keep their values)', async () => {
+    renderPage()
+    const { phone } = openEdit()
+    fireEvent.change(phone, { target: { value: '+919111222333' } })
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole('dialog', { name: 'Edit profile' })).getByRole('button', { name: 'Save' }))
+    })
+    await vi.waitFor(() => expect(updateOwnProfileMock).toHaveBeenCalledTimes(1))
+    expect(updateOwnProfileMock).toHaveBeenCalledWith({ phoneNumber: '+919111222333' })
+  })
+
+  it('clearing the phone submits phoneNumber:"" (the clear semantics)', async () => {
+    renderPage()
+    const { phone } = openEdit()
+    fireEvent.change(phone, { target: { value: '' } })
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole('dialog', { name: 'Edit profile' })).getByRole('button', { name: 'Save' }))
+    })
+    await vi.waitFor(() => expect(updateOwnProfileMock).toHaveBeenCalledTimes(1))
+    expect(updateOwnProfileMock).toHaveBeenCalledWith({ phoneNumber: '' })
+  })
+
+  it('editing ONLY the name submits only the display name', async () => {
+    renderPage()
+    const { name } = openEdit()
+    fireEvent.change(name, { target: { value: 'Wamiq Khan' } })
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole('dialog', { name: 'Edit profile' })).getByRole('button', { name: 'Save' }))
+    })
+    await vi.waitFor(() => expect(updateOwnProfileMock).toHaveBeenCalledTimes(1))
+    expect(updateOwnProfileMock).toHaveBeenCalledWith({ displayName: 'Wamiq Khan' })
+  })
+
+  it('editing BOTH fields submits both together', async () => {
+    renderPage()
+    const { name, phone } = openEdit()
+    fireEvent.change(name, { target: { value: 'Wamiq Khan' } })
+    fireEvent.change(phone, { target: { value: '+919000111222' } })
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole('dialog', { name: 'Edit profile' })).getByRole('button', { name: 'Save' }))
+    })
+    await vi.waitFor(() => expect(updateOwnProfileMock).toHaveBeenCalledTimes(1))
+    expect(updateOwnProfileMock).toHaveBeenCalledWith({
+      displayName: 'Wamiq Khan',
+      phoneNumber: '+919000111222',
+    })
+  })
+
+  it('a failed update keeps the dialog open with the mapped message', async () => {
+    updateOwnProfileMock.mockResolvedValueOnce({ ok: false, message: 'Phone numbers are limited to 32 characters.' })
+    renderPage()
+    const { phone } = openEdit()
+    fireEvent.change(phone, { target: { value: '+919111222333' } })
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole('dialog', { name: 'Edit profile' })).getByRole('button', { name: 'Save' }))
+    })
+    expect(await screen.findByText('Phone numbers are limited to 32 characters.')).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'Edit profile' })).toBeTruthy()
   })
 })
 
 describe('ProfilePage — loading stability (no collapse-then-expand)', () => {
-  it('renders all six rows + skeleton atoms while the contacts read pends', () => {
+  it('renders all five rows + skeleton atoms while the contacts read pends', () => {
     contactsMock.isLoading = true
     contactsMock.data = null
     renderPage()
-    // All six row labels render from frame 1 (static chrome — never a
-    // whole-card spinner): Name, Email, WhatsApp in the Account card;
-    // Password, Verification method, Signed-in devices in the Security
-    // card. There is no Role row — the role pill rides the Name row.
+    // All five row labels render from frame 1 (static chrome — never a
+    // whole-card spinner): Name, Email, Phone in the Account card;
+    // Password, Signed-in devices in the Security card. There is no Role
+    // row (the role pill rides the Name row) and NO Verification-method
+    // row.
     expect(screen.getByText('Name')).toBeTruthy()
     expect(screen.getAllByText('Email').length).toBe(1)
-    expect(screen.getByText('WhatsApp')).toBeTruthy()
+    expect(screen.getByText('Phone')).toBeTruthy()
     expect(screen.getByText('Password')).toBeTruthy()
-    expect(screen.getByText('Verification method')).toBeTruthy()
+    expect(screen.queryByText('Verification method')).toBeNull()
     expect(screen.getByText('Signed-in devices')).toBeTruthy()
     // The contact-driven value atoms are skeleton placeholders (they
-    // reserve the final space); the toggle is NOT rendered while pending.
+    // reserve the final space); the preference toggle NEVER renders.
     expect(document.querySelectorAll('.skeleton-bar').length).toBeGreaterThan(0)
     expect(screen.queryByTestId('preference-toggle')).toBeNull()
-    // The contact-driven actions stay rendered as REAL disabled buttons
+    // The contact-driven action stays rendered as a REAL disabled button
     // (never hidden, never skeleton-shaped).
     const changeEmail = screen.getByRole('button', { name: 'Change email' }) as HTMLButtonElement
     expect(changeEmail.disabled).toBe(true)
-    const manageWhatsApp = screen.getByRole('button', { name: 'Manage WhatsApp number' }) as HTMLButtonElement
-    expect(manageWhatsApp.disabled).toBe(true)
     // The static rows' actions are enabled from frame 1.
     const changePassword = screen.getByRole('button', { name: 'Change password' }) as HTMLButtonElement
     expect(changePassword.disabled).toBe(false)

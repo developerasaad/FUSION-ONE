@@ -33,14 +33,15 @@ import (
 
 // Service implements user management.
 type Service struct {
-	pool      *database.Pool
-	mail      email.Sender
-	appOrigin string
+	pool *database.Pool
+	mail email.Sender
 }
 
-// NewService creates the user management service.
-func NewService(pool *database.Pool, mail email.Sender, appOrigin string) *Service {
-	return &Service{pool: pool, mail: mail, appOrigin: appOrigin}
+// NewService creates the user management service (the canonical email
+// sender; no application origin — the link-free template contracts
+// carry no URLs anywhere).
+func NewService(pool *database.Pool, mail email.Sender) *Service {
+	return &Service{pool: pool, mail: mail}
 }
 
 // Record is the user list item.
@@ -53,7 +54,6 @@ type Record struct {
 	HasPassword   bool       `json:"hasPassword"`
 	EmailVerified bool       `json:"emailVerified"`
 	PhoneNumber   *string    `json:"phoneNumber"`
-	PhoneVerified bool       `json:"phoneVerified"`
 	CreatedAt     time.Time  `json:"createdAt"`
 	LastSignInAt  *time.Time `json:"lastSignInAt"`
 }
@@ -66,8 +66,7 @@ func (s *Service) List(ctx context.Context, actorID string) ([]Record, error) {
                 SELECT u.id, u.email, u.display_name, u.user_type, u.status,
                        (u.password_hash IS NOT NULL),
                        (u.email_verified_at IS NOT NULL),
-                       u.phone_number, (u.phone_verified_at IS NOT NULL),
-                       u.created_at,
+                       u.phone_number, u.created_at,
                        (SELECT max(a.created_at) FROM public.app_sessions a
                          WHERE a.user_id = u.id AND a.revoked_at IS NULL)
                   FROM public.users u
@@ -81,7 +80,7 @@ func (s *Service) List(ctx context.Context, actorID string) ([]Record, error) {
 	for rows.Next() {
 		var u Record
 		if err := rows.Scan(&u.ID, &u.Email, &u.DisplayName, &u.Role, &u.Status,
-			&u.HasPassword, &u.EmailVerified, &u.PhoneNumber, &u.PhoneVerified,
+			&u.HasPassword, &u.EmailVerified, &u.PhoneNumber,
 			&u.CreatedAt, &u.LastSignInAt); err != nil {
 			return nil, internal(err)
 		}
@@ -113,6 +112,16 @@ func (s *Service) Disable(ctx context.Context, actorID, targetID string) error {
 		_, err = tx.Exec(ctx, `
                         UPDATE public.app_sessions SET revoked_at = now(), revoked_reason = 'user_disabled'
                          WHERE user_id = $1 AND revoked_at IS NULL`, targetID)
+		if err != nil {
+			return err
+		}
+		// The blocked account's outstanding authentication transactions
+		// are cancelled in the SAME transaction — no in-flight OTP proof
+		// (login, recovery, onboarding continuation) outlives the block.
+		_, err = tx.Exec(ctx, `
+                        UPDATE public.auth_transactions
+                           SET cancelled_at = now(), completion_reason = 'account_blocked', updated_at = now()
+                         WHERE user_id = $1 AND completed_at IS NULL AND cancelled_at IS NULL`, targetID)
 		if err != nil {
 			return err
 		}
@@ -218,8 +227,9 @@ func (s *Service) RequestPasswordReset(ctx context.Context, actorID, targetID st
 	}
 
 	// Each notification is an INTENTIONAL new email (a fresh delivery
-	// identity — never a retry of an earlier send).
-	intent, intentErr := email.NewPasswordResetNotification(emailAddr, s.setupURL(), s.newDeliveryIdentity())
+	// identity — never a retry of an earlier send). The link-free
+	// published template owns the presentation.
+	intent, intentErr := email.NewPasswordResetNotification(emailAddr, s.newDeliveryIdentity())
 	if intentErr != nil {
 		return intentErr
 	}
@@ -256,11 +266,13 @@ var (
 
 // Provision creates a managed user for onboarding — one system, no URL
 // tokens of any kind. The user is created WITHOUT a password and WITHOUT
-// email/phone verification timestamps; the notification email points at
-// the STATIC /account-setup route where the user identifies themselves
-// and proves their contact through the OTP flow. One account per email:
-// duplicates get a clear conflict, never a silent re-provision (a lost
-// notification is recoverable through resend).
+// email verification; the notification email tells the recipient an
+// account was created and to open FUSION ONE to complete verification
+// and password setup (the link-free template owns the wording). One
+// account per email: duplicates get a clear conflict, never a silent
+// re-provision (a lost notification is recoverable through resend).
+// The optional phone number is ORDINARY PROFILE TEXT: no normalization
+// pipeline, no uniqueness, duplicates across accounts allowed.
 //
 // Database state and delivery are deliberately NOT one distributed
 // transaction: the user + audit rows commit first, then the notification
@@ -278,7 +290,7 @@ func (s *Service) Provision(ctx context.Context, actorID, rawEmail, rawPhone, ro
 		return apperrors.New("API_REQUEST_INVALID", 400, apperrors.CategoryValidation,
 			"Role must be 'owner' or 'user'.")
 	}
-	phone, err := normalizeProvisionPhone(rawPhone)
+	phone, err := normalizeProfilePhone(rawPhone)
 	if err != nil {
 		return err
 	}
@@ -301,16 +313,6 @@ func (s *Service) Provision(ctx context.Context, actorID, rawEmail, rawPhone, ro
 		}
 		if exists {
 			return alreadyExists()
-		}
-		if phone != "" {
-			if err := tx.QueryRow(ctx,
-				`SELECT EXISTS (SELECT 1 FROM public.users WHERE phone_number = $1)`,
-				phone).Scan(&exists); err != nil {
-				return err
-			}
-			if exists {
-				return phoneInUse()
-			}
 		}
 		if err := tx.QueryRow(ctx, `
                         INSERT INTO public.users (id, email, phone_number, display_name, user_type, status)
@@ -343,9 +345,10 @@ func (s *Service) Provision(ctx context.Context, actorID, rawEmail, rawPhone, ro
 }
 
 // ResendInvite re-sends the account-setup notification for a genuinely
-// pending provisioning: a managed user who has not yet created a
-// password. No tokens are involved — the notification points at the
-// static account-setup route.
+// pending account: a managed user whose account is NOT READY — no
+// verified email or no password yet (the ACTUAL readiness gate, including
+// legacy accounts with a password but an unverified email). No tokens
+// are involved; the link-free template carries the instructions.
 func (s *Service) ResendInvite(ctx context.Context, actorID, targetID string) error {
 	if err := requireTargetID(targetID); err != nil {
 		return err
@@ -360,7 +363,7 @@ func (s *Service) ResendInvite(ctx context.Context, actorID, targetID string) er
 		if err != nil {
 			return err
 		}
-		if target.PasswordSet {
+		if target.EmailVerified && target.PasswordSet {
 			return actionInvalid("This user has already set up their account.")
 		}
 		emailAddr = target.Email
@@ -422,9 +425,10 @@ func (s *Service) Remove(ctx context.Context, actorID, targetID string) error {
 
 // managedUser is the resolved target of a provisioning-lifecycle action.
 type managedUser struct {
-	ID          string
-	Email       string
-	PasswordSet bool
+	ID            string
+	Email         string
+	EmailVerified bool
+	PasswordSet   bool
 }
 
 // loadManagedUser resolves the target of a provisioning-lifecycle action.
@@ -435,10 +439,10 @@ func loadManagedUser(tx pgx.Tx, ctx context.Context, targetID string) (*managedU
 	var u managedUser
 	var role *string
 	err := tx.QueryRow(ctx, `
-                SELECT id::text, email, user_type, (password_hash IS NOT NULL)
+                SELECT id::text, email, user_type, (email_verified_at IS NOT NULL), (password_hash IS NOT NULL)
                   FROM public.users
                  WHERE id = $1`, targetID).
-		Scan(&u.ID, &u.Email, &role, &u.PasswordSet)
+		Scan(&u.ID, &u.Email, &role, &u.EmailVerified, &u.PasswordSet)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, notFound()
 	}
@@ -454,20 +458,21 @@ func loadManagedUser(tx pgx.Tx, ctx context.Context, targetID string) (*managedU
 	return &u, nil
 }
 
-// sendAccountSetupNotification delivers the account-setup pointer (a
-// STATIC route — no token, no secret in any URL) through the published
-// account-setup / account-setup-reminder templates. Delivery failures
-// surface to the operator; the committed user mutation is NEVER falsely
-// implied to have rolled back.
+// sendAccountSetupNotification delivers the account-setup pointer through
+// the published link-free account-setup / account-setup-reminder templates
+// (no URLs, no tokens — the published template carries the instruction to
+// open FUSION ONE and complete email verification and password setup).
+// Delivery failures surface to the operator; the committed user mutation
+// is NEVER falsely implied to have rolled back.
 func (s *Service) sendAccountSetupNotification(ctx context.Context, emailAddr string, reminder bool) error {
 	var (
 		intent email.Delivery
 		err    error
 	)
 	if reminder {
-		intent, err = email.NewAccountSetupReminder(emailAddr, s.setupURL(), s.newDeliveryIdentity())
+		intent, err = email.NewAccountSetupReminder(emailAddr, s.newDeliveryIdentity())
 	} else {
-		intent, err = email.NewAccountSetup(emailAddr, s.setupURL(), s.newDeliveryIdentity())
+		intent, err = email.NewAccountSetup(emailAddr, s.newDeliveryIdentity())
 	}
 	if err != nil {
 		return err
@@ -477,16 +482,6 @@ func (s *Service) sendAccountSetupNotification(ctx context.Context, emailAddr st
 			"The notification email could not be sent.")
 	}
 	return nil
-}
-
-// setupURL is the STATIC /account-setup route on the configured
-// application origin (never a tokenized URL).
-func (s *Service) setupURL() string {
-	base := s.appOrigin
-	if base == "" {
-		base = "http://localhost:3000"
-	}
-	return strings.TrimRight(base, "/") + "/account-setup"
 }
 
 // newDeliveryIdentity mints one fresh identity for an intentional new
@@ -536,40 +531,24 @@ func alreadyExists() error {
 		"An account with this email already exists.")
 }
 
-func phoneInUse() error {
-	return apperrors.New("USER_PHONE_IN_USE", 409, apperrors.CategoryConflict,
-		"An account with this phone number already exists.")
-}
-
-// normalizeProvisionPhone canonicalizes an optional provisioning phone to
-// E.164 (10-digit Indian numbers gain the +91 market context, mirroring
-// the authentication identifier rules). Empty stays empty (phone is
-// optional).
-func normalizeProvisionPhone(raw string) (string, error) {
+// normalizeProfilePhone validates an OPTIONAL ordinary profile phone
+// value: plain text, at most 32 characters, no control characters, empty
+// stays empty (phone is optional; duplicates across accounts are
+// allowed — there is no uniqueness semantic).
+func normalizeProfilePhone(raw string) (string, error) {
 	value := strings.TrimSpace(raw)
 	if value == "" {
 		return "", nil
 	}
-	digits := digitsOf(value)
-	switch {
-	case strings.HasPrefix(value, "+") && len(digits) >= 8 && len(digits) <= 15:
-		return "+" + digits, nil
-	case len(digits) == 10:
-		return "+91" + digits, nil
-	default:
+	if len(value) > 32 {
 		return "", apperrors.New("API_REQUEST_INVALID", 400, apperrors.CategoryValidation,
-			"Enter a valid phone number in international format (for example +919876543210).")
+			"Phone numbers are limited to 32 characters.")
 	}
-}
-
-func digitsOf(raw string) string {
-	var b strings.Builder
-	for _, r := range raw {
-		if r >= '0' && r <= '9' {
-			b.WriteRune(r)
-		}
+	if strings.IndexFunc(value, func(r rune) bool { return r < 0x20 || r == 0x7f }) != -1 {
+		return "", apperrors.New("API_REQUEST_INVALID", 400, apperrors.CategoryValidation,
+			"Phone numbers cannot contain control characters.")
 	}
-	return b.String()
+	return value, nil
 }
 
 func notInvited() error {
