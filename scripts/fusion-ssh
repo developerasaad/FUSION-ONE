@@ -1,0 +1,103 @@
+#!/bin/bash
+# Fusion One workstation transport. Bash 3.2+.
+set -euo pipefail
+umask 077
+say(){ printf '%s\n' "$*" >&2; }
+fail(){ say "ERROR: $*"; exit 1; }
+# Reuse the authenticated master only; never fall back to a direct connection.
+if [[ ${1:-} == --exec ]]; then
+  shift
+  [[ -n ${FUSION_SSH_SOCKET:-} && -S $FUSION_SSH_SOCKET && -n ${FUSION_SSH_TARGET:-} ]] || fail 'No active transport; use --with.'
+  exec ssh -T -o BatchMode=yes -o ControlMaster=no -o "ControlPath=$FUSION_SSH_SOCKET" -o ProxyCommand=false -o StrictHostKeyChecking=yes "$FUSION_SSH_TARGET" "$@"
+fi
+MODE=interactive
+case ${1:-} in
+  --with) MODE=with; shift; [[ $# -gt 0 ]] || fail 'Missing local command';;
+  --help|-h) say 'Usage: fusion-ssh | fusion-ssh --with COMMAND [ARG...] | fusion-ssh --exec REMOTE_COMMAND'; exit 0;;
+  '') ;;
+  *) fail 'Unknown argument';;
+esac
+CONFIG="$HOME/.config/fusion-one/oci.env"
+KEY="$HOME/.ssh/fusion-one-private"
+[[ -r $CONFIG && -r $KEY && -r $KEY.pub ]] || fail 'Missing configuration or SSH key'
+source "$CONFIG"
+: "${BASTION_OCID:?}" "${NEW_PRIVATE_IP:?}" "${OCI_CLI_REGION:?}"
+PROFILE=${OCI_CLI_PROFILE:-DEFAULT}
+AUTH=${OCI_CLI_AUTH:-security_token}
+[[ $AUTH == security_token ]] || fail 'Expected temporary OCI authentication'
+export OCI_CLI_PROFILE="$PROFILE" OCI_CLI_AUTH="$AUTH" OCI_CLI_REGION
+for cmd in oci ssh ssh-add ssh-keygen curl awk mktemp; do command -v "$cmd" >/dev/null || fail "Missing $cmd"; done
+DIR=$(mktemp -d /tmp/fusion-ssh.XXXXXXXX)
+SOCKET="$DIR/s"
+TARGET="ubuntu@$NEW_PRIVATE_IP"
+SESSION=''
+CREATED=0
+NAME="fusion-one-$(date +%s)-$$-$RANDOM"
+lookup(){ oci bastion session list --bastion-id "$BASTION_OCID" --all --query "data[?\"display-name\"=='$NAME'].id | [0]" --raw-output; }
+cleanup(){
+  local rc=$?
+  trap - EXIT
+  set +e
+  if [[ -S $SOCKET ]]; then ssh -S "$SOCKET" -O exit "$TARGET" >/dev/null 2>&1; fi
+  if [[ $CREATED == 1 && $SESSION != ocid1.bastionsession.* ]]; then SESSION=$(lookup 2>/dev/null); fi
+  if [[ $SESSION == ocid1.bastionsession.* ]]; then
+    say 'Closing Bastion session...'
+    oci bastion session delete --session-id "$SESSION" --force --wait-for-state SUCCEEDED --max-wait-seconds 90 --wait-interval-seconds 5 >/dev/null 2>&1 || say 'WARNING: Session deletion not confirmed; session expires automatically.'
+  elif [[ $CREATED == 1 ]]; then say 'WARNING: Session ID unavailable; check OCI console for orphaned session.'; fi
+  rm -rf -- "$DIR"
+  exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+say 'Checking OCI authentication...'
+if ! oci session validate --profile "$PROFILE" --auth "$AUTH" >/dev/null 2>&1; then
+  oci session authenticate --region "$OCI_CLI_REGION" --profile-name "$PROFILE" --session-expiration-in-minutes 60 </dev/tty >&2
+fi
+IP=$(curl -4fsS --max-time 15 https://api.ipify.org)
+printf '%s\n' "$IP" | awk -F. 'NF!=4{exit 1} {for(i=1;i<=4;i++) if($i !~ /^[0-9]+$/ || $i>255) exit 1}' || fail 'Invalid public IPv4'
+[[ -n $IP ]] || fail 'Empty public IPv4'
+allowlist(){ oci bastion bastion get --bastion-id "$BASTION_OCID" --query 'data."client-cidr-block-allow-list"'; }
+ALLOWED=$(allowlist)
+# Require exactly one /32, not merely membership in a broader allowlist.
+normalize(){ tr -d '[:space:]'; }
+if [[ $(printf '%s' "$ALLOWED" | normalize) != "[\"$IP/32\"]" && $(printf '%s' "$ALLOWED" | normalize) != "{\"data\":[\"$IP/32\"]}" ]]; then
+  say 'Bastion allowlist differs from current public IPv4 /32.'
+  printf 'Replace the entire allowlist with your current /32? [y/N] ' >/dev/tty
+  read -r answer </dev/tty
+  [[ $answer == y || $answer == Y ]] || fail 'Allowlist change declined'
+  oci bastion bastion update --bastion-id "$BASTION_OCID" --client-cidr-list "[\"$IP/32\"]" --wait-for-state SUCCEEDED --max-wait-seconds 300 --wait-interval-seconds 5 --query 'data.status' >&2
+  ALLOWED=$(allowlist | normalize)
+  [[ $ALLOWED == "[\"$IP/32\"]" || $ALLOWED == "{\"data\":[\"$IP/32\"]}" ]] || fail 'Allowlist verification failed'
+fi
+FP=$(ssh-keygen -lf "$KEY.pub" | awk '{print $2}')
+if ! ssh-add -l 2>/dev/null | awk -v fp="$FP" '$2==fp{found=1} END{exit !found}'; then
+  ssh-add -t 3600 "$KEY" </dev/tty >&2 || fail 'Unable to load key (check SSH agent)'
+fi
+say 'Creating temporary Bastion session...'
+CREATED=1
+oci bastion session create-port-forwarding --bastion-id "$BASTION_OCID" --display-name "$NAME" --target-private-ip "$NEW_PRIVATE_IP" --target-port 22 --ssh-public-key-file "$KEY.pub" --session-ttl 3600 --wait-for-state SUCCEEDED --max-wait-seconds 300 --wait-interval-seconds 5 --query 'data.status' >&2
+for attempt in 1 2 3 4 5; do
+  SESSION=$(lookup) || SESSION=''
+  [[ $SESSION == ocid1.bastionsession.* ]] && break
+  sleep 3
+done
+[[ $SESSION == ocid1.bastionsession.* ]] || fail 'Unable to retrieve session ID'
+# Quote the private key path for the shell used by ProxyCommand.
+printf -v QKEY '%q' "$KEY"
+PROXY="ssh -i $QKEY -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=12 -W %h:%p -p 22 ${SESSION}@host.bastion.${OCI_CLI_REGION}.oci.oraclecloud.com"
+OPTS=(-i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o HostKeyAlias=fusion-one-private -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o "ProxyCommand=$PROXY" -o "ControlPath=$SOCKET")
+say 'Establishing verified SSH connection...'
+READY=0
+for attempt in 1 2 3 4 5; do
+  if ssh "${OPTS[@]}" -o ControlMaster=yes -fN "$TARGET" </dev/null; then READY=1; break; fi
+  say "Connection attempt $attempt failed."
+  [[ $attempt == 5 ]] || sleep 5
+done
+[[ $READY == 1 ]] || fail 'Bastion SSH connection unavailable'
+export FUSION_SSH_SOCKET="$SOCKET" FUSION_SSH_TARGET="$TARGET"
+if [[ $MODE == with ]]; then
+  "$@"
+else
+  ssh -o ControlMaster=no -o "ControlPath=$SOCKET" -o ProxyCommand=false "$TARGET"
+fi
