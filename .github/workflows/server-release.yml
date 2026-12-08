@@ -3,18 +3,40 @@
 
 name: Server release
 
-# Backend release publication, in the ONLY safe order: verification first
+# Backend release publication, in the ONLY safe order: release-ref validation
+# FIRST (scripts/validate-release-ref.sh — the ref must be an EXISTING version
+# tag before anything is checked out or built), then verification
 # (scripts/verify-server.sh — go mod verify, gofmt, build, vet, the full
 # test suite including the race detector, and govulncheck must ALL pass
 # before any artifact exists), then the canonical Linux AMD64 build
-# (scripts/build-linux-amd64.sh), then publication into the GitHub Release
-# of the pushed tag (scripts/release-server.sh).
+# (scripts/build-linux-amd64.sh), then publication into the GitHub
+# Release of the tag (scripts/release-server.sh).
+#
+# Publication gating (the permanent fix for run 48085280761, which was
+# dispatched with ref "v2.0.9" before that tag existed and died inside
+# actions/checkout's fetch retries):
+#   * tag push              → validate the pushed tag, publish;
+#   * dispatch publish=true → the ref input must be an EXISTING version tag
+#                             (validated BEFORE the release checkout; main,
+#                             a branch, or a bare SHA is refused) → publish;
+#   * dispatch publish=false (default) → manual NON-RELEASE build: full
+#                             verification + build of the requested ref,
+#                             NOTHING published.
+# A manual run can therefore never publish "main" or a commit SHA as a
+# release tag, and a nonexistent tag fails loudly at validation instead of
+# deep inside checkout.
+#
+# Concurrency: the SAME group "release-<ref>" as desktop.yml, with
+# cancel-in-progress deliberately FALSE. Backend and desktop publication
+# for one tag are SERIALIZED — they can never clobber each other's assets
+# or release metadata — while retries and reruns queue safely behind the
+# in-flight run (idempotent scripts make the queued re-run a no-op), and
+# different refs still run in parallel.
 #
 # The Windows desktop workflow (desktop.yml) publishes its installer into
-# the SAME versioned release; both sides are idempotent and asset-safe.
-# No workflow-level concurrency group is set on purpose: the release
-# script's own idempotency handles concurrent runs, and a
-# cancel-in-progress group could kill the desktop workflow's run.
+# the SAME versioned release; both sides are idempotent and asset-safe
+# (release-server.sh replaces exactly its own two asset names and never
+# clobbers the release body).
 #
 # The database integration target (scripts/ci-bootstrap-db.sh: postgres
 # service + platform shim + canonical chain + the deterministic baseline)
@@ -27,12 +49,21 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Tag (or SHA) to release'
-        required: true
+        description: 'Build target. With publish=true it must be an existing version tag (vMAJOR.MINOR.PATCH); with publish=false any ref builds without publishing.'
+        required: false
         type: string
+      publish:
+        description: 'Publish into the GitHub Release of an existing version tag (build-only when false).'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write # minimum needed to create the release + upload assets
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -63,11 +94,41 @@ jobs:
       FUSIONONE_ADMIN_DB_URL: postgresql://postgres:postgres@localhost:5432/postgres
 
     steps:
-      - name: Check out the released ref
+      - name: Check out the repository (workspace; never an unvalidated release ref)
+        uses: actions/checkout@v4
+        # NO ref: for a tag push this is the pushed tag (which exists by
+        # push semantics); for a dispatch run it is the dispatched branch.
+        # The RELEASE ref itself is validated by
+        # scripts/validate-release-ref.sh before the publishing checkout.
+
+      - name: Validate the release ref (before the release checkout)
+        # The publishing gate: a release is cut only from an existing
+        # version tag. Fails loudly for main/SHA/branch refs and for a
+        # version tag that does not exist on the remote (run 48085280761's
+        # root cause — "v2.0.9" before the tag existed).
+        if: ${{ github.event_name == 'push' || github.event.inputs.publish == 'true' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/validate-release-ref.sh resolve "${{ github.event.inputs.ref || github.ref_name }}"
+
+      - name: Check out the validated release tag
+        if: ${{ github.event_name == 'push' || github.event.inputs.publish == 'true' }}
         uses: actions/checkout@v4
         with:
-          # Tag pushes: github.ref_name (the tag). Dispatch: the input ref.
-          ref: ${{ inputs.ref || github.ref_name }}
+          ref: ${{ env.VALIDATED_TAG }}
+
+      - name: Check out the requested build-only ref (dispatch, no publication)
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.publish != 'true' && github.event.inputs.ref != '' }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref }}
+
+      - name: Verify tag, checkout and version declarations agree
+        # The release tag, the checked-out commit and the revision baked
+        # into the artifact must be one and the same commit, and the
+        # desktop version declarations must carry the tag's version.
+        if: ${{ github.event_name == 'push' || github.event.inputs.publish == 'true' }}
+        run: bash scripts/validate-release-ref.sh verify-checkout "$VALIDATED_TAG" "$VALIDATED_COMMIT"
 
       - name: Set up the Go toolchain (version pinned by server/go.mod)
         uses: actions/setup-go@v5
@@ -95,6 +156,13 @@ jobs:
         run: bash scripts/build-linux-amd64.sh
 
       - name: Publish the backend release artifacts
+        if: ${{ github.event_name == 'push' || github.event.inputs.publish == 'true' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash scripts/release-server.sh "${{ inputs.ref || github.ref_name }}"
+        run: bash scripts/release-server.sh "$VALIDATED_TAG"
+
+      - name: Build-only run complete (nothing published)
+        if: ${{ !(github.event_name == 'push' || github.event.inputs.publish == 'true') }}
+        run: |
+          echo "Build-only run: full verification and the Linux AMD64 build completed."
+          echo "Nothing was published — manual non-release builds never create releases."

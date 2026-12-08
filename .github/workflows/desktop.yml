@@ -6,19 +6,48 @@ name: Build Windows installer
 # Windows-only desktop build, ONE run per release.
 #
 # Triggers on v* tags only: pushing a tag builds and publishes the GitHub
-# Release. Ordinary commits to main do NOT build (that previously produced a
-# duplicate run for every release, because main and the tag both matched).
-# Use "Run workflow" for an ad-hoc build.
+# Release (validated first by scripts/validate-release-ref.sh — see the
+# publication gating below). Ordinary commits to main do NOT build (that
+# previously produced a duplicate run for every release, because main and
+# the tag both matched).
+#
+# Publication gating (the permanent fix shared with server-release.yml):
+#   * tag push              → validate the pushed tag, publish;
+#   * dispatch publish=true → the ref input must be an EXISTING version tag
+#                             (validated BEFORE the release checkout; main,
+#                             a branch, or a bare SHA is refused) → publish;
+#   * dispatch publish=false (default) → manual NON-RELEASE build of the
+#                             requested ref: the installer is built, NOTHING
+#                             is published (no release, no tag, no upload).
+# Before this gate a dispatched run would have asked tauri-action to
+# publish a release tagged with github.ref_name (i.e. "main" — the default
+# branch name as a release tag), because tauri-action defaults tagName to
+# v<tauri.conf.json version> when it is not given explicitly.
 
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Build target. With publish=true it must be an existing version tag (vMAJOR.MINOR.PATCH); with publish=false any ref builds without publishing.'
+        required: false
+        type: string
+      publish:
+        description: 'Publish the Windows installer into the GitHub Release of an existing version tag (build-only when false).'
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
-  # One run per ref; a newer tag push supersedes an in-flight one.
-  group: desktop-${{ github.ref }}
-  cancel-in-progress: true
+  # SAME group as the server release workflow for a given ref: backend and
+  # desktop publication for one tag are SERIALIZED, so neither side can
+  # ever clobber the other's assets or release metadata. cancel-in-progress
+  # is deliberately FALSE: nothing is killed mid-upload, retries and reruns
+  # queue safely behind the in-flight run, and different refs still run in
+  # parallel.
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   # Public backend origin, baked into the SPA bundle (not a secret).
@@ -31,7 +60,41 @@ jobs:
     permissions:
       contents: write # required to create the GitHub Release
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out the repository (workspace; never an unvalidated release ref)
+        uses: actions/checkout@v4
+        # NO ref: for a tag push this is the pushed tag (which exists by
+        # push semantics); for a dispatch run it is the dispatched branch.
+
+      - name: Validate the release ref (before the release checkout)
+        # The publishing gate: the installer is released only from an
+        # existing version tag. Fails loudly for main/SHA/branch refs and
+        # for a version tag that does not exist on the remote.
+        if: ${{ github.event_name == 'push' || github.event.inputs.publish == 'true' }}
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/validate-release-ref.sh resolve "${{ github.event.inputs.ref || github.ref_name }}"
+
+      - name: Check out the validated release tag
+        if: ${{ github.event_name == 'push' || github.event.inputs.publish == 'true' }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.VALIDATED_TAG }}
+
+      - name: Check out the requested build-only ref (dispatch, no publication)
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.publish != 'true' && github.event.inputs.ref != '' }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref }}
+
+      - name: Verify tag, checkout and installer version agree
+        # The release tag and the checked-out commit must be one and the
+        # same, and the desktop version declarations (tauri.conf.json,
+        # Cargo.toml, Cargo.lock) must carry the tag's version — a v2.0.9
+        # release can never ship a 2.0.8-labelled installer.
+        if: ${{ github.event_name == 'push' || github.event.inputs.publish == 'true' }}
+        shell: bash
+        run: bash scripts/validate-release-ref.sh verify-checkout "$VALIDATED_TAG" "$VALIDATED_COMMIT"
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -54,14 +117,15 @@ jobs:
       - name: Build frontend
         run: bun run build
 
-      - name: Build Tauri app and publish release
+      - name: Build Tauri app and publish the release
+        if: ${{ github.event_name == 'push' || github.event.inputs.publish == 'true' }}
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           args: ''
-          tagName: ${{ github.ref_name }}
-          releaseName: ${{ format('FUSION ONE {0}', github.ref_name) }}
+          tagName: ${{ env.VALIDATED_TAG }}
+          releaseName: ${{ format('FUSION ONE {0}', env.VALIDATED_TAG) }}
           releaseBody: |
             FUSION ONE desktop — Windows x64 (NSIS installer).
 
@@ -77,3 +141,11 @@ jobs:
             launches.
           releaseDraft: false
           prerelease: false
+
+      - name: Build the Windows installer (no publication)
+        # Manual non-release build: produces the installer locally and
+        # verifies the build; NOTHING is published (no release, no tag,
+        # no upload).
+        if: ${{ !(github.event_name == 'push' || github.event.inputs.publish == 'true') }}
+        shell: bash
+        run: bunx tauri build

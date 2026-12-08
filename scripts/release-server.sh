@@ -6,10 +6,16 @@
 # FUSION ONE — backend release publication (repository-owned).
 #
 # Publishes the canonical Linux AMD64 backend artifacts into the GitHub
-# Release of a REF (tag or SHA — argument $1, else GITHUB_REF):
+# Release of a REF (tag — argument $1, else GITHUB_REF):
 #
 #   dist/backend/fusionone-linux-amd64        → release asset
 #   dist/backend/fusionone-linux-amd64.sha256 → release asset
+#
+# Ref policy (repository-wide, enforced together with
+# scripts/validate-release-ref.sh): a release is published ONLY for an
+# existing version tag (vMAJOR.MINOR.PATCH). main, branches and bare
+# commit SHAs are refused here as well — even a manual invocation can
+# never publish a non-version-tag release.
 #
 # The Windows desktop workflow (.github/workflows/desktop.yml) publishes its
 # installer into the SAME versioned release; this script is idempotent and
@@ -74,6 +80,12 @@ TAG="${REF#refs/tags/}"
 TAG="${TAG#refs/heads/}"
 echo "── ref: $REF → release tag: $TAG"
 
+# A release tag is a strict version tag — nothing else (main, a branch, a
+# bare SHA) can ever be published, even when this script is invoked by hand.
+TAG_RE='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'
+printf '%s' "$TAG" | grep -Eq "$TAG_RE" \
+  || fail "'$TAG' is not a version tag (vMAJOR.MINOR.PATCH) — releases are published only from version tags, never from main, a branch, or a commit SHA."
+
 [ -n "${GITHUB_TOKEN:-}" ] \
   || fail "GITHUB_TOKEN is not set — pass the Actions token (or a PAT with repo contents:write) in the environment; this script never hardcodes tokens."
 
@@ -89,6 +101,35 @@ echo "── verifying local artifacts (sha256sum -c)"
 COMMIT_SHA="$(git -C "$REPO_ROOT" rev-parse "${TAG}^{commit}" 2>/dev/null)" \
   || fail "could not resolve '$TAG' to a commit in this checkout — check out the ref to release first."
 echo "── commit: $COMMIT_SHA"
+
+# Revision-integrity gate 1 — the checkout IS the tag commit: the built
+# artifact embeds the checked-out HEAD revision, so the tag, the checkout
+# and the artifact revision must be the same commit. A detached or stale
+# working tree aborts publication.
+HEAD_SHA="$(git -C "$REPO_ROOT" rev-parse HEAD)"
+[ "$HEAD_SHA" = "$COMMIT_SHA" ] \
+  || fail "the checkout (HEAD $HEAD_SHA) is not at the tag commit ($COMMIT_SHA for $TAG) — the release tag, the checked-out commit and the built artifact revision must match."
+
+# Revision-integrity gate 2 — the REMOTE tag resolves to the same commit
+# (guards against publishing artifacts built from a local checkout whose
+# tag differs from the pushed one; uses the existing git transport).
+if ! REMOTE_LINES="$(git -C "$REPO_ROOT" ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}" 2>/dev/null)"; then
+  fail "could not query the remote for tag '$TAG' (ls-remote failed) — refusing to publish without verifying the remote tag."
+fi
+# An annotated remote tag emits a peeled 'refs/tags/TAG^{}' line carrying the
+# commit; a lightweight tag emits only the ref line (which then IS the
+# commit). An empty result means the query succeeded and the tag simply
+# does not exist on the remote yet.
+REMOTE_TAG_COMMIT="$(printf '%s\n' "$REMOTE_LINES" \
+  | awk -F'\t' -v peeled="refs/tags/$TAG^{}" '$2 == peeled {print $1; exit}')"
+if [ -z "$REMOTE_TAG_COMMIT" ]; then
+  REMOTE_TAG_COMMIT="$(printf '%s\n' "$REMOTE_LINES" \
+    | awk -F'\t' -v plain="refs/tags/$TAG" '$2 == plain {print $1; exit}')"
+fi
+[ -n "$REMOTE_TAG_COMMIT" ] \
+  || fail "tag '$TAG' does not exist on the remote — push the tag before publishing."
+[ "$REMOTE_TAG_COMMIT" = "$COMMIT_SHA" ] \
+  || fail "the remote tag '$TAG' resolves to $REMOTE_TAG_COMMIT, but this checkout builds $COMMIT_SHA — the remote release tag and the artifact revision must match."
 
 # ── 3. Transport selection ───────────────────────────────────────────────────
 TMP="$(mktemp -d)"
