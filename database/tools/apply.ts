@@ -1,106 +1,326 @@
-// Copyright (c) 2026 developerasaad
+#!/usr/bin/env bun
+
+ // Copyright (c) 2026 developerasaad
 // All rights reserved.
 
 import postgres from 'postgres'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join, dirname } from 'node:path'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /**
  * FUSIONONE database migration runner.
  *
- * Applies database/migrations/*.sql in filename order, tracking applied
- * migrations in the public.schema_migrations table. NEVER part of app
- * runtime — this is a DB-admin tool for baselining/maintaining Supabase
- * projects.
+ * Applies database/migrations/*.sql in filename order and tracks
+ * applied migrations in public.schema_migrations.
  *
- * Usage:
- *   FUSIONONE_ADMIN_DB_URL='postgresql://postgres.<ref>:<pw>@<pooler-host>:5432/postgres' \
- *     bun run apply.ts            # apply pending migrations to the target
- *   bun run apply.ts --fresh      # drop public schema first (DANGEROUS — empty/test projects only)
- *   bun run apply.ts --to=<filename>   # stop after applying <filename> (bounded apply)
- *   bun run apply.ts --production      # refuse the TEST_SUPABASE_DB_URL fallback (required for production targets)
+ * This is a database administration tool, never part of app runtime.
  *
- * The DB URL comes from the FUSIONONE_ADMIN_DB_URL environment variable, or
- * TEST_SUPABASE_DB_URL in database/tools/.env as a fallback (only when
- * --production is NOT set). NEVER commit credentials.
+ * The database connection is loaded exclusively from SUPABASE_DB_URL
+ * in the explicitly supplied environment file.
  *
- * --to=<filename> stops the chain after applying that file; --production
- * relaxes the guard that refuses a non-empty schema_migrations on an already-
- * migrated database (for re-running a chain over an existing baseline). Both
- * flags are generic runner options.
+ * Never use the restricted application runtime database credential
+ * for database administration or migrations.
  */
 
 const HERE = dirname(fileURLToPath(import.meta.url))
+const MIGRATIONS_DIR = join(HERE, '..', 'migrations')
 
-function loadEnv(): Record<string, string> {
-  // --production runs (re-running a chain over an existing baseline) require
-  // FUSIONONE_ADMIN_DB_URL to be set explicitly and never uses the .env
-  // fallback. We tolerate a missing .env file so the migration scripts can
-  // run on an operator shell that has no database/tools/.env present.
-  const envPath = join(HERE, '.env')
-  if (!existsSync(envPath)) return {}
-  const raw = readFileSync(envPath, 'utf8')
-  return Object.fromEntries(
-    raw
-      .split('\n')
-      .filter((l) => l.includes('=') && !l.startsWith('#'))
-      .map((l) => {
-        const i = l.indexOf('=')
-        return [l.slice(0, i).trim(), l.slice(i + 1).trim()]
-      }),
-  )
+function fail(message: string): never {
+  console.error(`ERROR: ${message}`)
+  process.exit(1)
 }
 
-const env = loadEnv()
-const PRODUCTION = process.argv.includes('--production')
-const TO_FLAG = process.argv.find((a) => a.startsWith('--to='))
-const TO = TO_FLAG ? TO_FLAG.slice('--to='.length) : null
+function printHelp(): void {
+  console.log(`
+FUSIONONE database migration runner
 
-if (PRODUCTION && !process.env.FUSIONONE_ADMIN_DB_URL) {
-  throw new Error('--production requires FUSIONONE_ADMIN_DB_URL to be set explicitly; the TEST_SUPABASE_DB_URL .env fallback is disabled for production targets.')
+Usage:
+  bun database/tools/apply.ts --env PATH [options]
+
+Required:
+  --env PATH           Environment file containing SUPABASE_DB_URL
+
+Options:
+  --production         Explicit production migration mode
+  --to=FILENAME        Apply migrations through the specified file
+  --fresh              Reset database schemas (DESTRUCTIVE, test only)
+  --help, -h           Display this help
+
+Examples:
+  bun database/tools/apply.ts --env /path/to/database.env
+
+  bun database/tools/apply.ts --env /path/to/database.env --production
+
+  bun database/tools/apply.ts --env /path/to/database.env \\
+    --production --to=0074_link_free_alert_outbox.sql
+
+  bun database/tools/apply.ts --env /path/to/test.env --fresh
+
+The environment file must contain a privileged migration database
+credential under SUPABASE_DB_URL.
+
+Credentials are never printed.
+`)
 }
-const DB_URL = process.env.FUSIONONE_ADMIN_DB_URL || env.TEST_SUPABASE_DB_URL
-if (!DB_URL) throw new Error('Set FUSIONONE_ADMIN_DB_URL (or TEST_SUPABASE_DB_URL in database/tools/.env)')
 
-const sql = postgres(DB_URL, { max: 1, prepare: false, idle_timeout: 5 })
+type Options = {
+  envPath: string
+  production: boolean
+  fresh: boolean
+  to: string | null
+}
 
-const FRESH = process.argv.includes('--fresh')
+function parseArgs(args: string[]): Options {
+  const options: Options = {
+    envPath: '',
+    production: false,
+    fresh: false,
+    to: null,
+  }
 
-if (TO) {
-  // Validate the --to target exists in the migration directory; refuse
-  // typos that would silently apply nothing or apply too far.
-  const allFiles = readdirSync(join(HERE, '..', 'migrations'))
-    .filter((f) => f.endsWith('.sql'))
-    .sort()
-  if (!allFiles.includes(TO)) {
-    throw new Error(`--to=${TO} does not match any migration file. Valid: ${allFiles.join(', ')}`)
+  const seen = new Set<string>()
+
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]
+
+    if (arg === '--help' || arg === '-h') {
+      printHelp()
+      process.exit(0)
+    }
+
+    const name = arg.startsWith('--to=')
+      ? '--to'
+      : arg.startsWith('--env=')
+        ? '--env'
+        : arg
+
+    if (seen.has(name)) {
+      fail(`Duplicate argument: ${name}`)
+    }
+
+    seen.add(name)
+
+    if (arg === '--env') {
+      const value = args[++i]
+
+      if (!value || value.startsWith('--')) {
+        fail('--env requires a file path')
+      }
+
+      options.envPath = resolve(value)
+    } else if (arg.startsWith('--env=')) {
+      const value = arg.slice('--env='.length)
+
+      if (!value) {
+        fail('--env requires a file path')
+      }
+
+      options.envPath = resolve(value)
+    } else if (arg === '--production') {
+      options.production = true
+    } else if (arg === '--fresh') {
+      options.fresh = true
+    } else if (arg.startsWith('--to=')) {
+      options.to = arg.slice('--to='.length)
+
+      if (!options.to) {
+        fail('--to requires a migration filename')
+      }
+    } else {
+      fail(`Unknown argument: ${arg}`)
+    }
+  }
+
+  if (!options.envPath) {
+    fail('--env PATH is required. Use --help for usage.')
+  }
+
+  if (options.production && options.fresh) {
+    fail('--fresh cannot be used with --production')
+  }
+
+  return options
+}
+
+function loadEnv(envPath: string): Record<string, string> {
+  if (!existsSync(envPath)) {
+    fail('Supplied environment file does not exist')
+  }
+
+  if (!statSync(envPath).isFile()) {
+    fail('Supplied environment path is not a regular file')
+  }
+
+  let raw: string
+
+  try {
+    raw = readFileSync(envPath, 'utf8')
+  } catch {
+    fail('Unable to read the supplied environment file')
+  }
+
+  const env: Record<string, string> = Object.create(null)
+
+  for (const [index, rawLine] of raw.split(/\r?\n/).entries()) {
+    const line = rawLine.trim()
+
+    if (!line || line.startsWith('#')) {
+      continue
+    }
+
+    const separator = line.indexOf('=')
+
+    if (separator < 1) {
+      fail(`Invalid environment assignment at line ${index + 1}`)
+    }
+
+    const key = line.slice(0, separator).trim()
+    let value = line.slice(separator + 1).trim()
+
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
+      fail(`Invalid environment variable name at line ${index + 1}`)
+    }
+
+    if (Object.hasOwn(env, key)) {
+      fail(`Duplicate environment variable: ${key}`)
+    }
+
+    if (
+      value.length >= 2 &&
+      (
+        (value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'"))
+      )
+    ) {
+      value = value.slice(1, -1)
+    } else if (
+      value.startsWith('"') ||
+      value.startsWith("'")
+    ) {
+      fail(`Invalid quoted value at line ${index + 1}`)
+    }
+
+    env[key] = value
+  }
+
+  return env
+}
+
+const options = parseArgs(process.argv.slice(2))
+
+const env = loadEnv(options.envPath)
+
+const DB_URL = env.SUPABASE_DB_URL
+
+if (!DB_URL) {
+  fail('SUPABASE_DB_URL is missing or empty in the supplied environment file')
+}
+
+let parsedURL: URL
+
+try {
+  parsedURL = new URL(DB_URL)
+} catch {
+  fail('SUPABASE_DB_URL is not a valid database URL')
+}
+
+if (
+  parsedURL.protocol !== 'postgresql:' &&
+  parsedURL.protocol !== 'postgres:'
+) {
+  fail('SUPABASE_DB_URL must use the PostgreSQL protocol')
+}
+
+if (!parsedURL.hostname || !parsedURL.username || !parsedURL.password) {
+  fail('SUPABASE_DB_URL is missing required connection credentials')
+}
+
+if (options.production) {
+  const sslmode = parsedURL.searchParams.get('sslmode')
+
+  if (!['require', 'verify-ca', 'verify-full'].includes(sslmode ?? '')) {
+    fail('Production database connections require TLS')
+  }
+
+  if (/^fusion_app(?:\.|$)/i.test(decodeURIComponent(parsedURL.username))) {
+    fail('Production migrations must not use the application runtime role')
   }
 }
 
-async function main() {
-  if (FRESH) {
+const files = readdirSync(MIGRATIONS_DIR)
+  .filter((file) => file.endsWith('.sql'))
+  .sort()
+
+if (!files.length) {
+  fail('No database migration files found')
+}
+
+if (options.to && !files.includes(options.to)) {
+  fail('The requested --to migration filename does not exist')
+}
+
+if (options.fresh) {
+  const confirmation = env.FUSIONONE_ALLOW_FRESH_RESET
+
+  if (confirmation !== 'yes') {
+    fail(
+      '--fresh requires FUSIONONE_ALLOW_FRESH_RESET=yes ' +
+      'in the explicitly supplied test environment file',
+    )
+  }
+}
+
+const sql = postgres(DB_URL, {
+  max: 1,
+  prepare: false,
+  idle_timeout: 5,
+  connect_timeout: 15,
+})
+
+async function main(): Promise<void> {
+  console.log('FUSIONONE database migration runner')
+  console.log(`Mode: ${options.production ? 'production' : 'non-production'}`)
+  console.log('Database credential: loaded (value hidden)')
+
+  if (options.to) {
+    console.log(`Migration target: ${options.to}`)
+  }
+
+  await sql`SELECT 1`
+
+  console.log('Database connection established.')
+
+  if (options.fresh) {
     console.log('[fresh] Dropping existing public-schema objects...')
-    // Drop everything the app owns in public (tables, functions, policies)
-    // plus the storage policies we created. Buckets are recreated by 0005.
+
     await sql.unsafe(`
       DROP SCHEMA public CASCADE;
       DROP SCHEMA IF EXISTS private CASCADE;
       DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
       CREATE SCHEMA public;
-      GRANT USAGE ON SCHEMA public TO postgres, anon, authenticated, service_role;
-      GRANT ALL ON SCHEMA public TO postgres, anon, authenticated, service_role;
-      COMMENT ON SCHEMA public IS 'FUSIONONE test database (rebuilt from actual application requirements)';
+
+      GRANT USAGE ON SCHEMA public
+        TO postgres, anon, authenticated, service_role;
+
+      GRANT ALL ON SCHEMA public
+        TO postgres, anon, authenticated, service_role;
+
+      COMMENT ON SCHEMA public IS
+        'FUSIONONE test database (rebuilt from actual application requirements)';
+
       DROP POLICY IF EXISTS "store_assets_read" ON storage.objects;
       DROP POLICY IF EXISTS "store_assets_write" ON storage.objects;
       DROP POLICY IF EXISTS "store_assets_update" ON storage.objects;
       DROP POLICY IF EXISTS "store_assets_delete" ON storage.objects;
+
       DROP POLICY IF EXISTS "documents_read" ON storage.objects;
       DROP POLICY IF EXISTS "documents_write" ON storage.objects;
       DROP POLICY IF EXISTS "documents_update" ON storage.objects;
       DROP POLICY IF EXISTS "documents_delete" ON storage.objects;
     `)
-    console.log('[fresh] public schema reset.')
+
+    console.log('[fresh] Public schema reset.')
   }
 
   await sql.unsafe(`
@@ -110,64 +330,125 @@ async function main() {
     )
   `)
 
-  const applied = new Set(
-    (await sql`SELECT version FROM public.schema_migrations`).map((r) => r.version),
+  const applied = new Set<string>(
+    (await sql`
+      SELECT version
+      FROM public.schema_migrations
+    `).map((row) => row.version),
   )
 
-  const files = readdirSync(join(HERE, '..', 'migrations'))
-    .filter((f) => f.endsWith('.sql'))
-    .sort()
+  let appliedCount = 0
+  let skippedCount = 0
 
   for (const file of files) {
     if (applied.has(file)) {
       console.log(`= skip ${file} (already applied)`)
-      if (TO && file === TO) {
-        console.log(`--to=${TO} already applied; stopping.`)
+      skippedCount++
+
+      if (options.to === file) {
+        console.log(`--to=${file} already applied; stopping.`)
         break
       }
+
       continue
     }
+
     console.log(`→ applying ${file} ...`)
-    const content = readFileSync(join(HERE, '..', 'migrations', file), 'utf8')
-    // Supabase's pooler (PgBouncer txn mode) overrides the role/database
-    // search_path at connection setup, leaving the session search_path
-    // empty. Several migrations call functions that live in the
-    // `extensions` schema (pgcrypto's gen_random_bytes, pg_trgm helpers,
-    // etc.) without schema-qualifying them; an empty search_path breaks
-    // those calls. Prepend a SET search_path so every migration runs with
-    // the FUSION ONE expected resolution order. This does NOT modify the
-    // migration files (per mandate §10 — no editing historical migrations);
-    // the SET is injected by the runner only at execution time.
-    const wrapped = `SET search_path TO public, private, extensions;\n${content}`
+
+    const content = readFileSync(
+      join(MIGRATIONS_DIR, file),
+      'utf8',
+    )
+
+    // Preserve the expected search path, including Supabase extensions.
+    // Historical migration files remain unchanged.
+    const wrapped =
+      `SET search_path TO public, private, extensions;\n${content}`
+
     try {
       await sql.unsafe(wrapped)
-      await sql`INSERT INTO public.schema_migrations (version) VALUES (${file})`
+
+      await sql`
+        INSERT INTO public.schema_migrations (version)
+        VALUES (${file})
+      `
+
+      appliedCount++
       console.log(`✓ ${file}`)
-    } catch (err) {
-      console.error(`✗ ${file} FAILED:`)
-      console.error(String(err))
-      process.exit(1)
+    } catch (error) {
+      // Do not print complete database errors, connection strings,
+      // SQL parameters or credential-bearing objects.
+      const code =
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        typeof error.code === 'string' &&
+        /^[A-Z0-9]{5}$/.test(error.code)
+          ? error.code
+          : 'UNKNOWN'
+
+      throw new Error(
+        `Migration ${file} failed (database error code: ${code}). ` +
+        'Inspect the database state before retrying.',
+      )
     }
-    if (TO && file === TO) {
-      console.log(`--to=${TO} reached; stopping.`)
+
+    if (options.to === file) {
+      console.log(`--to=${file} reached; stopping.`)
       break
     }
   }
 
+  const latest = await sql`
+    SELECT version
+    FROM public.schema_migrations
+    ORDER BY version DESC
+    LIMIT 1
+  `
+
   const tables = await sql`
-    SELECT table_name FROM information_schema.tables
-     WHERE table_schema = 'public' AND table_name <> 'schema_migrations'
-     ORDER BY table_name`
-  console.log(`\nPublic tables (${tables.length}): ${tables.map((t) => t.table_name).join(', ')}`)
+    SELECT table_name
+    FROM information_schema.tables
+    WHERE table_schema = 'public'
+      AND table_name <> 'schema_migrations'
+    ORDER BY table_name
+  `
+
   const funcs = await sql`
-    SELECT proname FROM pg_proc
-     WHERE pronamespace = 'public'::regnamespace AND prokind = 'f'
-     ORDER BY proname`
-  console.log(`Public functions (${funcs.length}): ${funcs.map((f) => f.proname).join(', ')}`)
-  await sql.end()
+    SELECT proname
+    FROM pg_proc
+    WHERE pronamespace = 'public'::regnamespace
+      AND prokind = 'f'
+    ORDER BY proname
+  `
+
+  console.log('\nMigration summary')
+  console.log(`Applied: ${appliedCount}`)
+  console.log(`Skipped: ${skippedCount}`)
+  console.log(`Latest schema: ${latest[0]?.version ?? 'none'}`)
+  console.log(`Public tables: ${tables.length}`)
+  console.log(`Public functions: ${funcs.length}`)
+  console.log('Migration operation completed successfully.')
 }
 
-main().catch((e) => {
-  console.error(e)
-  process.exit(1)
-})
+try {
+  await main()
+} catch (error) {
+  // Only print our own controlled migration failure messages.
+  if (
+    error instanceof Error &&
+    /^Migration [A-Za-z0-9_.-]+ failed \(database error code: [A-Z0-9]+\)\./
+      .test(error.message)
+  ) {
+    console.error(error.message)
+  } else {
+    console.error(
+      'Database operation failed. Check connectivity, credentials, ' +
+      'permissions and database state locally.',
+    )
+  }
+
+  process.exitCode = 1
+} finally {
+  await sql.end({ timeout: 5 })
+}
