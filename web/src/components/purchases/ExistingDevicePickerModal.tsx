@@ -20,7 +20,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
 import { cn } from '@/components/ui/utils';
 import type { PurchaseEligibleItem } from '@/features/purchases/api';
-import { formatMoney } from '@/features/validation/fields';
+import { formatMoney } from '@fusion-one/core';
 
 export interface ExistingDevicePickerModalProps {
   isOpen: boolean;

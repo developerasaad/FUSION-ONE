@@ -2,8 +2,8 @@
 // All rights reserved.
 
 /**
- * Party Documents API client — the frontend's single access path to the
- * backend's party-scoped document routes.
+ * Party Documents API client (WEB BINDING) — the frontend's single access
+ * path to the backend's party-scoped document routes.
  *
  * Documents NEVER touch a storage client: storage is a PRIVATE encrypted
  * bucket accessed ONLY through these authenticated backend routes (multipart
@@ -18,30 +18,36 @@
  *
  * Query invalidation is scoped to exactly one party's document list
  * (['party-documents', partyId]) — no broad application invalidation.
+ *
+ * Unified application milestone 2, batch 5c: the wire surface — the
+ * PartyDocument row type, the endpoint identities + path builders, the
+ * response envelopes, the cache-key family and the body derivations —
+ * lives in @fusion-one/core (domains/party-documents/contracts.ts); this
+ * module keeps only the TanStack hooks, the apiFetch/apiUpload/apiDownload
+ * bindings and the browser download mechanics.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiDownload, apiFetch, apiUpload } from '@/platform/api/client'
+import {
+  partyDocumentArchivePath,
+  partyDocumentBytesPath,
+  partyDocumentFromBody,
+  partyDocumentKeys,
+  partyDocumentReplacePath,
+  partyDocumentsFromBody,
+  partyDocumentsPath,
+  type PartyDocument,
+  type PartyDocumentDisposition,
+  type PartyDocumentReplaceResponse,
+  type PartyDocumentResponse,
+  type PartyDocumentsResponse,
+} from '@fusion-one/core'
 
-// ── Types ───────────────────────────────────────────────────────────────────
-
-/** One party document (metadata only — exactly the backend's public row). */
-export interface PartyDocument {
-  id: string
-  party_id: string
-  file_name: string
-  mime_type: string
-  file_size: number
-  checksum_sha256: string
-  status: 'active' | 'archived'
-  created_at: string
-  archived_at: string | null
-}
-
-/** The document list's cache key — one entry per party. */
-export const partyDocumentKeys = {
-  all: ['party-documents'] as const,
-  list: (partyId: string) => ['party-documents', partyId] as const,
-}
+// Path stability: the row type + the cache-key family were importable
+// from this module before the extraction; the re-exports keep every
+// existing consumer path stable.
+export type { PartyDocument }
+export { partyDocumentKeys }
 
 // ── Operations (plain functions — used by hooks and imperative flows) ───────
 
@@ -49,28 +55,22 @@ export async function fetchPartyDocuments(
   partyId: string,
   signal?: AbortSignal,
 ): Promise<PartyDocument[]> {
-  const { documents } = await apiFetch<{ documents: PartyDocument[] }>(
-    `/api/parties/${partyId}/documents`,
-    { signal },
-  )
-  return documents
+  const body = await apiFetch<PartyDocumentsResponse>(partyDocumentsPath(partyId), { signal })
+  return partyDocumentsFromBody(body)
 }
 
 export async function uploadPartyDocument(partyId: string, file: File): Promise<PartyDocument> {
-  const { document } = await apiUpload<{ document: PartyDocument }>(
-    `/api/parties/${partyId}/documents`,
-    file,
-  )
-  return document
+  const body = await apiUpload<PartyDocumentResponse>(partyDocumentsPath(partyId), file)
+  return partyDocumentFromBody(body)
 }
 
 export async function replacePartyDocument(
   partyId: string,
   documentId: string,
   file: File,
-): Promise<{ document: PartyDocument; archived: PartyDocument }> {
-  return apiUpload<{ document: PartyDocument; archived: PartyDocument }>(
-    `/api/parties/${partyId}/documents/${documentId}/replace`,
+): Promise<PartyDocumentReplaceResponse> {
+  return apiUpload<PartyDocumentReplaceResponse>(
+    partyDocumentReplacePath(partyId, documentId),
     file,
   )
 }
@@ -79,11 +79,11 @@ export async function archivePartyDocument(
   partyId: string,
   documentId: string,
 ): Promise<PartyDocument> {
-  const { document } = await apiFetch<{ document: PartyDocument }>(
-    `/api/parties/${partyId}/documents/${documentId}/archive`,
-    { method: 'POST', body: {} },
-  )
-  return document
+  const body = await apiFetch<PartyDocumentResponse>(partyDocumentArchivePath(partyId, documentId), {
+    method: 'POST',
+    body: {},
+  })
+  return partyDocumentFromBody(body)
 }
 
 /** Fetch the decrypted document stream (preview/download share this path).
@@ -91,10 +91,10 @@ export async function archivePartyDocument(
 async function fetchDocumentBytes(
   partyId: string,
   documentId: string,
-  disposition: 'preview' | 'download',
+  disposition: PartyDocumentDisposition,
 ): Promise<{ blob: Blob; fileName: string }> {
   const { blob, filename } = await apiDownload(
-    `/api/parties/${partyId}/documents/${documentId}/${disposition}`,
+    partyDocumentBytesPath(partyId, documentId, disposition),
   )
   return { blob, fileName: filename ?? 'document' }
 }
@@ -124,7 +124,7 @@ export async function downloadPartyDocument(
   URL.revokeObjectURL(url)
 }
 
-// ── TanStack Query layer ────────────────────────────────────────────────────
+// ── TanStack Query layer ──────────────────────────────────────────────────
 
 /** One party's documents (newest first; active + archived). */
 export function usePartyDocuments(partyId: string | null | undefined, enabled = true) {

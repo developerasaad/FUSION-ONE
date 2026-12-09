@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card'
 import { useToast } from '@/components/ui/Toast'
-import { softNormalizePhone } from '@/features/validation/fields'
+import { softNormalizePhone } from '@fusion-one/core'
 import { useFieldErrors, focusFirstInvalid } from '@/features/validation/use-field-errors'
 import { Store, Building, CalendarDays, X, CheckCircle2 } from 'lucide-react'
 

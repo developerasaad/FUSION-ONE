@@ -23,7 +23,7 @@ import { StockSearchField } from '@/components/inventory/StockSearchField';
 import type { InventorySearchRow } from '@/features/inventory/search';
 import { useBankAccounts, usePaymentModes } from '@/features/accounts/api';
 import { createSale } from '@/features/sales/mutations';
-import { validateTradeInDeviceFields, imeiProgress, type TradeInDeviceErrors } from '@/features/validation/fields';
+import { validateTradeInDeviceFields, imeiProgress, type TradeInDeviceErrors } from '@fusion-one/core';
 import { useFieldErrors, focusFirstInvalid } from '@/features/validation/use-field-errors';
 import { PageContainer } from '@/components/ui/PageContainer';
 

@@ -20,7 +20,7 @@ import { ListPage } from '@/components/list-page/ListPage';
 import { useInfiniteListPagination } from '@/components/list-page/use-list-pagination';
 import { useDebouncedValue } from '@/components/list-page/use-debounced-value';
 import { usePartiesPage, type PartyApiRow } from '@/features/parties/api';
-import { formatPhoneDisplay } from '@/features/validation/fields';
+import { formatPhoneDisplay } from '@fusion-one/core';
 import { invalidateParties } from '@/features/invalidate';
 
 /**

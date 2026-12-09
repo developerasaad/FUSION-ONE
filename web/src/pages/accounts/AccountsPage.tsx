@@ -5,6 +5,12 @@ import { useMemo, useState } from 'react';
 import { apiFetch } from '@/platform/api/client';
 import { useHistoricalFY } from '@/features/financial-year/useHistoricalFY';
 import { useToast } from '@/components/ui/Toast';
+import {
+  BANK_ACCOUNTS_PATH,
+  PAYMENT_MODES_PATH,
+  bankAccountUpdatePath,
+  paymentModeDeletePath,
+} from '@fusion-one/core';
 import { Button } from '@/components/ui/Button';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { Input } from '@/components/ui/Input';
@@ -254,7 +260,7 @@ export default function AccountsPage() {
     if (!accountNameInput.trim()) { fieldErrors.touch('accountName'); focusFirstInvalid(); return; }
     try {
       if (editingAccount) {
-        await apiFetch(`/api/bank-accounts/${editingAccount.id}`, {
+        await apiFetch(bankAccountUpdatePath(editingAccount.id), {
           method: 'PUT',
           body: { name: accountNameInput },
         });
@@ -262,7 +268,7 @@ export default function AccountsPage() {
       } else {
         // The server provisions the account as non-cash (the product's only
         // creation path — cash accounts come from the store setup).
-        await apiFetch('/api/bank-accounts', {
+        await apiFetch(BANK_ACCOUNTS_PATH, {
           method: 'POST',
           body: { name: accountNameInput },
         });
@@ -278,7 +284,7 @@ export default function AccountsPage() {
     fieldErrors.beginSubmit();
     if (!modeNameInput.trim() || !activeBankId) { fieldErrors.touch('modeName'); focusFirstInvalid(); return; }
     try {
-      await apiFetch('/api/payment-modes', {
+      await apiFetch(PAYMENT_MODES_PATH, {
         method: 'POST',
         body: { bank_account_id: activeBankId, name: modeNameInput },
       });
@@ -290,7 +296,7 @@ export default function AccountsPage() {
   const handleDeleteMode = async (modeId: string) => {
     try {
       // 204 No Content on success.
-      await apiFetch(`/api/payment-modes/${modeId}`, { method: 'DELETE' });
+      await apiFetch(paymentModeDeletePath(modeId), { method: 'DELETE' });
       success('Success', 'Mode removed');
       await invalidateBanking();
     } catch (err: any) { error('Error', err.message); }

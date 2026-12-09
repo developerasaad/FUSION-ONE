@@ -23,7 +23,7 @@ import { Plus, Search, Trash2, AlertTriangle } from 'lucide-react';
 import { useBankAccounts, usePaymentModes } from '@/features/accounts/api';
 import { usePurchaseEligibleItems, type PurchaseEligibleItem } from '@/features/purchases/api';
 import { createPurchase } from '@/features/purchases/mutations';
-import { imeiProgress, formatMoney } from '@/features/validation/fields';
+import { imeiProgress, formatMoney } from '@fusion-one/core';
 import { useFieldErrors, focusFirstInvalid } from '@/features/validation/use-field-errors';
 import { PageContainer } from '@/components/ui/PageContainer';
 import { validateInventoryForm, isInventoryFormValid, type InventoryFormErrors } from '@/features/inventory/api';

@@ -24,7 +24,7 @@ import { Button } from '@/components/ui/Button';
 import { PartyCombobox } from '@/components/parties/PartyCombobox';
 import { StockSearchField } from '@/components/inventory/StockSearchField';
 import type { InventorySearchRow } from '@/features/inventory/search';
-import { parseMoney } from '@/features/validation/fields';
+import { parseMoney } from '@fusion-one/core';
 import { useFieldErrors, focusFirstInvalid } from '@/features/validation/use-field-errors';
 import { cn } from '@/components/ui/utils';
 import { Plus, Trash2, RefreshCw, MapPin, AlertTriangle } from 'lucide-react';

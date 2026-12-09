@@ -40,13 +40,17 @@ import { Modal } from '@/components/ui/Modal'
 import { Field } from '@/components/ui/form'
 import { apiUpload } from '@/platform/api/client'
 import {
+  PAYMENT_DETAILS_QR_UPLOAD_PATH,
+  PAYMENT_QR_MAX_BYTES,
+  isAcceptedPaymentQrMime,
+  type PaymentDetailsQrUploadResponse,
+} from '@fusion-one/core'
+import {
   messagingKeys,
   usePaymentDetails,
   useUpdatePaymentDetails,
 } from '@/features/messaging/queries'
 import type { PaymentDetails, PaymentDetailsPatch } from '@/platform/messaging/types'
-
-const QR_MAX_BYTES = 2 * 1024 * 1024
 
 const UPI_ID_PATTERN = /^[\w.\-]{2,64}@[a-zA-Z]{2,32}$/
 
@@ -140,18 +144,18 @@ export function PaymentDetailsManageDialog({ isOpen, onClose }: PaymentDetailsMa
 
   const replaceQr = async (file: File) => {
     if (!isOwner) return
-    if (file.type !== 'image/png' && file.type !== 'image/jpeg') {
+    if (!isAcceptedPaymentQrMime(file.type)) {
       error('Unsupported image', 'The QR image must be a PNG or JPEG file.')
       return
     }
-    if (file.size > QR_MAX_BYTES) {
+    if (file.size > PAYMENT_QR_MAX_BYTES) {
       error('Image too large', 'The QR image must be under 2 MB.')
       return
     }
     setUploadingQr(true)
     try {
-      const { paymentDetails } = await apiUpload<{ paymentDetails: PaymentDetails }>(
-        '/api/message/payment-details/qr',
+      const { paymentDetails } = await apiUpload<PaymentDetailsQrUploadResponse>(
+        PAYMENT_DETAILS_QR_UPLOAD_PATH,
         file,
       )
       queryClient.setQueryData(messagingKeys.paymentDetails, { paymentDetails })

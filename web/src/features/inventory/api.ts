@@ -16,14 +16,16 @@
  */
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/platform/api/client'
-import { parseMoney, validateImei, validateRamRom } from '@/features/validation/fields'
 import {
   INVENTORY_PAGE_KEY,
   INVENTORY_PATH,
   inventoryImeiLookupPath,
   inventoryItemPath,
   inventoryListPath,
+  parseMoney,
   toInventoryItem,
+  validateImei,
+  validateRamRom,
   type InventoryApiRow,
   type InventoryByImeiResponse,
   type InventoryItem,

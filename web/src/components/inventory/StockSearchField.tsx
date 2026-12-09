@@ -17,7 +17,7 @@ import { Input } from '@/components/ui/Input';
 import { cn } from '@/components/ui/utils';
 import { useAnchoredOverlay } from '@/components/ui/anchored-overlay';
 import { useInventorySearch, type InventorySearchRow } from '@/features/inventory/search';
-import { formatMoney } from '@/features/validation/fields';
+import { formatMoney } from '@fusion-one/core';
 
 export interface StockSearchFieldProps {
   /**

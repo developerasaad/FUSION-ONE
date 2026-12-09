@@ -20,7 +20,7 @@
  */
 import React from 'react';
 import { Input, type InputProps } from '@/components/ui/Input';
-import { filterImeiInput, IMEI_LENGTH } from '@/features/validation/fields';
+import { filterImeiInput, IMEI_LENGTH } from '@fusion-one/core';
 
 export interface ImeiInputProps extends Omit<InputProps, 'value' | 'onChange' | 'maxLength' | 'inputMode'> {
   value: string;

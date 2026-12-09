@@ -24,7 +24,7 @@
  */
 import React from 'react';
 import { Input, type InputProps } from '@/components/ui/Input';
-import { acceptsRamRomInput } from '@/features/validation/fields';
+import { acceptsRamRomInput } from '@fusion-one/core';
 
 export interface RamRomInputProps extends Omit<InputProps, 'value' | 'onChange' | 'inputMode'> {
   value: string;

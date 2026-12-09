@@ -947,3 +947,76 @@ VERIFIED (locally + remote CI green at every revision)
   (business profile, payment details incl. the QR upload, messaging
   automation) + deletion of the validation re-export shim after every
   consumer imports from core directly.
+
+### 2026-12-10 — Milestone 2 batch 5c: party-documents, reports, settings + shim deletion; MILESTONE 2 COMPLETE
+
+#### Status
+VERIFIED (locally; remote CI after push below)
+
+#### Starting revision
+`952a3c9` (batch 5b, remote main, Web CI #9 green).
+
+#### Changes completed (batch 5c)
+- core/domains/party-documents/contracts.ts: the party-document wire
+  surface (rows, status/disposition vocabularies, list/upload/replace/
+  archive/preview-download path builders, key family on the canonical
+  PARTIES constant, body derivations).
+- core/domains/reports/contracts.ts: the six-report catalogue, the
+  export endpoint + path builder (fy+preset always; from/to only for
+  custom), ReportExportInput, the export-period model moved verbatim
+  (resolveExportPeriod incl. the no-FY fallback bounds, January→
+  December rollover), filename derivations.
+- core/domains/settings/contracts.ts: the store-administration wire
+  surface (StoreUpdateBody on STORE_PATH, store asset uploads, the
+  messaging-automation switch vocabulary, the QR upload identity +
+  acceptance gate (2 MB, PNG/JPEG — one rule every target enforces),
+  banking-setup CRUD bodies + paths on the accounts base identities).
+- core/documents/contracts.ts extended: DOCUMENTS_PATH, the artifact
+  kind vocabulary, documentArtifactPath (the invoice artifact
+  identity) — endpoint identities only; ALL pdfjs/IndexedDB/blob
+  mechanics stay web.
+- THE VALIDATION RE-EXPORT SHIM DELETED: 17 consumers rewired to import
+  from '@fusion-one/core' directly (pages, dialogs, ui inputs,
+  analytics format, inventory api); grep confirms zero references to
+  features/validation/fields. use-field-errors.ts kept (a web hook).
+- 47 new core tests (11 party-documents, 19 reports, 14 settings,
+  3 documents).
+- SettingsPage + AutomationManageDialog: AUTO_SEND_FIELDS imported from
+  core directly (the re-export tripped react-refresh's export heuristic
+  — documented; behavior identical).
+
+#### Verification (coordinator re-executed)
+- typecheck 0 errors; test:core 23 files / 307 tests PASS (260 + 47);
+  test:web 58 files / 549 tests PASS unchanged; build:web PASS;
+  shim-reference grep ZERO; scope clean (36 paths, all in-scope);
+  the one test-file touch is the documented stale-path comment re-point
+  in ramRomInput.test.tsx (comment-only; suite passes).
+
+#### Milestone 2 completion state
+The shared application core now holds the COMPLETE canonical wire
+surface of every business domain: api/base-url + api/http (the ONE API
+base configuration and the transport error/401 contract), query/keys +
+query/pagination (the cache-identity vocabulary and the { items, page,
+fy } envelope), validation/fields (the ONE field contract), auth/session
+(the access-state machine, the fail-closed principal derivation, the
+401-recheck coalescing gate, all 21 auth endpoint identities),
+documents/contracts (the shared document reference + the invoice
+artifact identity), and 17 domain contract modules (accounts, analytics,
+dashboard, exchange, financial-year, inventory, messaging, parties,
+party-documents, payments, proformas, purchases, reports, sales,
+settings, store, users) with request-URL-equivalence tests throughout.
+Web retains ONLY platform bindings: React hooks, apiFetch/apiDownload
+mechanics, Blob/IndexedDB/pdfjs, EventSource streams, form validators
+and error-copy folds. The mobile application (milestone 3) consumes the
+identical contracts. Core: 307 tests; web regression suite: 549 tests,
+unchanged throughout the extraction.
+
+#### Delivery
+- Commit created immediately after this entry; SHA and CI recorded next.
+
+#### Next actions
+- MILESTONE 3: the Expo foundation inside /mobile (§29–30): stable Expo
+  SDK + React Native + Expo Router + TanStack Query + react-native-svg +
+  React Native Web, Bun-workspace integrated, Metro resolving
+  @fusion-one/core, the authentication transport resolution (§31–34),
+  the approved shell + representative slice (§35–43).

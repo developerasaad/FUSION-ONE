@@ -40,7 +40,7 @@ import {
   createInventoryItem,
   updateInventoryItem,
 } from '@/features/inventory/api';
-import { imeiProgress } from '@/features/validation/fields';
+import { imeiProgress } from '@fusion-one/core';
 import { useFieldErrors, focusFirstInvalid } from '@/features/validation/use-field-errors';
 import { useInventorySearch } from '@/features/inventory/search';
 import { invalidateInventory } from '@/features/invalidate';

@@ -6,7 +6,7 @@
  * Analytics workspace (web UI). The authoritative business calculations
  * live in the Go analytics API (server-side); these functions only RENDER.
  */
-import { formatMoney } from '@/features/validation/fields'
+import { formatMoney } from '@fusion-one/core'
 
 /** Table/KPI money: the app's established "… Rs." convention. */
 export function money(n: number): string {

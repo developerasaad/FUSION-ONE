@@ -39,6 +39,7 @@
  */
 import type { InvoiceType } from './types'
 import { apiDownloadDocument } from '@/platform/api/client'
+import { documentArtifactPath } from '@fusion-one/core'
 import {
   pdfCacheClear,
   pdfCacheDeleteObsolete,
@@ -84,11 +85,6 @@ export interface BuiltInvoicePdf {
   cached: boolean
   /** The canonical document version the artifact was served under (when known). */
   version: string | null
-}
-
-/** The URL path segment of each invoice type on the documents endpoint. */
-function documentSegment(invoiceType: InvoiceType): 'sale' | 'purchase' | 'proforma' {
-  return invoiceType
 }
 
 /**
@@ -291,7 +287,7 @@ async function fetchAndStore(
   revalidateVersion: string | null,
 ): Promise<BuiltInvoicePdf | null> {
   const result = await apiDownloadDocument(
-    `/api/documents/${documentSegment(invoiceType)}/${encodeURIComponent(invoiceId)}`,
+    documentArtifactPath(invoiceType, invoiceId),
     revalidateVersion ? { ifNoneMatch: `"${revalidateVersion}"` } : {},
   )
   if (result === 'not-modified') return null

@@ -43,7 +43,7 @@ import type {
   ClosingRecordSummary,
 } from '@/features/financial-year/mutations';
 import { invalidateFinancialYears } from '@/features/invalidate';
-import { formatMoney } from '@/features/validation/fields';
+import { formatMoney } from '@fusion-one/core';
 import { useFieldErrors, focusFirstInvalid } from '@/features/validation/use-field-errors';
 import { PageContainer } from '@/components/ui/PageContainer';
 

@@ -9,13 +9,12 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Field } from '@/components/ui/form';
 import { useToast } from '@/components/ui/Toast';
-import { normalizePhoneIN, validatePhoneIN } from '@/features/validation/fields';
+import { normalizePhoneIN, validatePhoneIN, PARTIES_PATH, partyDetailPath, toParty, type PartyInput, type PartySaveResponse } from '@fusion-one/core';
 import { useFieldErrors, focusFirstInvalid } from '@/features/validation/use-field-errors';
 import { uploadPartyDocument } from '@/features/party-documents/api';
 import { invalidatePartyDocuments } from '@/features/invalidate';
 
 import type { Party } from '@/features/types';
-import { PARTIES_PATH, partyDetailPath, toParty, type PartyInput, type PartySaveResponse } from '@fusion-one/core';
 
 export type { Party };
 

@@ -14,11 +14,11 @@ import { ToggleRow } from '@/components/ui/ToggleRow'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useStore } from '@/features/settings/api'
+import { AUTO_SEND_FIELDS } from '@fusion-one/core'
 import {
   BusinessProfileEditDialog,
 } from '@/features/settings/BusinessProfileEditDialog'
 import {
-  AUTO_SEND_FIELDS,
   useAutomationSettings,
 } from '@/features/settings/AutomationManageDialog'
 import {

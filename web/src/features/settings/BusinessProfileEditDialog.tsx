@@ -23,7 +23,17 @@ import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { invalidateStore } from '@/features/invalidate'
-import { normalizeGstin, softNormalizePhone, validateEmail, validateGstin } from '@/features/validation/fields'
+import {
+  STORE_ASSETS_PATH,
+  STORE_PATH,
+  normalizeGstin,
+  softNormalizePhone,
+  validateEmail,
+  validateGstin,
+  type StoreAssetUploadResponse,
+  type StoreResponse,
+  type StoreUpdateBody,
+} from '@fusion-one/core'
 import { useFieldErrors, focusFirstInvalid } from '@/features/validation/use-field-errors'
 import { Field } from '@/components/ui/form'
 import { Upload, Save, Lock } from 'lucide-react'
@@ -119,7 +129,7 @@ export function BusinessProfileEditDialog({ isOpen, onClose }: BusinessProfileEd
       let logoUrl = currentLogoUrl
       if (logoFile) {
         try {
-          const asset = await apiUpload<{ key: string; url: string }>('/api/store/assets', logoFile, { fields: { kind: 'logo' } })
+          const asset = await apiUpload<StoreAssetUploadResponse>(STORE_ASSETS_PATH, logoFile, { fields: { kind: 'logo' } })
           logoKey = asset.key
           logoUrl = asset.url
         } catch (err) {
@@ -132,7 +142,7 @@ export function BusinessProfileEditDialog({ isOpen, onClose }: BusinessProfileEd
       let signatureUrl = currentSignatureUrl
       if (signatureFile) {
         try {
-          const asset = await apiUpload<{ key: string; url: string }>('/api/store/assets', signatureFile, { fields: { kind: 'signature' } })
+          const asset = await apiUpload<StoreAssetUploadResponse>(STORE_ASSETS_PATH, signatureFile, { fields: { kind: 'signature' } })
           signatureKey = asset.key
           signatureUrl = asset.url
         } catch (err) {
@@ -141,18 +151,19 @@ export function BusinessProfileEditDialog({ isOpen, onClose }: BusinessProfileEd
         }
       }
 
-      const { store: savedStore } = await apiFetch<{ store: Record<string, any> }>('/api/store', {
+      const updateBody: StoreUpdateBody = {
+        name: next.name,
+        address: next.address || null,
+        phone: next.phone,
+        email: next.email || null,
+        website: next.website || null,
+        gstin: next.gstin || null,
+        ...(logoKey ? { logo_key: logoKey } : {}),
+        ...(signatureKey ? { signature_key: signatureKey } : {}),
+      }
+      const { store: savedStore } = await apiFetch<StoreResponse>(STORE_PATH, {
         method: 'PUT',
-        body: {
-          name: next.name,
-          address: next.address || null,
-          phone: next.phone,
-          email: next.email || null,
-          website: next.website || null,
-          gstin: next.gstin || null,
-          ...(logoKey ? { logo_key: logoKey } : {}),
-          ...(signatureKey ? { signature_key: signatureKey } : {}),
-        },
+        body: updateBody,
       })
 
       const nextStoreData = { ...storeData, ...next, logo_url: savedStore.logo_url ?? logoUrl, signature_url: savedStore.signature_url ?? signatureUrl, ...savedStore }

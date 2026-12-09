@@ -37,9 +37,10 @@
  * milestone 2, batch 5b). Web re-exports keep existing consumer paths
  * stable during the staged migration; the web platform modules keep ALL
  * fetch and stream mechanics (http.ts / job-stream.ts). The QR upload
- * endpoint (POST /api/message/payment-details/qr) stays web-side with this
- * batch: its only consumer is the settings QR dialog (a browser FormData
- * upload), and its identity moves with the settings domain contract.
+ * endpoint (POST /api/message/payment-details/qr) is the one piece of
+ * the family whose identity does NOT live here: its only consumer is
+ * the settings QR dialog (a browser FormData upload), so it moved with
+ * the settings domain contract (domains/settings/contracts.ts, batch 5c).
  */
 
 // ── Wire types: overview (GET /api/message/overview) ────────────────────────

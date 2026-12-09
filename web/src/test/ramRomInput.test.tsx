@@ -11,8 +11,8 @@
  * is restored. Nothing is ever silently rewritten ("12GB/256GB" never
  * becomes "12/256"). Deleting from a valid value always yields an
  * accepted value, so normal editing never gets stuck. These tests
- * mirror the acceptance-rule unit tests in features/validation/fields.test.ts
- * at the DOM level.
+ * mirror the acceptance-rule unit tests in @fusion-one/core
+ * (validation/fields.test.ts) at the DOM level.
  */
 import { describe, it, expect } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'

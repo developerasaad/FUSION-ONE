@@ -15,28 +15,24 @@
  * editing, the same five switches, the same partial-patch persistence.
  *
  * This module exports:
- *   - `AUTO_SEND_FIELDS`  the five field definitions (key + label)
  *   - `useAutomationSettings()`  the read+local-state hook for the inline card
  *   - `useAutomationSummary()`  the {enabled,disabled} summary for any
  *                               summary surface (kept for backwards
- *                               compatibility with the existing tests +
- *                               any future summary consumer)
+ *                              compatibility with the existing tests +
+ *                              any future summary consumer)
+ *
+ * The five switches' field catalogue (key + label) is the canonical
+ * AUTO_SEND_FIELDS in @fusion-one/core (domains/settings/contracts.ts) —
+ * consumers import it from there; this module uses it internally only.
  */
 import { useEffect, useRef, useState } from 'react'
 import { useSession } from '@/components/providers/SessionProvider'
 import { useToast } from '@/components/ui/Toast'
 import { useMessageSettings, useUpdateMessageSettings } from '@/features/messaging/queries'
 import type { MessageSettings } from '@/platform/messaging/types'
+import { AUTO_SEND_FIELDS, type AutomationSwitchKey } from '@fusion-one/core'
 
-type AutoSendKey = keyof MessageSettings
-
-export const AUTO_SEND_FIELDS: ReadonlyArray<{ key: AutoSendKey; label: string }> = [
-  { key: 'autoSendSale', label: 'Sales Invoice' },
-  { key: 'autoSendPurchase', label: 'Purchase Bill' },
-  { key: 'autoSendProforma', label: 'Quotation / Proforma' },
-  { key: 'autoSendReceiptIn', label: 'Payment Receipt (In)' },
-  { key: 'autoSendReceiptOut', label: 'Payment Receipt (Out)' },
-]
+type AutoSendKey = AutomationSwitchKey
 
 const NEUTRAL: MessageSettings = {
   autoSendSale: false,

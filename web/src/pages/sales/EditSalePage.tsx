@@ -6,7 +6,7 @@ import { useParams, useNavigate } from 'react-router';
 import { useSaleEditView } from '@/features/sales/api';
 import type { SaleDetail, SaleTradeIn } from '@/features/sales/api';
 import { updateSale } from '@/features/sales/mutations';
-import { parseMoney } from '@/features/validation/fields';
+import { parseMoney } from '@fusion-one/core';
 import { useFieldErrors, focusFirstInvalid } from '@/features/validation/use-field-errors';
 import { invalidateSales } from '@/features/invalidate';
 import { useHistoricalFY } from '@/features/financial-year/useHistoricalFY';
