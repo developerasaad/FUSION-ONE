@@ -15,21 +15,9 @@ import { uploadPartyDocument } from '@/features/party-documents/api';
 import { invalidatePartyDocuments } from '@/features/invalidate';
 
 import type { Party } from '@/features/types';
+import { PARTIES_PATH, partyDetailPath, toParty, type PartyInput, type PartySaveResponse } from '@fusion-one/core';
 
 export type { Party };
-
-/** The Go API's canonical party row (POST/PUT return it as {party}). */
-interface PartyApiRow {
-  id: string;
-  name: string;
-  number: string | null;
-  address: string | null;
-}
-
-/** Map the API row to the app's Party shape (nulls → undefined optionals). */
-function toParty(row: PartyApiRow): Party {
-  return { id: row.id, name: row.name, number: row.number ?? undefined, address: row.address ?? undefined };
-}
 
 /** The messaging-identity invariant: a duplicate canonical party phone is
  *  rejected by the Go API with the friendly PARTY_PHONE_ALREADY_IN_USE
@@ -130,21 +118,22 @@ export function PartyFormModal({ isOpen, onClose, onSuccess, initialData }: Part
     // Persist the canonical +91XXXXXXXXXX form (the DB trigger
     // canonicalizes too — belt and braces).
     const canonicalNumber = normalizePhoneIN(number.trim()) ?? number.trim();
+    const body: PartyInput = { name: trimmedName, number: canonicalNumber, address: trimmedAddress || null };
 
     setIsSubmitting(true);
     try {
       if (initialData) {
-        const { party } = await apiFetch<{ party: PartyApiRow }>(`/api/parties/${initialData.id}`, {
+        const { party } = await apiFetch<PartySaveResponse>(partyDetailPath(initialData.id), {
           method: 'PUT',
-          body: { name: trimmedName, number: canonicalNumber, address: trimmedAddress || null },
+          body,
         });
 
         success('Success', 'Party updated successfully.');
         onSuccess(toParty(party));
       } else {
-        const { party } = await apiFetch<{ party: PartyApiRow }>('/api/parties', {
+        const { party } = await apiFetch<PartySaveResponse>(PARTIES_PATH, {
           method: 'POST',
-          body: { name: trimmedName, number: canonicalNumber, address: trimmedAddress || null },
+          body,
         });
 
         // Optional initial document: uploaded through the EXISTING

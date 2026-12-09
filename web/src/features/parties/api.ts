@@ -1,11 +1,98 @@
 // Copyright (c) 2026 developerasaad
 // All rights reserved.
 
+/**
+ * parties/api.ts — the party directory, ledger, combobox and detail
+ * queries (WEB PLATFORM BINDING).
+ *
+ * Route-ID-first reads: a party is a GLOBAL entity (never FY-scoped), so
+ * the directory/detail reads carry no `fy` and the response carries no
+ * `fy` echo; only the ledger + the party-scoped invoice lists are
+ * FY-scoped (Go resolves the open year itself and echoes the resolved
+ * FYContext in those responses).
+ *
+ * Unified application milestone 2 (batch 4b): the canonical wire types
+ * (Party, PartyApiRow, the directory/ledger/search response shapes, the
+ * tab-list row projections), the endpoint identities and path builders,
+ * the register page sizes and the pure response derivations moved to
+ * @fusion-one/core (domains/parties/contracts.ts). This module re-exports
+ * them so existing web consumer paths stay stable during the staged
+ * consumer migration; the hooks below are the web query bindings only
+ * (plus the web-specific PARTY_NOT_FOUND semantics of the narrow per-id
+ * read).
+ */
 import { useMemo } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/platform/api/client'
-import type { Party } from '@/features/types'
-import type { PaginatedResponse } from '@/features/financial-year/api'
+import {
+  PARTIES_KEY,
+  PARTIES_LEDGER_KEY,
+  PARTY_DETAIL_KEY,
+  PARTY_PURCHASES_KEY,
+  PARTY_SALES_KEY,
+  partiesListPath,
+  partiesLedgerPath,
+  partiesSearchPath,
+  partyDetailPath,
+  partyPurchasesPath,
+  partySalesPath,
+  partyFromBody,
+  toLedgerTotals,
+  toParty,
+  toPartyOption,
+  toPartyPurchaseRow,
+  toPartySaleRow,
+  type PaginatedResponse,
+  type PartiesDirectoryPage,
+  type PartiesLedgerPage,
+  type Party,
+  type PartyApiRow,
+  type PartyDetailResponse,
+  type PartyInvoicePurchaseApiRow,
+  type PartyInvoiceSaleApiRow,
+  type PartyLedgerTotals,
+  type PartyOptionRow,
+  type PartyPurchaseRow,
+  type PartySaleRow,
+  type PartySearchResponse,
+} from '@fusion-one/core'
+
+// Stable re-exports (canonical definitions live in @fusion-one/core):
+export {
+  PARTIES_LEDGER_PAGE_SIZE,
+  PARTIES_PAGE_SIZE,
+  PARTY_OPTIONS_PAGE_SIZE,
+  PARTY_PAGE_SIZE,
+  partiesListPath,
+  partiesLedgerPath,
+  partiesSearchPath,
+  partyDetailPath,
+  partyPurchasesPath,
+  partySalesPath,
+  toLedgerTotals,
+  toParty,
+  toPartyOption,
+  toPartyPurchaseRow,
+  toPartySaleRow,
+} from '@fusion-one/core'
+export type {
+  PartiesDirectoryPage,
+  PartiesLedgerPage,
+  Party,
+  PartyApiRow,
+  PartyDetailResponse,
+  PartyInput,
+  PartyInvoicePurchaseApiRow,
+  PartyInvoiceSaleApiRow,
+  PartyLedgerApiRow,
+  PartyLedgerTotals,
+  PartyOptionRow,
+  PartyPurchaseRow,
+  PartySaleRow,
+  PartySaveResponse,
+  PartySearchApiRow,
+  PartySearchResponse,
+} from '@fusion-one/core'
 
 // ── Query keys ──────────────────────────────────────────────────────────────
 
@@ -14,56 +101,28 @@ export const partyKeys = {
    *  a party is a global entity). Keyed by the server search text. Cursor
    *  state lives inside the infinite query. Lives under the ['parties']
    *  prefix so invalidateParties() covers it. */
-  page: (search: string) => ['parties', { search }] as const,
+  page: (search: string) => [...PARTIES_KEY, { search }] as const,
   /** The FY-scoped party ledger (one row per party with that FY's totals
    *  + cross-FY dues). Keyed by the explicit historical FY (null for
    *  normal operation — the backend resolves the open year). */
-  ledger: (fy: string | null) => ['parties-ledger', { fy }] as const,
+  ledger: (fy: string | null) => [...PARTIES_LEDGER_KEY, { fy }] as const,
   /** One party's profile (the /parties/:id detail header). */
-  detail: (partyId: string) => ['party-detail', partyId] as const,
+  detail: (partyId: string) => [...PARTY_DETAIL_KEY, partyId] as const,
   /** Searchable, paginated directory for the party combobox — one page of
    *  (id, name, number) per request, optionally filtered by search text.
    *  Lives under the ['parties'] prefix so invalidateParties() covers it. */
-  options: (q: string) => ['parties', 'options', q] as const,
+  options: (q: string) => [...PARTIES_KEY, 'options', q] as const,
   /** One party's (id, name, number) — resolves a selected id to a label. */
-  option: (partyId: string) => ['parties', 'option', partyId] as const,
+  option: (partyId: string) => [...PARTIES_KEY, 'option', partyId] as const,
   /** One party's accumulated sales list — scoped by party and working FY
    *  (the prefix ['party-sales'] stays covered by invalidateSales). */
-  sales: (partyId: string, fyId: string) => ['party-sales', partyId, fyId] as const,
+  sales: (partyId: string, fyId: string) => [...PARTY_SALES_KEY, partyId, fyId] as const,
   /** One party's accumulated purchases list — scoped by party and working FY
    *  (the prefix ['party-purchases'] stays covered by invalidatePurchases). */
-  purchases: (partyId: string, fyId: string) => ['party-purchases', partyId, fyId] as const,
+  purchases: (partyId: string, fyId: string) => [...PARTY_PURCHASES_KEY, partyId, fyId] as const,
 }
 
 // ── Party directory (GLOBAL, server-paginated, server-searched) ─────────────
-
-/** The directory page size (matches the rest of the app's list density). */
-const PARTIES_PAGE_SIZE = 25
-
-/** One /api/parties row (the Go API's canonical party shape). */
-export interface PartyApiRow {
-  id: string
-  name: string
-  number: string | null
-  address: string | null
-  created_at: string
-}
-
-/** The /api/parties response — the GLOBAL party directory. It carries NO
- *  `fy` echo (a party is a global entity, never FY-scoped). Expressed as
- *  `Omit<PaginatedResponse<PartyApiRow>, 'fy'>` so the shared envelope's
- *  shape stays the source of truth. */
-export type PartiesDirectoryPage = Omit<PaginatedResponse<PartyApiRow>, 'fy'>
-
-/** Map an API row to the app's Party shape (nulls → undefined optionals). */
-function toParty(row: PartyApiRow): Party {
-  return {
-    id: row.id,
-    name: row.name,
-    number: row.number ?? undefined,
-    address: row.address ?? undefined,
-  }
-}
 
 /**
  * usePartiesPage — the bounded, server-paginated GLOBAL party directory.
@@ -79,45 +138,14 @@ function toParty(row: PartyApiRow): Party {
 export function usePartiesPage(search: string) {
   return useInfiniteQuery({
     queryKey: partyKeys.page(search),
-    queryFn: async ({ pageParam, signal }) => {
-      const params = new URLSearchParams()
-      if (search) params.set('search', search)
-      if (pageParam) params.set('cursor', pageParam)
-      params.set('limit', String(PARTIES_PAGE_SIZE))
-      return apiFetch<PartiesDirectoryPage>(`/api/parties?${params.toString()}`, { signal })
-    },
+    queryFn: async ({ pageParam, signal }) =>
+      apiFetch<PartiesDirectoryPage>(partiesListPath(search, pageParam), { signal }),
     initialPageParam: '',
     getNextPageParam: (last) => (last.page.has_more ? last.page.next_cursor ?? undefined : undefined),
   })
 }
 
 // ── Party ledger (FY-scoped, server-paginated) ──────────────────────────────
-
-/** The ledger page size (matches the rest of the app's list density). */
-const PARTIES_LEDGER_PAGE_SIZE = 25
-
-/** One /api/parties/ledger row — the server-side projection of one
- *  party's period totals (the resolved FY) and cross-FY dues. */
-export interface PartyLedgerApiRow {
-  party_id: string
-  sales_total: number
-  sales_due: number
-  purchases_total: number
-  purchases_due: number
-}
-
-export interface PartyLedgerTotals {
-  partyId: string
-  salesTotal: number
-  salesDue: number
-  purchasesTotal: number
-  purchasesDue: number
-}
-
-/** The /api/parties/ledger response — the FY-scoped paginated ledger. It
- *  echoes the resolved FY (the standard PaginatedResponse<PartyLedgerApiRow>
- *  shape with the `fy` field). */
-export type PartiesLedgerPage = PaginatedResponse<PartyLedgerApiRow>
 
 /**
  * usePartiesLedger — the bounded, server-paginated FY-scoped party ledger.
@@ -137,27 +165,11 @@ export type PartiesLedgerPage = PaginatedResponse<PartyLedgerApiRow>
 export function usePartiesLedger(fy: string | null) {
   return useInfiniteQuery({
     queryKey: partyKeys.ledger(fy),
-    queryFn: async ({ pageParam, signal }) => {
-      const params = new URLSearchParams()
-      if (fy) params.set('fy', fy)
-      if (pageParam) params.set('cursor', pageParam)
-      params.set('limit', String(PARTIES_LEDGER_PAGE_SIZE))
-      return apiFetch<PartiesLedgerPage>(`/api/parties/ledger?${params.toString()}`, { signal })
-    },
+    queryFn: async ({ pageParam, signal }) =>
+      apiFetch<PartiesLedgerPage>(partiesLedgerPath(fy, pageParam), { signal }),
     initialPageParam: '',
     getNextPageParam: (last) => (last.page.has_more ? last.page.next_cursor ?? undefined : undefined),
   })
-}
-
-/** Map one ledger API row to the app's PartyLedgerTotals shape. */
-function toLedgerTotals(row: PartyLedgerApiRow): PartyLedgerTotals {
-  return {
-    partyId: row.party_id,
-    salesTotal: row.sales_total,
-    salesDue: row.sales_due,
-    purchasesTotal: row.purchases_total,
-    purchasesDue: row.purchases_due,
-  }
 }
 
 /**
@@ -190,25 +202,6 @@ export function usePartiesLedgerMap(fy: string | null) {
 
 // ── Party combobox directory (searchable + paginated) ─────────────────────
 
-/** Only the fields the combobox needs: display, search, identification. */
-export interface PartyOptionRow {
-  id: string
-  name: string
-  number: string | null
-}
-
-/** Page size for the combobox directory (a comfortable dropdown viewport). */
-export const PARTY_OPTIONS_PAGE_SIZE = 20
-
-/** One /api/parties/search result row (the ranked canonical search). */
-interface PartySearchApiRow {
-  id: string
-  name: string
-  number: string | null
-  address: string | null
-  rank: number
-}
-
 /**
  * ONE bounded, RANKED, server-side party search page — the canonical
  * /api/parties/search endpoint (phone-canonical, space-normalized, tiered
@@ -221,17 +214,12 @@ async function fetchPartyOptionsPage(
   page: number,
   signal?: AbortSignal,
 ): Promise<{ rows: PartyOptionRow[]; count: number }> {
-  const params = new URLSearchParams({
-    q,
-    limit: String(PARTY_OPTIONS_PAGE_SIZE),
-    offset: String(page * PARTY_OPTIONS_PAGE_SIZE),
-  })
-  const { rows, total_count } = await apiFetch<{ rows: PartySearchApiRow[]; total_count: number }>(
-    `/api/parties/search?${params.toString()}`,
+  const { rows, total_count } = await apiFetch<PartySearchResponse>(
+    partiesSearchPath(q, page),
     { signal },
   )
   return {
-    rows: rows.map(r => ({ id: r.id, name: r.name, number: r.number })),
+    rows: rows.map(toPartyOption),
     count: total_count,
   }
 }
@@ -265,9 +253,8 @@ export function usePartyOptions(q: string, enabled: boolean) {
  * maybeSingle semantics); anything else propagates. */
 async function fetchPartyById(partyId: string, signal?: AbortSignal): Promise<PartyApiRow | null> {
   try {
-    const body = await apiFetch<{ party: PartyApiRow | null }>(
-      `/api/parties/${encodeURIComponent(partyId)}`, { signal })
-    return body.party ?? null
+    const body = await apiFetch<PartyDetailResponse>(partyDetailPath(partyId), { signal })
+    return partyFromBody(body)
   } catch (cause) {
     if ((cause as { code?: string } | null)?.code === 'PARTY_NOT_FOUND') return null
     throw cause
@@ -282,15 +269,12 @@ export function usePartyOption(partyId: string | undefined) {
     staleTime: 60_000,
     queryFn: async ({ signal }): Promise<PartyOptionRow | null> => {
       const row = await fetchPartyById(partyId!, signal)
-      return row ? { id: row.id, name: row.name, number: row.number } : null
+      return row ? toPartyOption(row) : null
     },
   })
 }
 
 // ── Party detail (the /parties/:id read layer) ──────────────────────────────
-
-/** Page size for the party detail invoice lists (matches the app's list density). */
-export const PARTY_PAGE_SIZE = 10
 
 /** One party's profile row (the /parties/:id header) — the narrow
  * per-id read (§43), never the whole directory. */
@@ -303,50 +287,6 @@ export function usePartyDetail(partyId: string) {
       return row ? toParty(row) : null
     },
   })
-}
-
-/**
- * Lean per-page row shapes — only the columns the party detail lists render.
- * (The list pages own the fuller row types; this is a read view over the
- * same business data, not a second copy of it.)
- */
-export interface PartySaleRow {
-  id: string
-  bill_number: string
-  date: string
-  final_total: number
-  due: number
-  status: 'active' | 'cancelled'
-}
-
-export interface PartyPurchaseRow {
-  id: string
-  bill_number: string
-  date: string
-  total: number
-  due: number
-  status: 'active' | 'cancelled'
-}
-
-/** The raw party-scoped, FY-scoped document rows the invoice lists derive
- *  from (the canonical `/api/sales` + `/api/purchases` list row shapes —
- *  only the columns the party detail lists render). */
-interface PartyInvoiceSaleApiRow {
-  id: string
-  bill_number: string
-  date: string
-  final_total: number
-  due: number
-  status: string
-}
-
-interface PartyInvoicePurchaseApiRow {
-  id: string
-  bill_number: string
-  date: string
-  total: number
-  due: number
-  status: string
 }
 
 /**
@@ -388,36 +328,19 @@ export function usePartyInvoices(
     enabled,
     initialPageParam: '',
     queryFn: async ({ pageParam, signal }) => {
-      const params = new URLSearchParams()
-      if (fy) params.set('fy', fy)
-      params.set('party_id', partyId)
-      if (pageParam) params.set('cursor', pageParam)
-      params.set('limit', String(PARTY_PAGE_SIZE))
-      const endpoint = kind === 'sales' ? '/api/sales' : '/api/purchases'
+      const path = kind === 'sales'
+        ? partySalesPath(partyId, fy, pageParam)
+        : partyPurchasesPath(partyId, fy, pageParam)
       const body = await apiFetch<PaginatedResponse<PartyInvoiceSaleApiRow | PartyInvoicePurchaseApiRow>>(
-        `${endpoint}?${params.toString()}`,
+        path,
         { signal },
       )
       // Project the full list row to the narrow view shape the party
-      // detail lists render.
+      // detail lists render (the core canonical derivations).
       const items: (PartySaleRow | PartyPurchaseRow)[] = body.items.map((r) =>
         kind === 'sales'
-          ? {
-              id: r.id,
-              bill_number: r.bill_number,
-              date: r.date,
-              final_total: (r as PartyInvoiceSaleApiRow).final_total,
-              due: r.due,
-              status: r.status as PartySaleRow['status'],
-            }
-          : {
-              id: r.id,
-              bill_number: r.bill_number,
-              date: r.date,
-              total: (r as PartyInvoicePurchaseApiRow).total,
-              due: r.due,
-              status: r.status as PartyPurchaseRow['status'],
-            },
+          ? toPartySaleRow(r as PartyInvoiceSaleApiRow)
+          : toPartyPurchaseRow(r as PartyInvoicePurchaseApiRow),
       )
       return { items, page: body.page, fy: body.fy }
     },

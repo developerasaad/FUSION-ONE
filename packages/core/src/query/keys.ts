@@ -34,6 +34,7 @@ export const INVENTORY_SEARCH_KEY = ['inventory-search'] as const
 export const PURCHASE_ELIGIBLE_KEY = ['purchase-eligible'] as const
 export const PAYMENTS_PAGE_KEY = ['payments-page'] as const
 export const INVOICE_PAYMENTS_KEY = ['invoice-payments'] as const
+export const PAYMENT_CONTEXT_KEY = ['payment-context'] as const
 export const ACCOUNTS_PAGE_KEY = ['accounts-page'] as const
 export const ACCOUNT_HISTORY_KEY = ['account-history'] as const
 export const SALES_PAGE_KEY = ['sales-page'] as const

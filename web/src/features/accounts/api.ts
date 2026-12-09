@@ -1,47 +1,92 @@
 // Copyright (c) 2026 developerasaad
 // All rights reserved.
 
-import { useQuery } from '@tanstack/react-query'
-import { apiFetch } from '@/platform/api/client'
-import type { FYContext } from '@/features/financial-year/api'
-
 /**
+ * accounts/api.ts — the shared banking queries and the FY-scoped account
+ * balances (WEB PLATFORM BINDING).
+ *
  * Shared banking queries — the single cached source for bank accounts and
  * payment modes (fixes audit D1: five competing keys → one each). These
  * rows are NOT financial-year scoped, so the keys are not FY-keyed.
- *
- * `enabled` (default true) scopes fetching to when the data is actually
- * needed: pages whose forms are immediately visible fetch on mount, while
- * dialogs mounted CLOSED pass their `open` prop so no reference request
- * fires merely because a closed dialog component exists.
  *
  * The FY-scoped account balances (`useAccountBalances`) follow the
  * backend-authoritative data architecture: `fy` is the explicit
  * historical FY id (null for normal operation — the backend resolves the
  * open year itself and echoes the resolved `FYContext` in the response,
  * so the page can label what it is showing without any prior FY fetch).
+ *
+ * Unified application milestone 2 (batch 4b): the canonical wire types
+ * (BankAccount, BankAccountRow, PaymentModeRow, AccountBalanceRow,
+ * AccountBalancesResult, TransactionRow, the response envelopes), the
+ * endpoint identities and path builders, the summary fold derivation and
+ * the funds-movement body types moved to @fusion-one/core
+ * (domains/accounts/contracts.ts). This module re-exports them so existing
+ * web consumer paths stay stable during the staged consumer migration; the
+ * hooks below are the web query bindings, and the label/formatting helpers
+ * stay here (they are presentation, not wire contracts).
  */
+import { useQuery } from '@tanstack/react-query'
+import { apiFetch } from '@/platform/api/client'
+import {
+  ACCOUNTS_PAGE_KEY,
+  BANK_ACCOUNTS_KEY,
+  BANK_ACCOUNTS_PATH,
+  PAYMENT_MODES_KEY,
+  PAYMENT_MODES_PATH,
+  accountBalancesFromBody,
+  accountSummaryPath,
+  type AccountBalancesResult,
+  type AccountSummaryResponse,
+  type BankAccountRow,
+  type BankAccountsResponse,
+  type PaymentModeRow,
+  type PaymentModesResponse,
+} from '@fusion-one/core'
 
-export interface BankAccountRow {
-  id: string
-  name: string
-  is_cash: boolean
-}
+// Stable re-exports (canonical definitions live in @fusion-one/core):
+export {
+  ACCOUNT_ADD_FUNDS_PATH,
+  ACCOUNT_HISTORY_PAGE_SIZE,
+  ACCOUNT_TRANSFER_FUNDS_PATH,
+  ACCOUNTS_SUMMARY_PATH,
+  BANK_ACCOUNTS_PATH,
+  PAYMENT_MODES_PATH,
+  accountBalancesFromBody,
+  accountHistoryPath,
+  accountSummaryPath,
+} from '@fusion-one/core'
+export type {
+  AccountBalanceRow,
+  AccountBalancesResult,
+  AccountSummaryResponse,
+  AddFundsParams,
+  AddFundsRequestBody,
+  AddFundsResponse,
+  BankAccount,
+  BankAccountRow,
+  BankAccountsResponse,
+  PaymentModeRow,
+  PaymentModesResponse,
+  TransactionRow,
+  TransferFundsParams,
+  TransferFundsRequestBody,
+  TransferFundsResponse,
+} from '@fusion-one/core'
 
-export interface PaymentModeRow {
-  id: string
-  bank_account_id: string
-  name: string
-}
-
+/**
+ * `enabled` (default true) scopes fetching to when the data is actually
+ * needed: pages whose forms are immediately visible fetch on mount, while
+ * dialogs mounted CLOSED pass their `open` prop so no reference request
+ * fires merely because a closed dialog component exists.
+ */
 export function useBankAccounts(enabled = true) {
   return useQuery({
-    queryKey: ['bank-accounts'],
+    queryKey: BANK_ACCOUNTS_KEY,
     enabled,
     queryFn: async ({ signal }): Promise<BankAccountRow[]> => {
       // The server's ordering is the established picker ordering (cash
       // accounts first, then by name).
-      const { accounts } = await apiFetch<{ accounts: BankAccountRow[] }>('/api/bank-accounts', { signal })
+      const { accounts } = await apiFetch<BankAccountsResponse>(BANK_ACCOUNTS_PATH, { signal })
       return accounts
     },
     staleTime: 5 * 60 * 1000,
@@ -50,30 +95,14 @@ export function useBankAccounts(enabled = true) {
 
 export function usePaymentModes(enabled = true) {
   return useQuery({
-    queryKey: ['payment-modes'],
+    queryKey: PAYMENT_MODES_KEY,
     enabled,
     queryFn: async ({ signal }): Promise<PaymentModeRow[]> => {
-      const { modes } = await apiFetch<{ modes: PaymentModeRow[] }>('/api/payment-modes', { signal })
+      const { modes } = await apiFetch<PaymentModesResponse>(PAYMENT_MODES_PATH, { signal })
       return modes
     },
     staleTime: 5 * 60 * 1000,
   })
-}
-
-/** One account's authoritative FY balance (server-computed — the client
- *  never folds ledger rows; it only renders these values). */
-export interface AccountBalanceRow {
-  bank_account_id: string
-  balance: number
-}
-
-/** The useAccountBalances result: the id → balance map (verbatim from the
- *  server's credits-minus-debits fold — no client-side arithmetic) plus
- *  the resolved FY echo (so the page can label what it is showing and
- *  derive read-only mode without any prior FY fetch). */
-export interface AccountBalancesResult {
-  balances: Record<string, number>
-  fy: FYContext
 }
 
 /**
@@ -89,18 +118,11 @@ export interface AccountBalancesResult {
  */
 export function useAccountBalances(fy: string | null) {
   return useQuery({
-    queryKey: ['accounts-page', fy],
+    queryKey: [...ACCOUNTS_PAGE_KEY, fy],
     queryFn: async ({ signal }): Promise<AccountBalancesResult> => {
-      const params = new URLSearchParams()
-      if (fy) params.set('fy', fy)
-      const { summary, fy: fyEcho } = await apiFetch<{ summary: AccountBalanceRow[]; fy: FYContext }>(
-        `/api/accounts/summary?${params.toString()}`,
-        { signal },
-      )
+      const body = await apiFetch<AccountSummaryResponse>(accountSummaryPath(fy), { signal })
       // Pure mapping (no arithmetic): id → the server-provided balance.
-      const balances: Record<string, number> = {}
-      for (const row of summary ?? []) balances[row.bank_account_id] = row.balance
-      return { balances, fy: fyEcho }
+      return accountBalancesFromBody(body)
     },
   })
 }
@@ -153,23 +175,4 @@ export function clampToFinancialYear(fy: { start_date: string; end_date: string 
 
 export function formatINR(val: number): string {
   return val.toLocaleString('en-IN', { minimumFractionDigits: 2 })
-}
-
-// ── Transaction history (per-account, server-paginated) ─────────────────────
-
-/** One ledger row (the account-history surface — see useAccountHistory in
- *  features/payments/api.ts for the server-paginated read). */
-export interface TransactionRow {
-  id: string
-  bank_account_id: string
-  payment_mode_id: string | null
-  type: 'credit' | 'debit'
-  amount: number
-  date: string
-  reference_type: string
-  reference_id: string
-  financial_year_id: string
-  notes: string | null
-  transfer_group_id: string | null
-  created_at: string
 }
