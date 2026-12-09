@@ -2,36 +2,25 @@
 // All rights reserved.
 
 /**
- * Purchases domain types.
+ * Purchases domain types — a re-export barrel of the canonical purchases
+ * wire contracts.
+ *
+ * MIGRATION SHIM (unified application milestone 2): the canonical purchases
+ * wire types moved to @fusion-one/core (domains/purchases/contracts.ts).
+ * This module re-exports them so existing `@/features/types` consumer paths
+ * keep working during the staged consumer migration. Consumers are rewired
+ * to import from '@fusion-one/core' directly in subsequent batches, after
+ * which this shim is deleted (the mandate's staged-migration model).
+ *
+ * (The legacy reference-app `Purchase`/`PurchaseItem` shapes that used to
+ * live here were superseded by the redesigned register/detail contracts and
+ * had no remaining consumers — grep-verified — so they are not carried
+ * forward.)
  */
-import type { Party } from './common';
 
-export interface PurchaseItem {
-  id?: string;
-  purchase_id?: string;
-  cost_price?: number;
-  inventory_item_id?: string;
-  inventory_items?: {
-    brand?: string;
-    model?: string;
-    imei?: string;
-    ram_rom?: string;
-    color?: string;
-  };
-}
-
-export interface Purchase {
-  id: string;
-  bill_number: string;
-  date: string;
-  financial_year_id: string;
-  party_id: string;
-  parties?: Pick<Party, 'name' | 'number'>;
-  subtotal: number;
-  discount: number;
-  final_total: number;
-  paid: number;
-  due: number;
-  status: 'active' | 'cancelled';
-  notes?: string;
-}
+export type {
+  PurchaseDetail,
+  PurchaseEligibleItem,
+  PurchaseEligibleItemsResponse,
+  PurchaseRow,
+} from '@fusion-one/core';

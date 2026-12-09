@@ -686,3 +686,76 @@ financial-year + store contracts)
   validation re-export shim.
 - Milestone 3: the Expo foundation inside /mobile (§29–30) once the core
   domain surface is in place.
+
+### 2026-12-10 — Milestone 2 batch 4a: sales, purchases, inventory contracts in core
+
+#### Status
+VERIFIED (locally; remote CI verified after push below)
+
+#### Starting revision
+`55cc55e` (batch 3, remote main, all applicable CI green).
+
+#### Changes completed
+- packages/core/src/documents/contracts.ts: the shared DocumentVersionRef
+  `{ version: string }` — de-duplicated to exactly ONE declaration
+  repo-wide (was re-declared by sales/purchases/proformas).
+- packages/core/src/domains/sales/contracts.ts: the complete sales wire
+  surface — SaleRow, SaleTradeIn, SaleDetail(+the unified detail/edit
+  response; the duplicated normalize functions collapsed into ONE
+  saleDetailFromBody), all create/convert/payment/cancel/update/recovery
+  request+response body types, SALES_PAGE_SIZE (25), salesListPath /
+  saleDetailPath / saleEditViewPath / salePaymentsPath / saleCancelPath /
+  PURCHASE_RECOVERY_BILLS_PATH, buildTradeInPayload (the pure
+  trade-in coercion/trim derivation).
+- packages/core/src/domains/purchases/contracts.ts: PurchaseEligibleItem,
+  PurchaseRow, PurchaseDetail, create/pay body types, the PurchaseItemPayload
+  type A/B union + buildPurchaseItemsPayload, PURCHASES_PAGE_SIZE (25),
+  purchasesListPath / purchaseDetailPath / purchasePaymentsPath /
+  PURCHASE_ELIGIBILITY_PATH.
+- packages/core/src/domains/inventory/contracts.ts: the inventory wire
+  types, INVENTORY_PAGE_SIZE (25), inventoryListPath (fy/status/search/
+  cursor/limit — parameter order byte-identical to the original inline
+  construction), inventoryImeiLookupPath, inventoryItemPath, toInventoryItem
+  (the pure row mapping).
+- 37 new core contract tests (request-URL equivalence incl. parameter
+  order + URLSearchParams reserved-character encoding + limit values;
+  body-type shape acceptance; derivation boundaries).
+- Web bindings rewired with stable import paths: sales/api.ts +
+  sales/mutations.ts + purchases/api.ts + purchases/mutations.ts +
+  inventory/api.ts are hook/apiFetch bindings over the core contracts;
+  key factories now compose the canonical key constants (verified to
+  produce IDENTICAL key arrays at runtime); types/purchases.ts is a pure
+  core re-export barrel; proformas/api.ts imports the shared
+  DocumentVersionRef.
+- NOT moved (documented decisions): UI form validators
+  (validateInventoryForm — form concern, not a wire contract);
+  mapPurchaseSaveError (depends on the web ApiError adapter); tiny
+  `{ ok: boolean }` acks stay inline; legacy Purchase/PurchaseItem type
+  aliases dropped from types/purchases.ts after grep proved zero importers
+  (superseded shapes no endpoint returns).
+
+#### Verification (re-executed by the coordinator, not just the subagent)
+- `bun run typecheck` → 0 errors (web + core).
+- `bun run test:core` → 9 files / 109 tests PASS (72 baseline + 37 new).
+- `bun run test:web` → 58 files / 549 tests PASS — the unchanged suite.
+- `bun run build:web` → PASS (6.26s).
+- `bun run lint:web` → exactly the pre-existing baseline (32 problems:
+  1 error + 31 warnings); no new issues.
+- Request-URL equivalence: the core path builders were differentially
+  compared against verbatim copies of the original inline
+  URLSearchParams constructions across normal + reserved-character inputs
+  (EQUIVALENCE OK), and the web key factories were runtime-asserted to
+  produce identical string arrays.
+- Scope inspection: `git status` shows zero changes outside
+  web/src/features/*, packages/core/src/* and the core index barrel.
+
+#### Delivery
+- Commit created immediately after this entry; SHA and push outcome
+  recorded in the next journal entry.
+
+#### Next actions
+- Batch 4b: parties, payments, accounts, proformas, exchange, users
+  contracts (same convention).
+- Batch 5: auth/session-lifecycle seam, dashboard, analytics, messaging,
+  party-documents, reports, profile/settings; then the validation
+  re-export shim deletion after all consumers import from core.

@@ -3,7 +3,13 @@
 
 import { useQuery, useInfiniteQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/platform/api/client'
-import type { PaginatedResponse } from '@/features/financial-year/api'
+import type { DocumentVersionRef, PaginatedResponse } from '@fusion-one/core'
+
+// The canonical document-version contract (the backend-issued client
+// PDF-cache validator) moved to @fusion-one/core (documents/contracts.ts);
+// re-exported here so existing consumer import paths stay stable during the
+// staged migration.
+export type { DocumentVersionRef } from '@fusion-one/core'
 
 // ── Query keys ──────────────────────────────────────────────────────────────
 
@@ -51,11 +57,6 @@ export interface ProformaItemRow {
     base_selling_price: number | null
     status: 'in_stock' | 'sold'
   } | null
-}
-
-/** The backend-issued canonical document version (the client PDF-cache validator). */
-export interface DocumentVersionRef {
-  version: string
 }
 
 export interface ProformaDetail {

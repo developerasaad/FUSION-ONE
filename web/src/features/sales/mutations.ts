@@ -3,7 +3,12 @@
 
 /**
  * Sales mutations — the Go API's transactional endpoints (atomic
- * multi-table writes).
+ * multi-table writes). WEB PLATFORM BINDING: the canonical request-body
+ * types, the endpoint identities and path builders, and the pure trade-in
+ * payload derivation moved to @fusion-one/core (domains/sales/contracts.ts).
+ * This module re-exports them so existing web consumer paths stay stable
+ * during the staged consumer migration; what remains here is the apiFetch
+ * binding layer.
  *
  * All monetary totals (total / trade-in credit / final total / due) are
  * computed SERVER-SIDE inside the create/update endpoints; the client sends
@@ -13,55 +18,44 @@
  * envelope — they propagate to the pages untouched.
  */
 import { apiFetch } from '@/platform/api/client'
+import {
+  PURCHASE_RECOVERY_BILLS_PATH,
+  SALES_PATH,
+  buildTradeInPayload,
+  saleCancelPath,
+  saleDetailPath,
+  salePaymentsPath,
+  type CancelSaleResult,
+  type ConvertProformaParams,
+  type ConvertProformaRequestBody,
+  type CreateSaleParams,
+  type CreateSaleRequestBody,
+  type CreateSaleResponse,
+  type CreateSaleResult,
+  type ReceivePaymentParams,
+  type RecoveryBillRequestBody,
+  type RecoveryBillResponse,
+  type SalePaymentRequestBody,
+  type UpdateSaleParams,
+  type UpdateSaleRequestBody,
+} from '@fusion-one/core'
+
+// Stable re-exports (canonical definitions live in @fusion-one/core):
+export { PURCHASE_RECOVERY_BILLS_PATH, SALES_PATH, buildTradeInPayload, saleCancelPath, saleDetailPath, salePaymentsPath } from '@fusion-one/core'
+export type {
+  CancelSaleResult,
+  ConvertProformaFulfillment,
+  ConvertProformaParams,
+  CreateSaleItem,
+  CreateSaleParams,
+  CreateSaleResult,
+  CreateTradeIn,
+  ReceivePaymentParams,
+  ResoldTradeIn,
+  UpdateSaleParams,
+} from '@fusion-one/core'
 
 // ── Create sale (normal mode) ───────────────────────────────────────────────
-
-export interface CreateSaleItem {
-  id: string
-  sold_price: string
-}
-
-export interface CreateTradeIn {
-  id: string
-  brand: string
-  model: string
-  imei: string
-  ram_rom: string
-  color: string
-  credit_value: string
-  mrp: string
-}
-
-export interface CreateSaleParams {
-  partyId: string
-  date: string
-  selectedItems: CreateSaleItem[]
-  tradeIns: CreateTradeIn[]
-  discount: number
-  paid: number
-  bankAccountId: string
-  paymentModeId: string
-}
-
-export interface CreateSaleResult {
-  saleId: string
-  billNumber: string
-}
-
-/** Build the trade-in API payload — device/transaction facts only.
- *  Documents are NOT part of trade-ins; they belong exclusively to
- *  parties (see features/party-documents). */
-function buildTradeInPayload(tradeIns: CreateTradeIn[]) {
-  return tradeIns.map((ti) => ({
-    brand: ti.brand,
-    model: ti.model,
-    imei: ti.imei,
-    ram_rom: ti.ram_rom,
-    color: ti.color,
-    credit_value: Number(ti.credit_value),
-    mrp: ti.mrp === '' ? null : Number(ti.mrp),
-  }))
-}
 
 export async function createSale(params: CreateSaleParams): Promise<CreateSaleResult> {
   const {
@@ -79,22 +73,20 @@ export async function createSale(params: CreateSaleParams): Promise<CreateSaleRe
   // itself (the new FY-agnostic data architecture). The RPC rejects the
   // request when no year is open and re-validates the date against the
   // resolved year authoritatively.
-  const data = await apiFetch<{ sale_id: string; bill_number: string }>('/api/sales', {
-    method: 'POST',
-    body: {
-      party_id: partyId,
-      date,
-      discount,
-      paid,
-      bank_account_id: bankAccountId,
-      payment_mode_id: paymentModeId || null,
-      items: selectedItems.map((item) => ({
-        inventory_item_id: item.id,
-        sold_price: Number(item.sold_price),
-      })),
-      trade_ins: buildTradeInPayload(tradeIns),
-    },
-  })
+  const body: CreateSaleRequestBody = {
+    party_id: partyId,
+    date,
+    discount,
+    paid,
+    bank_account_id: bankAccountId,
+    payment_mode_id: paymentModeId || null,
+    items: selectedItems.map((item) => ({
+      inventory_item_id: item.id,
+      sold_price: Number(item.sold_price),
+    })),
+    trade_ins: buildTradeInPayload(tradeIns),
+  }
+  const data = await apiFetch<CreateSaleResponse>(SALES_PATH, { method: 'POST', body })
   // The transaction may have created a durable auto-send message job (when
   // auto-send is enabled). It is committed — the backend scheduler claims it
   // (the periodic poll is the fallback).
@@ -111,38 +103,21 @@ export async function createSale(params: CreateSaleParams): Promise<CreateSaleRe
 // in one atomic server transaction (lock → validate → create sale → link
 // → convert).
 
-export interface ConvertProformaFulfillment {
-  proformaItemId: string
-  inventoryItemId: string | null
-}
-
-export interface ConvertProformaParams {
-  proformaId: string
-  date: string
-  items: ConvertProformaFulfillment[]
-  tradeIns: CreateTradeIn[]
-  paid: number
-  bankAccountId: string
-  paymentModeId: string | null
-}
-
 export async function convertProforma(params: ConvertProformaParams): Promise<CreateSaleResult> {
   const { proformaId, date, items, tradeIns, paid, bankAccountId, paymentModeId } = params
-  const data = await apiFetch<{ sale_id: string; bill_number: string }>('/api/sales', {
-    method: 'POST',
-    body: {
-      proforma_id: proformaId,
-      date,
-      items: items.map((f) => ({
-        proforma_item_id: f.proformaItemId,
-        inventory_item_id: f.inventoryItemId,
-      })),
-      trade_ins: buildTradeInPayload(tradeIns),
-      paid,
-      bank_account_id: bankAccountId,
-      payment_mode_id: paymentModeId,
-    },
-  })
+  const body: ConvertProformaRequestBody = {
+    proforma_id: proformaId,
+    date,
+    items: items.map((f) => ({
+      proforma_item_id: f.proformaItemId,
+      inventory_item_id: f.inventoryItemId,
+    })),
+    trade_ins: buildTradeInPayload(tradeIns),
+    paid,
+    bank_account_id: bankAccountId,
+    payment_mode_id: paymentModeId,
+  }
+  const data = await apiFetch<CreateSaleResponse>(SALES_PATH, { method: 'POST', body })
   // Conversion may arm the sale's auto-send message job — its durable commit
   // fires the transactional notify trigger, which wakes the backend
   // automatically; no frontend action is needed.
@@ -152,25 +127,15 @@ export async function convertProforma(params: ConvertProformaParams): Promise<Cr
 
 // ── Receive payment ─────────────────────────────────────────────────────────
 
-export interface ReceivePaymentParams {
-  saleId: string
-  amount: number
-  date: string
-  bankAccountId: string
-  paymentModeId: string | null
-}
-
 export async function receivePayment(params: ReceivePaymentParams): Promise<void> {
   const { saleId, amount, date, bankAccountId, paymentModeId } = params
-  await apiFetch<{ ok: boolean }>(`/api/sales/${saleId}/payments`, {
-    method: 'POST',
-    body: {
-      amount,
-      date,
-      bank_account_id: bankAccountId,
-      payment_mode_id: paymentModeId || null,
-    },
-  })
+  const body: SalePaymentRequestBody = {
+    amount,
+    date,
+    bank_account_id: bankAccountId,
+    payment_mode_id: paymentModeId || null,
+  }
+  await apiFetch<{ ok: boolean }>(salePaymentsPath(saleId), { method: 'POST', body })
   // A durable auto-receipt message job may have been created inside the
   // transaction — its commit fires the transactional notify trigger, which
   // wakes the backend automatically (the recovery loop is the durable
@@ -179,36 +144,15 @@ export async function receivePayment(params: ReceivePaymentParams): Promise<void
 
 // ── Cancel sale ─────────────────────────────────────────────────────────────
 
-/** A resold trade-in reported by the cancel endpoint — device identity is
- *  read through Inventory by the server (single source of truth). */
-export interface ResoldTradeIn {
-  id: string
-  sale_id: string
-  inventory_item_id: string
-  brand: string
-  model: string
-  imei: string
-  ram_rom: string | null
-  color: string | null
-  credit_value: number
-  mrp: number | null
-  purchase_id: string | null
-  status: string
-}
-
-export interface CancelSaleResult {
-  resold: ResoldTradeIn[]
-}
-
 export async function cancelSale(saleId: string): Promise<CancelSaleResult> {
-  return apiFetch<CancelSaleResult>(`/api/sales/${saleId}/cancel`, { method: 'POST' })
+  return apiFetch<CancelSaleResult>(saleCancelPath(saleId), { method: 'POST' })
 }
 
 // ── Delete sale ─────────────────────────────────────────────────────────────
 
 export async function deleteSale(saleId: string): Promise<void> {
   // 204 No Content on success.
-  await apiFetch<void>(`/api/sales/${saleId}`, { method: 'DELETE' })
+  await apiFetch<void>(saleDetailPath(saleId), { method: 'DELETE' })
 }
 
 // ── Create purchase bill for a resold trade-in (recovery) ───────────────────
@@ -217,30 +161,22 @@ export async function createTradeInPurchaseBill(
   saleId: string,
   tradeInId: string,
 ): Promise<string> {
-  const { bill_number } = await apiFetch<{ bill_number: string }>('/api/purchases/recovery-bills', {
+  const body: RecoveryBillRequestBody = { sale_id: saleId, trade_in_id: tradeInId }
+  const { bill_number } = await apiFetch<RecoveryBillResponse>(PURCHASE_RECOVERY_BILLS_PATH, {
     method: 'POST',
-    body: { sale_id: saleId, trade_in_id: tradeInId },
+    body,
   })
   return bill_number
 }
 
 // ── Update sale (canonical atomic edit — prices, date, discount) ────────────
 
-export interface UpdateSaleParams {
-  saleId: string
-  date: string
-  discount: number
-  items: Array<{ sale_item_id: string; sold_price: number }>
-}
-
 export async function updateSale(params: UpdateSaleParams): Promise<void> {
   const { saleId, date, discount, items } = params
-  await apiFetch<{ ok: boolean }>(`/api/sales/${saleId}`, {
-    method: 'PUT',
-    body: {
-      date,
-      discount,
-      items: items.map((i) => ({ sale_item_id: i.sale_item_id, sold_price: i.sold_price })),
-    },
-  })
+  const body: UpdateSaleRequestBody = {
+    date,
+    discount,
+    items: items.map((i) => ({ sale_item_id: i.sale_item_id, sold_price: i.sold_price })),
+  }
+  await apiFetch<{ ok: boolean }>(saleDetailPath(saleId), { method: 'PUT', body })
 }
