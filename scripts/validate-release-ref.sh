@@ -33,9 +33,9 @@
 #         * the working tree is clean (releases are built from the exact
 #           tag checkout, never from a modified tree);
 #         * the desktop version declarations carry exactly the tag's
-#           version — src-tauri/tauri.conf.json "version", the
-#           [package] version in src-tauri/Cargo.toml, and the "app"
-#           package entry in src-tauri/Cargo.lock — so a v2.0.9 release
+#           version — web/src-tauri/tauri.conf.json "version", the
+#           [package] version in web/src-tauri/Cargo.toml, and the "app"
+#           package entry in web/src-tauri/Cargo.lock — so a v2.0.9 release
 #           can never ship a 2.0.8-labelled Windows installer.
 #
 # Publication policy (defended jointly with scripts/release-server.sh's own
@@ -228,8 +228,8 @@ verify_checkout() {
   version="${tag#v}"
   ver_re="$(printf '%s' "$version" | sed 's/[.]/\\./g')"
 
-  grep -Eq "\"version\"[[:space:]]*:[[:space:]]*\"${ver_re}\"" "$REPO_ROOT/src-tauri/tauri.conf.json" \
-    || fail "src-tauri/tauri.conf.json does not declare version \"$version\" — the Windows installer would be mislabelled. Bump the desktop version declarations to the tag's version before tagging."
+  grep -Eq "\"version\"[[:space:]]*:[[:space:]]*\"${ver_re}\"" "$REPO_ROOT/web/src-tauri/tauri.conf.json" \
+    || fail "web/src-tauri/tauri.conf.json does not declare version \"$version\" — the Windows installer would be mislabelled. Bump the desktop version declarations to the tag's version before tagging."
 
   pkg_ver="$(awk '
     /^[[]package[]]/ { inpkg = 1; next }
@@ -241,16 +241,16 @@ verify_checkout() {
       print line
       exit
     }
-  ' "$REPO_ROOT/src-tauri/Cargo.toml")"
+  ' "$REPO_ROOT/web/src-tauri/Cargo.toml")"
   [ "$pkg_ver" = "$version" ] \
-    || fail "src-tauri/Cargo.toml [package] version is '${pkg_ver:-<none>}' — expected '$version' to match tag $tag."
+    || fail "web/src-tauri/Cargo.toml [package] version is '${pkg_ver:-<none>}' — expected '$version' to match tag $tag."
 
   lock_ver="$(awk -F'"' '
     /^name = / && $2 == "app" { found = 1; next }
     found && /^version = / { print $2; exit }
-  ' "$REPO_ROOT/src-tauri/Cargo.lock")"
+  ' "$REPO_ROOT/web/src-tauri/Cargo.lock")"
   [ "$lock_ver" = "$version" ] \
-    || fail "src-tauri/Cargo.lock \"app\" package version is '${lock_ver:-<none>}' — expected '$version' (regenerate the lockfile entry when bumping)."
+    || fail "web/src-tauri/Cargo.lock \"app\" package version is '${lock_ver:-<none>}' — expected '$version' (regenerate the lockfile entry when bumping)."
 
   echo "── verified release checkout"
   echo "   tag $tag → commit $commit == checked-out HEAD"

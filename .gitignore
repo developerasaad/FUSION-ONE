@@ -48,6 +48,10 @@ tsconfig.tsbuildinfo
 # downloads / large generated artefacts
 /download/
 
+# sandbox archive produced by refresh-repo-tar.sh (git tree export; the
+# persistence copy is managed outside the repository)
+/repo.tar
+
 # live credentials — never publish (contains real Supabase + DB secrets)
 /DEV_CREDENTIALS.md
 # internal architecture/design dossiers (any name, any depth)

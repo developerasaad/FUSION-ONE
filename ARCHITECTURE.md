@@ -6,7 +6,7 @@ and environment recovery in `DEV_CREDENTIALS.md`.
 
 ## Responsibility boundary
 
-- **React (`src/`)** — interaction and presentation only. One React
+- **React (`web/src/`)** — interaction and presentation only. One React
   Query client; no business authority: balances, party dues, payment
   policy, document versions, template contracts, and message outcomes
   are all server-owned. The only browser persistence is the PDF-blob
@@ -91,7 +91,7 @@ and environment recovery in `DEV_CREDENTIALS.md`.
   resolvable WITHOUT rendering, exposed as `document.version` on detail
   responses and `X-Document-Version` on PDF responses.
 - Browser viewing / Save / Print / Share and the WhatsApp worker use
-  ONE acquisition ladder (`src/features/invoice/download.ts` /
+  ONE acquisition ladder (`web/src/features/invoice/download.ts` /
   `documents.Compose*`): memory → IndexedDB **exact-version** blob →
   HTTP with `If-None-Match` (304 serves nothing; a 200 replaces the
   cache). A stale PDF can never be presented as current.
@@ -152,7 +152,7 @@ records, not analytics persistence):
 
 - Manual sends are durable jobs: POST returns **202 + jobId** (never a
   delivery claim). The single behavior layer
-  (`src/features/messaging/useManualMessageSend.ts`) shows neutral
+  (`web/src/features/messaging/useManualMessageSend.ts`) shows neutral
   "Sending…" feedback, observes the job over SSE
   (`GET /api/message/jobs/{id}/stream`: auth → current durable state →
   changes-only updates → close at terminal), and reports ONLY the

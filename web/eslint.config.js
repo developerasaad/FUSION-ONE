@@ -15,15 +15,18 @@ export default tseslint.config(
       'dist',
       'coverage',
       'node_modules',
-      'database',
-      'download',
-      'agent-ctx',
-      'tool-results',
-      'reimplementation',
-      'server',
-      'skills',
-      'upload',
-      '.toolchain',
+      // Non-app trees live at the repository root, outside web/ — kept
+      // pattern-anchored so the ignore set stays correct in the workspace
+      // layout wherever eslint is invoked from.
+      '**/database/**',
+      '**/download/**',
+      '**/agent-ctx/**',
+      '**/tool-results/**',
+      '**/reimplementation/**',
+      '**/server/**',
+      '**/skills/**',
+      '**/upload/**',
+      '**/.toolchain/**',
     ],
   },
   {

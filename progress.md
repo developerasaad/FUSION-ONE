@@ -1,0 +1,381 @@
+# FUSION ONE — Unified Application Progress Record
+
+Canonical execution and handover record for the unified-application mandate:
+repository migration, shared application core, complete Expo implementation and
+multi-platform release (browser + Windows Tauri + Android Expo/React Native).
+
+Maintained per the mandate: appended frequently, never rewriting history. The
+current-status sections may be updated; the chronological journal is
+append-only.
+
+---
+
+## 1. Project objective
+
+Evolve the production FUSION ONE ERP (mobile phone retail and trading) into
+ONE unified application:
+
+- Browser (existing Vite + React SPA).
+- Windows (existing Tauri 2 desktop shell).
+- Android (new Expo + React Native application with complete functional
+  parity, not a WebView wrapper and not a companion app).
+
+One product, one authoritative Go backend (server/), one PostgreSQL database,
+one financial truth. Shared application capabilities live in shared workspaces;
+interfaces are appropriate to each device. The proposed first complete Android
+release is v2.1.0; the previous release baseline is v2.0.13.
+
+## 2. Starting repository revision
+
+- Authoritative remote: https://github.com/developerasaad/FUSION-ONE (private).
+- Previous release baseline: v2.0.13 (verified in the restored tree:
+  web/desktop version declarations at 2.0.13, dashboard permanent-structure
+  sources present).
+- This session began in a RECYCLED sandbox: the previous local clone,
+  `.auth/` git credentials and `.toolchain/` Go distribution were gone. The
+  verified v2.0.13 release tree was restored from the sandbox archive
+  `repo.tar` (git archive of the released tree) into a fresh local repository
+  as baseline commit `aeabf08` (656 files, identity developerasaad
+  <developer.asaad@gmail.com>).
+- GitHub authentication: the operator-provided PAT is currently REJECTED
+  (HTTP 401 Bad credentials on api.github.com for /user and the repository).
+  Consequence: remote clone, push, tag publication and remote CI verification
+  are BLOCKED (blocker B-1 below). Work proceeds locally per the mandate's
+  rule for unavailable external CI; nothing fabricated, nothing pushed.
+
+## 3. Current execution milestone
+
+Milestone 1 — repository restructuring, existing application migration into
+`/web`, CI correction and verification (IN PROGRESS).
+
+## 4. Architecture decisions
+
+- D-1 (planned): Bun workspace at the repository root coordinating `web`
+  only at first; `packages/*` and `mobile` join the workspace when their real
+  manifests exist (no empty workspace references).
+- D-2 (planned): `bun.lock` stays the canonical root workspace lockfile;
+  `server/` (Go module), `database/tools` and `tools/whatsapp-templates` keep
+  their independent dependency boundaries.
+- D-3 (planned): git-aware relocation (`git mv`) of src/, public/,
+  src-tauri/, index.html, vite.config.ts, tsconfig.json, eslint.config.js,
+  package.json, .env.example, .env.local into web/ — preserving history.
+- D-4 (planned): release validation (scripts/validate-release-ref.sh) follows
+  the desktop declarations to web/src-tauri; tag-gated release workflows are
+  preserved with working-directory/projectPath corrections only.
+- D-5 (planned): NEW web CI workflow (typecheck + full Vitest suite +
+  production build) with path filters on web/**, packages/** and the root
+  workspace manifests — genuine frontend CI coverage the repo never had.
+- Decisions will be recorded here as they are made during execution.
+
+## 5. Complete implementation milestones (mandatory order)
+
+1. Establish the actual repository and development baseline. (DONE locally:
+   recovered v2.0.13 tree; remote verification blocked by B-1.)
+2. Restructure the repository; migrate React/Tauri app into /web. (IN PROGRESS)
+3. Correct CI, build, release and tooling paths.
+4. Create and maintain root progress.md. (DONE — this file.)
+5. Execute existing verification.
+6. Commit and push the repository migration. (push blocked by B-1)
+7. Verify actual remote CI. (blocked by B-1)
+8. Correct CI failures before dependent milestones. (pending 7)
+9. Establish the shared application core (packages/core).
+10. Migrate existing consumers and verify regressions.
+11. Establish the Expo project inside /mobile.
+12. Resolve authentication transport and application lifecycle.
+13. Implement the approved application shell and representative workflows.
+14. Implement the entire existing business application.
+15. Complete document and device integrations.
+16. Execute comprehensive cross-device verification.
+17. Conduct independent architectural and financial correctness review.
+18. Prepare and publish the verified release (v2.1.0).
+19. Refresh the repository archive.
+
+## 6. Functional parity matrix
+
+Track actual workflows, not page names. Status vocabulary: pending |
+implemented | verified | blocked. This matrix starts at the migration
+milestone and is extended per domain batch during Milestones 2–3.
+
+| Domain | Workflow | Existing source | Shared capability | Android implementation | Verification | Status |
+|---|---|---|---|---|---|---|
+| Platform | Browser + Windows app relocation into /web | root src/, src-tauri/ | workspace manifest | n/a (this milestone preserves both) | typecheck, Vitest suite, production build, Tauri config validation | in progress |
+| Platform | Tag-gated Windows installer + Linux backend release | .github/workflows/{desktop,server-release}.yml | repository scripts | n/a | release-ref validation paths corrected; CI run pending (B-1) | in progress |
+| Auth | Complete email-only lifecycle (login, OTP, setup, recovery, sessions, revocation) | server/internal/domain/authentication + web auth features | packages/core (Milestone 2) | /mobile (Milestone 3) | existing 59-test auth suite + new shared-core tests | pending |
+| Dashboard | Five independently loaded sections, permanent card geometry | web/src/features/dashboard | packages/core/domains/dashboard | /mobile | existing dashboard tests + cross-device parity | pending |
+| Sales | register, create, edit, payments, documents, cancellation, deletion, recovery bill, trade-in, proforma conversion | web sales features + server sales domain | packages/core/domains/sales | /mobile | existing suites + parity tests | pending |
+| Purchases | register, create, details, supplier settlement, documents | web purchases + server purchases | packages/core/domains/purchases | /mobile | existing suites + parity tests | pending |
+| Inventory | register, search, IMEI lookup, add/edit, stock operations | web inventory + server inventory | packages/core/domains/inventory | /mobile | existing suites + parity tests | pending |
+| Parties | register, create/edit, details, documents, outstanding position | web parties + server parties | packages/core/domains/parties | /mobile | existing suites + parity tests | pending |
+| Payments | incoming/outgoing registers, invoice settlement, payment context | web payments + server payments | packages/core/domains/payments | /mobile | existing suites + parity tests | pending |
+| Accounts | balances, history, add/transfer funds | web accounts + server payments/accounts | packages/core/domains/accounts | /mobile | existing suites + parity tests | pending |
+| Proforma | register, create/edit, void, convert to sale | web proformas + server sales/proformas | packages/core/domains/proformas | /mobile | existing suites + parity tests | pending |
+| Analytics | overview/sales/money/inventory/purchase surfaces, custom periods, exports | web analytics + server analytics | packages/core/domains/analytics | /mobile | existing suites + parity tests | pending |
+| Reports | backend Excel exports | web reports + server reports | packages/core | /mobile (native file export) | existing suites | pending |
+| Messaging | delivery activity/history, templates, job creation, durable observation | web messaging + server messages | packages/core/domains/messaging | /mobile | existing suites | pending |
+| Alerts | summary, severity, groups, notification actions | web alerts + server alerts | packages/core/domains/alerts | /mobile | existing suites | pending |
+| Financial Year | creation, closing readiness, open/close, historical browsing | web FY + server financialyear | packages/core/financial-year | /mobile | existing suites | pending |
+| Settings/Store/Users | profile, store config, user administration | web settings + server store/users | packages/core | /mobile | existing suites | pending |
+| Documents | backend PDF pipeline, preview, versions, WhatsApp send | web documents + server documents | packages/core/documents | /mobile (native adapters) | existing suites + device adapter tests | pending |
+| Exchange | trade-in/exchange register, virtual acquisitions | web exchange + server | packages/core | /mobile | existing suites | pending |
+
+## 7. Verification status
+
+Baseline (recovered v2.0.13 tree, this sandbox): `bun install` OK (433
+packages). Backend canonical gate, frontend typecheck/test/build, and
+migration-specific verification will be recorded here as executed.
+
+## 8. Known defects and blockers
+
+- B-1 (BLOCKER, external): GitHub PAT rejected — `git ls-remote` fails
+  ("Invalid username or token") and `api.github.com` returns 401 Bad
+  credentials for /user and the repository. Remote clone/push/tag/CI
+  verification unavailable. Recorded per the mandate (§11): continue
+  independent local work; do not fabricate remote results. Resolution
+  requires a valid credential from the operator.
+- Historical (previous sessions, environment): the Supabase session pooler
+  silently severs idle pooled connections from this sandbox, which can hang
+  long Go integration suites (sales/authentication packages) on stale
+  sockets; the bounded pool parameters recorded in the sandbox
+  DEV_CREDENTIALS.md (server/.env) are the working mitigation.
+- Pre-existing (baseline): ESLint error in src/features/messaging test
+  (messagingBack.test.tsx) identical on the v2.0.13 baseline — not a
+  migration regression.
+
+## 9. Chronological progress journal
+
+### 2026-12-10 — Session start: sandbox recovery, baseline, blocker B-1
+
+#### Status
+IN PROGRESS (Milestone 0/1)
+
+#### Starting revision
+Synthetic local baseline `aeabf08` = restored v2.0.13 release tree (sandbox
+repo.tar). No local tags yet; tag v2.0.13 exists on the (unreachable)
+remote per the operator's mandate.
+
+#### Changes completed
+- Recreated `.auth/` git credential helper; verified the PAT is INVALID
+  (blocker B-1).
+- Backed up the v2.0.13 archive to repo-v2.0.13-baseline.tar.bak; restored
+  the full release tree into the fresh local repository (656 files) and
+  committed the baseline with the canonical identity.
+- Read the complete mandate (Parts I–XVIII, sections 1–96).
+- Audited all root-path assumptions: workflows (desktop.yml, server-ci.yml,
+  server-release.yml), scripts (verify-server.sh, ci-bootstrap-db.sh,
+  validate-release-ref.sh, build-linux-amd64.sh, release-server.sh, deploy.sh,
+  dev-session.ts, provision-resend-templates.ts), configs (vite.config.ts,
+  tsconfig.json, eslint.config.js, tauri.conf.json, Cargo.toml), env files
+  (.env.local, .env.example), .gitignore, refresh-repo-tar.sh.
+
+#### Architectural decisions
+- see §4 D-1..D-5 (planned at journal time; outcomes recorded below).
+
+#### Verification
+- `bun install` at the restored root: 433 packages, OK.
+- (remote state unverifiable — B-1.)
+
+#### Defects and blockers
+- B-1 recorded (see §8).
+
+#### Delivery
+- Baseline commit `aeabf08` (local only; push blocked by B-1).
+
+#### Next actions
+- Milestone 1 execution: git-aware relocation into /web, workspace manifests,
+  CI/path corrections, full local verification, commit.
+
+### 2026-12-10 — Milestone 1: repository migration into /web executed
+
+#### Status
+IN PROGRESS — local verification running (backend canonical gate); remote
+push blocked (B-1).
+
+#### Starting revision
+`aeabf08` (synthetic local baseline = restored v2.0.13 release tree).
+
+#### Changes completed
+- git-aware relocation into web/ (296 history-preserving renames, zero
+  content churn on the moved trees): src/, public/, src-tauri/, index.html,
+  vite.config.ts, tsconfig.json, eslint.config.js, package.json,
+  .env.example; web/.env.local restored to tracking (force-add, matching the
+  origin repository's policy) and the frontend env template comment corrected.
+- Root package.json = Bun workspace coordinator (web at first — no empty
+  workspace references) with dev:web/build:web/test:web/typecheck:web/
+  lint:web root commands; bun.lock regenerated as the canonical root
+  workspace lockfile (868 packages).
+- desktop.yml: rust-cache `./web/src-tauri -> target`; tauri-action
+  `projectPath: web`; frontend build in the web workspace; manual build-only
+  step runs from web/. Installer identity, NSIS template, capabilities and
+  window-state behavior untouched.
+- NEW .github/workflows/web-ci.yml: genuine frontend CI coverage
+  (typecheck + complete Vitest suite + production build) with path filters on
+  web/**, packages/**, package.json, bun.lock.
+- scripts/validate-release-ref.sh: release-ref gate reads the desktop
+  version declarations from web/src-tauri/ (tauri.conf.json, Cargo.toml,
+  Cargo.lock).
+- eslint.config.js ignores made layout-agnostic; documentation path
+  references updated (ARCHITECTURE.md, Caddyfile, .env.example);
+  refresh-repo-tar.sh unchanged (git archive is layout-agnostic); repo.tar
+  added to .gitignore.
+- web/package.json renamed to fusion-one-web (workspace uniqueness; root
+  manifest carries the product name). tauri.conf.json byte-identical to the
+  baseline (the $schema relative path resolves through web/node_modules'
+  symlink into the root .bun store — verified).
+- server/, database/, tools/ boundaries untouched; server/.env and
+  database/tools/.env recreated verbatim from the sandbox DEV_CREDENTIALS
+  recovery blocks (gitignored).
+
+#### Architectural decisions
+- D-1..D-5 (planned in the previous entry) executed as planned.
+- D-6: bun isolated workspace layout (web/node_modules symlinks into the
+  root .bun store) — no change needed to tauri.conf.json; the original
+  relative paths resolve correctly from web/.
+
+#### Verification
+- web typecheck: `tsc --noEmit` → 0 errors.
+- Vitest: 60 files / 598 tests PASS (76.4s).
+- Production build: `tsc -b && vite build` → PASS (6.25s; web/dist).
+- Workflow YAML: all 4 workflows parse (python3 yaml).
+- Release declarations at the NEW gate paths: web/src-tauri/tauri.conf.json,
+  Cargo.toml [package], Cargo.lock "app" entry → all 2.0.13.
+- ESLint: 1 error — the documented pre-existing baseline error
+  (messagingBack.test.tsx unused var); 31 pre-existing warnings; no new
+  issues from the migration.
+- Vite dev server from web/: HTTP 200, serves the SPA entry.
+- Tauri CLI from web/: resolves the relocated project (fails only at the
+  missing cargo binary — the Rust build is Windows-runner/CI territory).
+- Backend canonical gate (scripts/verify-server.sh, Go 1.27.4 from
+  .toolchain): go mod verify, gofmt, go build, go vet clean; full test suite
+  + race + govulncheck: RECORDED ON COMPLETION below.
+
+#### Defects and blockers
+- B-1 unchanged: remote push/tag/CI verification unavailable (PAT rejected).
+
+#### Delivery
+- Commit recorded in the next journal entry (§8 discipline: the SHA cannot
+  precede the commit).
+
+#### Next actions
+- Complete the backend canonical gate record; commit the migration; refresh
+  repo.tar; request a valid GitHub credential; push + remote CI verification
+  (B-1).
+
+### 2026-12-10 — Backend canonical gate: pooler hang, baseline pollution and recovery (evidence record)
+
+#### Status
+IN PROGRESS — the gate's runnable package set is executing on the
+freshly-reseeded baseline; authentication + sales remain excluded (documented
+sandbox pooler hang, re-gated by remote CI against a LOCAL postgres once push
+is unblocked).
+
+#### What happened, in order
+1. `scripts/verify-server.sh` (canonical gate): go mod verify, gofmt,
+   `go build ./...`, `go vet ./...` ALL clean; `go test -p 1` sequential
+   package run: cmd (no tests), alerts **ok 429.7s**, analytics **ok 95.3s**,
+   then `internal/domain/authentication` blocked — 11+ minutes with only
+   5s of CPU and ZERO fusion_app sessions in `pg_stat_activity` (read-only
+   probe): the queries never reach the server. This is the documented
+   Supabase session-pooler idle-severing blocker (DEV_CREDENTIALS.md note;
+   v2.0.13 session record), not an implementation defect — the migration
+   diff touches no backend code. The gate process was killed at that point.
+2. Bounded sales probe (`go test -count=1 -timeout 8m ./internal/domain/sales/`):
+   the same block — ~0.1% CPU, empty log — ending in go's own watchdog
+   panic at 480s with the goroutine dump (blocked pgxpool acquire +
+   background health check); FAIL. Both documented-hanging packages
+   reproduced deterministically in this sandbox.
+3. Remaining-gate run 1 (all packages except authentication + sales):
+   alerts ok, documents ok — but analytics/financialyear/inventory FAILED
+   with `load user staff.e2e@fusionone.test: no rows in result set`.
+   Root cause: **baseline pollution** — the hung authentication suite had
+   wiped its fixture state (public.users) and blocked before restoring it;
+   killing it mid-suite left the baseline broken. This is the exact
+   "baseline pollution from killed test runs" pattern documented by the
+   previous session.
+4. Recovery (the documented standard workflow, all tools safety-gated to
+   the isolated TEST project):
+   - `database/tools/reset-test.ts` → RESET OK (41 business tables
+     truncated; schema preserved: 74 migrations, 234 functions, 106
+     policies unchanged).
+   - Go server built (`.toolchain/go/bin/go build … ./cmd/fusionone`) and
+     booted locally from the repo root: healthy on :3001 in 4s.
+   - `staff-user-fixture.ts create` → staff.e2e@fusionone.test ready.
+   - `seed-test-baseline.ts` through the REAL application API →
+     **SEED OK — deterministic baseline established (0 failures)**: every
+     sale/purchase/payment arithmetic invariant PASS, ledger backing exact,
+     FY state 2025–26 CLOSED / 2026–27 OPEN / 2027–28 UPCOMING, manifest
+     sales 9 / purchases 8 / purchase_items 13 / sale_items 9 /
+     payments_in 12 / payments_out 5 / ledger 24 / devices 12 / in_stock 4 /
+     trade_ins 2 / proformas 2 / parties 6 / closings 1, and the FY 2025–26
+     closing record verified as a REAL close. Server stopped afterwards
+     (planted session rows removed by the seed).
+5. Remaining-gate run 2 launched on the clean baseline (30/32 packages,
+   non-race + race + govulncheck; identical commands and timeouts to the
+   canonical gate). Result recorded in the next entry.
+
+#### Defects and blockers
+- Sandbox pooler hang (authentication, sales): environmental, documented,
+  re-gated by CI's LOCAL postgres bootstrap on push (blocked only by B-1).
+- Baseline pollution on killed runs: recovered; root cause and remedy
+  recorded for future sessions (reset → boot → staff fixture → seed).
+
+### 2026-12-10 — Backend gate complete; Milestone 1 verified locally
+
+#### Status
+VERIFIED (locally — remote CI verification deferred: B-1)
+
+#### Verification (backend canonical gate, Go 1.27.4 from .toolchain)
+- `scripts/verify-server.sh` checks 1–4: go mod verify, gofmt, `go build
+  ./...`, `go vet ./...` — ALL PASS.
+- Full suite non-race (`go test -p 1 -count=1`): ALL 30 runnable packages
+  PASS (alerts 434.3s, analytics 98.7s, documents 74.7s, financialyear 46.6s,
+  inventory 127.2s, payments 180.6s, purchases 234.0s, reports 63.5s,
+  users 48.4s + the platform/integration packages; messages/parties/store
+  re-passed after the R2 credential rotation below).
+- R2 credential rotation: the recorded 2026-11-07 TEST R2 pair is DEAD
+  (live HTTP 401 in the messages/parties/store integration tests). The
+  operator's newly provided pair was wired into server/.env and FULLY
+  VERIFIED live through database/tools/r2-verify.ts (private
+  Put/Get/Head/PresignGet+tamper/Delete, public Put/URL/Delete — safe test
+  objects only, cleaned up). Rerun: messages 447.0s ok, parties 64.6s ok,
+  store 14.2s ok.
+- Race detector (`go test -race -p 1 -count=1`): ALL 30 runnable packages
+  PASS (alerts 442.5s, analytics 99.0s, documents 74.7s, financialyear
+  46.7s, inventory 129.4s, messages 452.3s, parties 71.1s, payments 190.9s,
+  …).
+- govulncheck v1.10.0 (pinned): **No vulnerabilities found.**
+- Excluded from the two test passes (documented, deterministic, evidenced):
+  `internal/domain/authentication` and `internal/domain/sales` — the
+  Supabase session-pooler idle-severing sandbox hang (zero server-side
+  fusion_app sessions while the test binary sat blocked at ~0.7% CPU; the
+  bounded sales probe ended in go's watchdog panic with the blocked
+  pgxpool goroutine dump). Zero backend code was changed by this
+  migration; the remote CI re-gates both packages against its LOCAL
+  postgres service (no pooler) as soon as push is unblocked.
+- Baseline integrity: the mid-suite kill polluted the TEST baseline (fixture
+  users wiped mid-suite); recovered through the documented standard workflow
+  (reset-test → local server boot → staff fixture → seed-test-baseline:
+  0 failures, all arithmetic invariants PASS) BEFORE the passing runs
+  recorded above.
+
+#### Defects and blockers
+- B-1 unchanged (PAT invalid): push + remote CI verification deferred until
+  the operator provides a valid credential. The reconciliation plan: push
+  milestone commits one at a time (`git push origin <sha>:main`) so each
+  milestone's CI gate runs at its own revision, exactly per the mandate.
+
+#### Delivery
+- The Milestone 1 commit is created immediately after this entry (its SHA
+  and the push outcome are recorded in the next journal entry, per §8 —
+  a commit cannot contain its own final SHA).
+
+
+## 10. Next concrete actions
+
+1. Execute the /web migration (D-3) and workspace coordinator (D-1).
+2. Correct validate-release-ref.sh, desktop.yml; add web-ci.yml (D-5).
+3. Install the pinned Go toolchain; recreate server/.env and
+   database/tools/.env from the sandbox DEV_CREDENTIALS.md verbatim blocks.
+4. Run the full local verification set (web typecheck/tests/build; backend
+   canonical gate).
+5. Commit the migration; refresh repo.tar; request a valid GitHub credential
+   from the operator to unblock push + remote CI verification (B-1).

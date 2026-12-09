@@ -1,0 +1,67 @@
+# Copyright (c) 2026 developerasaad
+# All rights reserved.
+
+name: Web CI
+
+# Frontend verification gate: typecheck, the complete Vitest suite and the
+# production Vite build for the web workspace (and, once they are real
+# workspaces, shared packages). Runs on push/PR when frontend-relevant paths
+# change: the web workspace, shared packages, the root workspace manifests
+# and lockfile, and this workflow. Server verification is server-ci.yml's
+# scope; the Windows installer build is tag-gated (desktop.yml). Nothing is
+# published here.
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'web/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/web-ci.yml'
+  pull_request:
+    branches: ['**']
+    paths:
+      - 'web/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/web-ci.yml'
+
+permissions:
+  contents: read
+
+env:
+  # Public backend origin, baked into the SPA bundle for the build (not a
+  # secret; identical to desktop.yml so CI never needs local-only values).
+  VITE_API_BASE_URL: https://fusionone-backend.fusiongadgets.in
+
+jobs:
+  verify:
+    name: verify-web
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install workspace dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        working-directory: web
+        run: bun run typecheck
+
+      - name: Test (complete Vitest suite)
+        working-directory: web
+        run: bun run test
+
+      - name: Production build
+        working-directory: web
+        run: bun run build
+
