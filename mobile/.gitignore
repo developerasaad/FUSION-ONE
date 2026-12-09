@@ -1,0 +1,22 @@
+# Copyright (c) 2026 developerasaad
+# All rights reserved.
+
+# Expo native build output (prebuild artifacts — regenerated, never hand-edited)
+/android
+/ios
+
+# Expo generated state
+.expo/
+expo-env.d.ts
+
+# Bundled output
+/dist
+
+# Tooling caches
+*.tsbuildinfo
+
+# Local env (the API base URL is provided per-target, never committed)
+.env.local
+
+# Web export served for verification
+/web-serve

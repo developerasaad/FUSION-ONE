@@ -4,7 +4,8 @@
   "private": true,
   "workspaces": [
     "web",
-    "packages/*"
+    "packages/*",
+    "mobile"
   ],
   "scripts": {
     "dev:web": "cd web && bun run dev",
@@ -12,9 +13,13 @@
     "test:web": "cd web && bun run test",
     "typecheck:web": "cd web && bun run typecheck",
     "lint:web": "cd web && bun run lint",
+    "dev:mobile": "cd mobile && bun run start",
+    "dev:mobile:web": "cd mobile && bun run web",
+    "build:mobile:web": "cd mobile && bun run export:web",
+    "typecheck:mobile": "cd mobile && bun run typecheck",
     "test:core": "cd packages/core && bun run test",
     "typecheck:core": "cd packages/core && bun run typecheck",
-    "typecheck": "bun run typecheck:web && bun run typecheck:core",
+    "typecheck": "bun run typecheck:web && bun run typecheck:core && bun run typecheck:mobile",
     "test": "bun run test:web && bun run test:core"
   }
 }

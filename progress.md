@@ -1020,3 +1020,85 @@ unchanged throughout the extraction.
   React Native Web, Bun-workspace integrated, Metro resolving
   @fusion-one/core, the authentication transport resolution (§31–34),
   the approved shell + representative slice (§35–43).
+
+### 2026-12-10 — Milestone 3 foundation: the Expo application established inside /mobile
+
+#### Status
+VERIFIED (locally; remote CI after push below)
+
+#### Starting revision
+`769ff83` (Milestone 2 complete, remote main, Web CI #10 green).
+
+#### Changes completed
+- mobile/ — the GENUINE Expo React Native application (not a WebView
+  wrapper): Expo SDK 58 (expo ~58.1.2, react 19.3.0, react-native
+  0.88.2 — the SDK's bundled pairings, verified against
+  bundledNativeModules.json), Expo Router ~58.0.35, TanStack Query
+  ^5.101.4, react-native-svg ~15.16.0, React Native Web ~0.21.4,
+  react-native-safe-area-context / screens / gesture-handler at the
+  SDK pins; @fusion-one/core via workspace:* (bun symlink verified —
+  Metro resolves the shared core through the workspace).
+- app.json: the FUSION ONE product identity — name "FUSION ONE",
+  scheme fusionone, android package com.fusiongadgets.fusionone
+  (§88), version 2.0.13, indigo splash, edge-to-edge.
+- src/platform/events.ts: the target-agnostic event bus (no window on
+  native — the session notifications travel through it on BOTH mobile
+  targets).
+- src/platform/api/config.ts: the MOBILE binding of the ONE API base
+  configuration (configureApiBase(EXPO_PUBLIC_API_BASE_URL) at module
+  load — same loud-failure contract as web, no fallback).
+- src/platform/api/client.ts: the MOBILE transport adapter over the
+  shared core contract — §32 RESOLUTION: the SAME opaque server-managed
+  cookie session (RN's fetch persists/re-attaches cookies through the
+  platform cookie store on Android; `credentials: 'include'` covers the
+  Expo web target); the canonical error classification, 401
+  session-expiry policy, per-method timeouts (with the
+  AbortSignal.timeout/any fallbacks for runtimes lacking them) and the
+  filename parser all delegate to @fusion-one/core; multipart upload
+  (native file descriptor), binary download; the session-expired
+  notification bound to the platform emitter. NO new authentication
+  domain; server-side validation/expiry/revocation/CSRF unchanged;
+  HttpOnly cookie never readable by application JS.
+- src/platform/session.tsx: the MOBILE SessionProvider binding the
+  shared session seam (resolveAccessState, sessionFromBody
+  fail-closed, createSessionRecheckGate 401-coalescing,
+  profileCompleteFromPrincipal, SESSION_QUERY_KEY) with the
+  identity-change cache-clearing contract and the logout-all sign-out.
+- src/theme/tokens.ts: the shared design language as semantic tokens
+  (indigo primary, slate backgrounds, white surfaces, restrained
+  borders, the financial-status colors, spacing/radius/type scales,
+  the 44dp touch-target minimum).
+- src/app/_layout.tsx (SafeArea + ONE QueryClient + SessionProvider +
+  router Stack) and src/app/index.tsx (the access-state router: no
+  protected workspace mounts before the mandatory session/access state
+  resolves — §33).
+- Root workspace: "mobile" joined; dev:mobile / dev:mobile:web /
+  build:mobile:web / typecheck:mobile commands; the aggregate
+  typecheck now gates web + core + mobile.
+- web-ci.yml extended (§18): mobile/** added to the path filters; new
+  steps — mobile typecheck + the production Expo web export
+  (EXPO_PUBLIC_API_BASE_URL = the public origin, CI=true).
+
+#### Verification
+- bun install (workspace web + packages/* + mobile): 970 packages,
+  lockfile saved, mobile/node_modules/@fusion-one/core symlink verified.
+- typecheck:mobile → 0 errors (expo/tsconfig.base, strict).
+- bunx expo export --platform web → PASS: 7 web bundles + routes.json
+  (Metro resolved the workspace core; the router layout compiled).
+- web-ci.yml parses (python3 yaml).
+
+#### Defects and blockers
+- Native Android compilation is NOT yet verified in this sandbox (no
+  JDK/Android SDK here) — per §30/§81 the repository-controlled CI
+  Android build lands with the mobile implementation batches (§87);
+  recorded as the explicit plan, not silently skipped.
+
+#### Delivery
+- Commit created immediately after this entry; SHA and CI recorded next.
+
+#### Next actions
+- The approved shell + representative slice (§35–43): shop-name header,
+  bottom navigation (Home | Sales | Create FAB | Inventory | More),
+  the raised central FAB + creation bottom sheet, login/OTP screens,
+  Dashboard, Sales register, Create Sale, Add Item — rendered
+  inspection at phone viewports (§79) through the Expo web target.

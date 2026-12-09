@@ -4,18 +4,21 @@
 name: Web CI
 
 # Frontend verification gate: typecheck, the complete Vitest suite and the
-# production Vite build for the web workspace (and, once they are real
-# workspaces, shared packages). Runs on push/PR when frontend-relevant paths
-# change: the web workspace, shared packages, the root workspace manifests
-# and lockfile, and this workflow. Server verification is server-ci.yml's
-# scope; the Windows installer build is tag-gated (desktop.yml). Nothing is
-# published here.
+# production Vite build for the web workspace, the shared-core contract
+# tests, and the Expo application's typecheck + web export. Runs on
+# push/PR when frontend-relevant paths change: the web workspace, the
+# mobile workspace, shared packages, the root workspace manifests and
+# lockfile, and this workflow. Server verification is server-ci.yml's
+# scope; the Windows installer build is tag-gated (desktop.yml); native
+# Android compilation is gated by the mobile batch's dedicated workflow
+# once the Android build pipeline lands. Nothing is published here.
 
 on:
   push:
     branches: ['**']
     paths:
       - 'web/**'
+      - 'mobile/**'
       - 'packages/**'
       - 'package.json'
       - 'bun.lock'
@@ -24,6 +27,7 @@ on:
     branches: ['**']
     paths:
       - 'web/**'
+      - 'mobile/**'
       - 'packages/**'
       - 'package.json'
       - 'bun.lock'
@@ -36,6 +40,11 @@ env:
   # Public backend origin, baked into the SPA bundle for the build (not a
   # secret; identical to desktop.yml so CI never needs local-only values).
   VITE_API_BASE_URL: https://fusionone-backend.fusiongadgets.in
+  # The same public origin feeds the Expo web export (the mobile binding's
+  # EXPO_PUBLIC_* convention). Not a secret.
+  EXPO_PUBLIC_API_BASE_URL: https://fusionone-backend.fusiongadgets.in
+  # Expo export is a pure computation — no interactive prompts in CI.
+  CI: 'true'
 
 jobs:
   verify:
@@ -72,3 +81,11 @@ jobs:
       - name: Test (shared core)
         working-directory: packages/core
         run: bun run test
+
+      - name: Typecheck (mobile application)
+        working-directory: mobile
+        run: bun run typecheck
+
+      - name: Production web export (mobile application)
+        working-directory: mobile
+        run: bunx --bun expo export --platform web
