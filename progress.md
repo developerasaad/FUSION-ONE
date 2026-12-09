@@ -845,3 +845,59 @@ VERIFIED (locally + remote CI green at every revision)
   every consumer imports from core directly.
 - Milestone 3 (Expo foundation in /mobile) once the core wire surface
   is complete.
+
+### 2026-12-10 — Milestone 2 batch 5a: the session-lifecycle seam + dashboard contracts in core
+
+#### Status
+VERIFIED (locally; remote CI after push below)
+
+#### Starting revision
+`2627335` (batch 4c, remote main, Web CI #7 green).
+
+#### Changes completed
+- packages/core/src/auth/session.ts — the canonical session-lifecycle
+  seam (the milestone-3 mobile application reuses the SAME semantics):
+  the full AccessState vocabulary WITH its explanatory contract
+  (LOADING/UNAUTHENTICATED/OWNER_SETUP_REQUIRED/READY; blocked and
+  no-access accounts cannot hold a session; preauth is a separate
+  lifecycle), resolveAccessState (the pure state machine incl. the
+  login-handover override interplay), sessionFromBody (fail-closed
+  role check; owner store-onboarding from the session response),
+  profileCompleteFromPrincipal, validateEstablishedPrincipal,
+  createSessionRecheckGate (the single-in-flight 401 coalescing policy
+  as a pure closure), SESSION_QUERY_KEY, the flow body types, and all
+  21 auth endpoint identities (session, login, OTP, account setup,
+  recovery, password change, email replacement, recent verification,
+  sessions list/revoke, logout, logout-all, profile, blocked/no-access).
+- packages/core/src/domains/dashboard/contracts.ts — the five section
+  wire types, DASHBOARD_PATH + dashboardSectionPath (exact query-string
+  construction), dashboardKeys, the period vocabulary.
+- packages/core/src/domains/dashboard/section-states.ts — the
+  deferred/loading/refreshing/refreshFailed/error vocabulary moved from
+  web (re-export shim keeps both web import paths stable).
+- 38 new core tests: the resolveAccessState truth table, fail-closed
+  derivation, the recheck-gate burst→one + re-arm behavior, dashboard
+  path equivalence (all five sections + encoding + omission rules),
+  the section-state lifecycle truth table.
+- Web bindings rewired, public surfaces UNCHANGED: SessionProvider
+  delegates to the canonical seam (state machine, derivation, gate,
+  handover guard) while keeping the window-event mechanics;
+  features/auth/api.ts and features/dashboard/api.ts are bindings with
+  stable re-exports; profile/display-name + the blocked/no-access pages
+  use the canonical PROFILE_PATH/LOGOUT_PATH constants.
+
+#### Verification (coordinator re-executed)
+- typecheck 0 errors; test:core 18 files / 227 tests PASS (189 + 38);
+  test:web 58 files / 549 tests PASS unchanged (sessionProvider,
+  authFlows and the dashboard suites green as-is); build:web PASS;
+  lint identical to baseline; scope clean (no out-of-bounds paths,
+  zero web-test edits); the session seam has ZERO imports (pure
+  platform-neutral types + closures).
+
+#### Delivery
+- Commit created immediately after this entry; SHA and CI recorded next.
+
+#### Next actions
+- Batch 5b: analytics + messaging wire surfaces; then 5c:
+  party-documents, reports, profile/settings remainders + deletion of
+  the validation re-export shim after every consumer imports from core.

@@ -18,6 +18,7 @@
  * the same rule (400 API_REQUEST_INVALID with a human message).
  */
 import { apiFetch, ApiError } from '@/platform/api/client'
+import { PROFILE_PATH } from '@fusion-one/core'
 
 export const DISPLAY_NAME_MAX_LENGTH = 80
 
@@ -76,7 +77,7 @@ export async function updateOwnDisplayName(
   if (!valid) return { ok: false, message: message! }
 
   try {
-    const body = await apiFetch<ProfileResponse>('/api/auth/profile', {
+    const body = await apiFetch<ProfileResponse>(PROFILE_PATH, {
       method: 'PUT',
       body: { displayName: value },
     })

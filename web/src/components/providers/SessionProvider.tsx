@@ -1,55 +1,60 @@
 // Copyright (c) 2026 developerasaad
 // All rights reserved.
 
+/**
+ * THE single authoritative session + application-access provider for the
+ * web target — the React/transport binding over the canonical
+ * session-lifecycle seam in @fusion-one/core (auth/session.ts).
+ *
+ * The Go server owns the session (opaque cookie, server-side, live
+ * validation on every request): the provider resolves it once on mount
+ * through GET /api/auth/session, re-resolves on focus/refetch triggers,
+ * and re-resolves IMMEDIATELY when any API call answers 401 (the
+ * session-expired event) — the cookie-session equivalent of the old
+ * token-refresh failure path. Every classification decision (the
+ * principal derivation, the access-state machine, the profile gate, the
+ * 401-recheck coalescing policy) DELEGATES to the shared core; this module
+ * keeps only the web bindings: the TanStack query, the window-event
+ * mechanics and the navigation.
+ *
+ * Unified application milestone 2 (batch 5a): the wire types, the state
+ * machine, the derivations and the recheck gate live in
+ * @fusion-one/core so the Expo application of milestone 3 reuses the
+ * SAME semantics. The re-exports below keep every existing consumer
+ * import path stable during the staged migration.
+ *
+ * Whenever the signed-in IDENTITY changes, the whole user-scoped cache
+ * (queries + invoice PDFs) is cleared so a new session can never be served
+ * the previous user's data.
+ */
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch, ApiError, SESSION_EXPIRED_EVENT } from '@/platform/api/client'
 import { clearQueryCache } from '@/features/invalidate'
 import { setInvoicePdfScope } from '@/features/invoice/download'
+import {
+  LOGOUT_ALL_PATH,
+  SESSION_PATH,
+  SESSION_QUERY_KEY,
+  STORE_CURRENT_KEY,
+  createSessionRecheckGate,
+  profileCompleteFromPrincipal,
+  resolveAccessState,
+  sessionFromBody,
+  validateEstablishedPrincipal,
+  type AccessState,
+  type AppUser,
+  type ResolvedSession,
+  type SessionPrincipal,
+  type SessionRecheckGate,
+  type SessionResponse,
+  type SessionUser,
+} from '@fusion-one/core'
 
-/** Raw auth identity (the Go session principal). */
-export interface SessionUser {
-  id: string
-  email: string
-}
-
-/** The application role — the ONLY role field (owner | user). */
-export type AppUserType = 'owner' | 'user'
-
-/** A verified, provisioned FUSION ONE application user. */
-export interface AppUser {
-  id: string
-  email: string
-  userType: AppUserType
-  /** Personal display name (null = profile not completed yet). */
-  displayName: string | null
-}
-
-/**
- * The application access state — one explicit state machine instead of
- * role/onboarding conditions scattered across components.
- *
- *   LOADING                — session / store resolution in flight
- *   UNAUTHENTICATED        — no valid server session (the Go API's live
- *                            session check: revoked, expired, disabled, or
- *                            never signed in — all resolve here)
- *   OWNER_SETUP_REQUIRED   — the single owner whose store is not configured
- *                            (onboarding is STORE-level, owner-only)
- *   READY                  — owner or user with full shared-data access
- *
- * Blocked and no-access accounts cannot hold a server session (blocking
- * revokes every session live; the login endpoint answers
- * ACCOUNT_BLOCKED / APP_ACCESS_REQUIRED and the login page routes to the
- * terminal pages directly), so they are deliberately NOT states in this
- * machine.
- *
- * There is deliberately NO setup state here. Invitation and
- * password-recovery authentication is a SEPARATE lifecycle owned entirely
- * by /account-setup and the preauth endpoints — it never
- * appears as an application session, so this provider never classifies it.
- */
-export type AccessState = 'LOADING' | 'UNAUTHENTICATED' | 'OWNER_SETUP_REQUIRED' | 'READY'
+// Stable re-exports (canonical definitions live in @fusion-one/core) —
+// every type this module exported before the extraction:
+export type { AccessState, AppUser, AppUserType, SessionUser } from '@fusion-one/core'
 
 interface SessionContextType {
   /** Raw auth identity (kept for existing consumers). */
@@ -88,49 +93,6 @@ export function useSession(): SessionContextType {
   return ctx
 }
 
-/** GET /api/auth/session — the live principal + the minimal setup/access state
- *  the SPA needs for routing (the owner's store-onboarding flag). The backend
- *  is authoritative; the SPA no longer probes /api/store as a startup gate. */
-interface SessionResponse {
-  user: {
-    id: string
-    email: string
-    displayName: string | null
-    role: AppUserType | string | null
-  }
-  session: { expiresAt: string }
-  setup: { storeComplete: boolean }
-}
-
-/** The resolved session principal (null when unauthenticated). storeComplete
- *  carries the owner's store-onboarding state straight from the session
- *  response (always true for staff — they can only exist post-setup). */
-interface ResolvedSession {
-  id: string
-  email: string
-  displayName: string | null
-  userType: AppUserType
-  storeComplete: boolean
-}
-
-/**
- * THE single authoritative session + application-access state for the SPA.
- *
- * The Go server owns the session (opaque cookie, server-side, live
- * validation on every request): the provider resolves it once on mount
- * through GET /api/auth/session, re-resolves on focus/refetch triggers,
- * and re-resolves IMMEDIATELY when any API call answers 401 (the
- * session-expired event) — the cookie-session equivalent of the old
- * token-refresh failure path. Application access is then resolved from:
- *   1. the session principal itself (role; active status is implicit —
- *      the server only returns a principal for a live, active,
- *      app-authorized session), and
- *   2. for the owner, the shared store row (setup completion).
- *
- * Whenever the signed-in IDENTITY changes, the whole user-scoped cache
- * (queries + invoice PDFs) is cleared so a new session can never be served
- * the previous user's data.
- */
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -138,7 +100,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const lastUserIdRef = useRef<string | null>(null)
 
   const sessionQuery = useQuery({
-    queryKey: ['auth-session'],
+    queryKey: SESSION_QUERY_KEY,
     staleTime: 60 * 1000,
     retry: false,
     queryFn: async ({ signal }): Promise<ResolvedSession | null> => {
@@ -146,22 +108,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         // The session probe's own 401 is the EXPECTED "no session" signal —
         // it must NOT publish session-expired (that would self-invalidate
         // this query and recurse). allowUnauthenticated opts out.
-        const body = await apiFetch<SessionResponse>('/api/auth/session', {
+        const body = await apiFetch<SessionResponse>(SESSION_PATH, {
           signal,
           allowUnauthenticated: true,
         })
-        const role = body.user.role
-        if (role !== 'owner' && role !== 'user') return null // fail closed
-        // The owner's store-onboarding flag rides the session response —
-        // no separate /api/store startup probe. Staff are always complete.
-        const storeComplete = role === 'user' ? true : (body.setup?.storeComplete ?? false)
-        return {
-          id: body.user.id,
-          email: body.user.email,
-          displayName: body.user.displayName,
-          userType: role,
-          storeComplete,
-        }
+        // The canonical fail-closed principal derivation lives in the core.
+        return sessionFromBody(body)
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) return null
         throw err
@@ -172,22 +124,21 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // A 401 from ANY application endpoint re-resolves the session (the
   // server revoked it mid-flight — logout elsewhere, block, expiry). The
   // session endpoint itself never publishes the event (allowUnauthenticated).
-  // COALESCED: N concurrent 401s (a shell that fires several queries at
-  // once) collapse to ONE session recheck — without this, every 401 would
-  // dispatch a separate event, each invalidating the session query and
-  // re-rendering the tree. A single in-flight flag gates the one
-  // invalidation; it resets when the recheck settles so a later 401 (a
-  // genuinely new expiry) can trigger a fresh recheck.
-  const recheckInFlightRef = useRef(false)
+  // COALESCED through the core's single-in-flight gate: N concurrent 401s
+  // (a shell that fires several queries at once) collapse to ONE session
+  // recheck — without this, every 401 would dispatch a separate event,
+  // each invalidating the session query and re-rendering the tree. The
+  // gate resets when the recheck settles so a later 401 (a genuinely new
+  // expiry) can trigger a fresh recheck.
+  const recheckGateRef = useRef<SessionRecheckGate>(createSessionRecheckGate())
   useEffect(() => {
     const onExpired = () => {
-      if (recheckInFlightRef.current) return // a recheck is already pending
-      recheckInFlightRef.current = true
+      const gate = recheckGateRef.current
+      if (!gate.shouldStart()) return // a recheck is already pending
+      gate.started()
       void queryClient
-        .invalidateQueries({ queryKey: ['auth-session'] })
-        .finally(() => {
-          recheckInFlightRef.current = false
-        })
+        .invalidateQueries({ queryKey: SESSION_QUERY_KEY })
+        .finally(() => gate.settled())
     }
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired)
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired)
@@ -199,10 +150,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const onLogin = (event: Event) => {
       const detail = (event as CustomEvent<ResolvedSession>).detail
       setIdentityOverride(detail)
-      void queryClient.invalidateQueries({ queryKey: ['auth-session'] })
+      void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY })
     }
-    window.addEventListener('fusionone:session-established', onLogin)
-    return () => window.removeEventListener('fusionone:session-established', onLogin)
+    window.addEventListener(SESSION_ESTABLISHED_EVENT, onLogin)
+    return () => window.removeEventListener(SESSION_ESTABLISHED_EVENT, onLogin)
   }, [queryClient])
 
   // The server's live session check is the AUTHORITY the moment it settles.
@@ -258,18 +209,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // endpoint remains independently fetchable by its real consumers (Sidebar,
   // Settings) via useStore; it is no longer a startup gate.
 
-  const state: AccessState = useMemo(() => {
-    if (sessionQuery.isLoading && identityOverride === undefined && sessionQuery.data === undefined) {
-      return 'LOADING'
-    }
-    if (!resolved) return 'UNAUTHENTICATED'
-    if (resolved.userType === 'user') return 'READY'
-    // owner: store-onboarding flag from the session response (owner-only;
-    // users are never gated).
-    if (!resolved.storeComplete) return 'OWNER_SETUP_REQUIRED'
-    return 'READY'
+  const state: AccessState = useMemo(
+    () =>
+      // The canonical access-state machine lives in the core.
+      resolveAccessState({
+        isLoading: sessionQuery.isLoading,
+        resolved,
+        hasIdentityOverride: identityOverride !== undefined,
+        hasResolvedData: sessionQuery.data !== undefined,
+      }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionQuery.isLoading, sessionQuery.data, identityOverride, resolved])
+    [sessionQuery.isLoading, sessionQuery.data, identityOverride, resolved],
+  )
 
   const appUser: AppUser | null =
     state === 'READY' && resolved
@@ -286,8 +237,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // deliberately no profile_completed flag anywhere). Meaningful only for
   // an authorized user; every other access state routes to its own page
   // long before the profile gate applies.
-  const profileComplete =
-    resolved != null && resolved.displayName != null && resolved.displayName.trim().length > 0
+  const profileComplete = profileCompleteFromPrincipal(resolved)
 
   // NOTE on signOut scope: this app's product contract is one operator
   // account per browser, and a sign-out revokes the user's OTHER device
@@ -297,7 +247,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // logout-all's own 401 (no session to revoke) is an expected outcome —
       // it must not publish session-expired (the cookie is expired either way;
       // routing to /login is correct).
-      await apiFetch('/api/auth/logout-all', {
+      await apiFetch(LOGOUT_ALL_PATH, {
         method: 'POST',
         body: {},
         allowUnauthenticated: true,
@@ -306,15 +256,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // The cookie is expired either way; routing to /login is correct.
     }
     setIdentityOverride(null)
-    await queryClient.invalidateQueries({ queryKey: ['auth-session'] })
+    await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY })
     navigate('/login')
   }
 
   const refreshAccess = async () => {
-    await queryClient.invalidateQueries({ queryKey: ['auth-session'] })
+    await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY })
     // The store row (consumed by Sidebar/Settings via useStore) may have
     // changed alongside profile updates — refresh those consumers too.
-    await queryClient.invalidateQueries({ queryKey: ['store', 'current'] })
+    await queryClient.invalidateQueries({ queryKey: STORE_CURRENT_KEY })
   }
 
   const value = useMemo<SessionContextType>(
@@ -335,22 +285,17 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
 }
 
-/** Broadcast a freshly issued principal (login-page helper). */
-export function publishSessionEstablished(principal: {
-  id: string
-  email: string
-  displayName: string | null
-  role: string
-}): void {
-  if (principal.role !== 'owner' && principal.role !== 'user') return
+/**
+ * Broadcast a freshly issued principal (login-page helper). The pure
+ * fail-closed guard and the handover shape live in the core; this binding
+ * only publishes the window event.
+ */
+export function publishSessionEstablished(principal: SessionPrincipal): void {
+  const established = validateEstablishedPrincipal(principal)
+  if (!established) return
   window.dispatchEvent(
     new CustomEvent(SESSION_ESTABLISHED_EVENT, {
-      detail: {
-        id: principal.id,
-        email: principal.email,
-        displayName: principal.displayName,
-        userType: principal.role,
-      },
+      detail: established,
     }),
   )
 }

@@ -2,7 +2,8 @@
 // All rights reserved.
 
 /**
- * Dashboard section reads — the progressive load architecture.
+ * Dashboard section reads — the progressive load architecture (WEB
+ * PLATFORM BINDING).
  *
  * `GET /api/dashboard?section=…` serves five independently bounded sections
  * (summary, business_activity, payment_overview, stock, recent_activity).
@@ -21,174 +22,49 @@
  * again — TanStack marks them stale, never fetches unobserved queries).
  * The deliberate dashboard freshness policy: window focus and reconnect
  * refetch visible sections; no polling.
+ *
+ * Unified application milestone 2 (batch 5a): the section wire types, the
+ * endpoint identity + path builder, the cache key family and the section
+ * option vocabulary live in @fusion-one/core (domains/dashboard). This
+ * module re-exports them so existing web consumer paths stay stable
+ * during the staged consumer migration; the hooks below are the web
+ * query bindings only.
  */
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/platform/api/client'
-import type { FYContext } from '@/features/financial-year/api'
+import {
+  dashboardKeys,
+  dashboardSectionPath,
+  type BusinessActivityView,
+  type DashboardBusinessActivity,
+  type DashboardPaymentOverview,
+  type DashboardPeriod,
+  type DashboardRecentActivity,
+  type DashboardStockOverview,
+  type DashboardSummary,
+  type PaymentOverviewKind,
+  type SectionOptions,
+} from '@fusion-one/core'
 
-// ── Response contracts (backend-authoritative) ───────────────────────────────
-
-/** The shared metadata envelope every dashboard section response carries. */
-export interface DashboardSectionContext {
-  fy: FYContext
-  today: string
-  period: DashboardPeriodInfo
-  readOnly: boolean
-  snapshotAt: string
-}
-
-export interface DashboardPeriodInfo {
-  preset: string
-  from: string
-  to: string
-}
-
-/** The period intent the frontend selects (the backend resolves it). */
-export type DashboardPeriod = 'month' | 'fy'
-
-/** The business-activity view (the graph card's active tab). */
-export type BusinessActivityView = 'business' | 'payments'
-
-/** The payment-overview kind (the ring card's active selection). */
-export type PaymentOverviewKind = 'sales' | 'purchases'
-
-export interface DashboardSummary {
-  fy: FYContext
-  today: string
-  period: DashboardPeriodInfo
-  readOnly: boolean
-  snapshotAt: string
-  sales: {
-    total: number
-    phones: number
-    today: number | null
-  }
-  purchases: {
-    total: number
-    phones: number
-    today: number | null
-  }
-  receivables: DashboardPosition
-  payables: DashboardPosition
-}
-
-/** One outstanding position headline. Basis "missing" reports null
- *  figures (historical evidence unavailable) — never zero-substituted. */
-export interface DashboardPosition {
-  amount: number | null
-  documents: number | null
-  basis: 'current' | 'closing' | 'synthesized' | 'missing'
-}
-
-export interface ActivitySeries {
-  key: string
-  label: string
-  total: number
-  values: number[]
-}
-
-export interface DashboardBusinessActivity {
-  fy: FYContext
-  today: string
-  period: DashboardPeriodInfo
-  readOnly: boolean
-  snapshotAt: string
-  view: BusinessActivityView
-  granularity: 'daily' | 'monthly'
-  bucketIds: string[]
-  points: string[]
-  series: ActivitySeries[]
-}
-
-export interface PaymentOverviewCounts {
-  total: number
-  paid: number
-  partial: number
-  unpaid: number
-  zeroPayable: number
-}
-
-export interface DashboardPaymentOverview {
-  fy: FYContext
-  today: string
-  period: DashboardPeriodInfo
-  readOnly: boolean
-  snapshotAt: string
-  kind: PaymentOverviewKind
-  basis: 'current' | 'closing' | 'synthesized' | 'missing'
-  totalPayable: number | null
-  paidAmount: number | null
-  outstandingAmount: number | null
-  paidPercentage: number | null
-  invoiceCounts: PaymentOverviewCounts
-  state:
-    | 'empty'
-    | 'no_payment_required'
-    | 'unpaid'
-    | 'partial'
-    | 'paid'
-    | 'inconsistent'
-    | 'unavailable'
-}
-
-export interface DashboardStockOverview {
-  fy: FYContext
-  today: string
-  period: DashboardPeriodInfo
-  readOnly: boolean
-  snapshotAt: string
-  basis: 'current' | 'closing' | 'synthesized' | 'missing'
-  totalUnits: number | null
-  regularUnits: number | null
-  tradeInUnits: number | null
-  costValue: number | null
-  /** Listed selling value / potential margin: current basis only — the
-   *  closing snapshot carries no selling prices, so they stay null. */
-  sellingValue: number | null
-  potentialMargin: number | null
-  regularShare: number | null
-  tradeInShare: number | null
-}
-
-export interface DashboardActivityRecord {
-  recordId: string
-  kind: 'sale' | 'purchase' | 'payment_in' | 'payment_out'
-  billNumber: string | null
-  partyName: string | null
-  amount: number
-  date: string
-  status: string | null
-  devices: number | null
-}
-
-export interface DashboardRecentActivity {
-  fy: FYContext
-  today: string
-  period: DashboardPeriodInfo
-  readOnly: boolean
-  snapshotAt: string
-  records: DashboardActivityRecord[]
-}
-
-// ── The shared query key family ──────────────────────────────────────────────
-
-/**
- * Cache identities include EVERY parameter that affects the response:
- * the section, the FY (null resolves the open year), the period intent
- * and the selected view/kind. Never show one year's data under another
- * selection's labels.
- */
-export const dashboardKeys = {
-  all: ['analytics', 'dashboard'] as const,
-  summary: (fy: string | null, period: DashboardPeriod) =>
-    ['analytics', 'dashboard', 'summary', fy ?? '', period] as const,
-  businessActivity: (fy: string | null, period: DashboardPeriod, view: BusinessActivityView) =>
-    ['analytics', 'dashboard', 'business_activity', fy ?? '', period, view] as const,
-  paymentOverview: (fy: string | null, period: DashboardPeriod, kind: PaymentOverviewKind) =>
-    ['analytics', 'dashboard', 'payment_overview', fy ?? '', period, kind] as const,
-  stock: (fy: string | null) => ['analytics', 'dashboard', 'stock', fy ?? ''] as const,
-  recentActivity: (fy: string | null) => ['analytics', 'dashboard', 'recent_activity', fy ?? ''] as const,
-}
+// Stable re-exports (canonical definitions live in @fusion-one/core):
+export { dashboardKeys } from '@fusion-one/core'
+export type {
+  ActivitySeries,
+  BusinessActivityView,
+  DashboardActivityRecord,
+  DashboardBusinessActivity,
+  DashboardPaymentOverview,
+  DashboardPeriod,
+  DashboardPeriodInfo,
+  DashboardPosition,
+  DashboardRecentActivity,
+  DashboardSectionContext,
+  DashboardStockOverview,
+  DashboardSummary,
+  PaymentOverviewCounts,
+  PaymentOverviewKind,
+  SectionOptions,
+} from '@fusion-one/core'
 
 // ── Freshness policy ─────────────────────────────────────────────────────────
 
@@ -203,21 +79,6 @@ const DASHBOARD_FRESHNESS = {
   refetchOnReconnect: true,
 } as const
 
-/** Extra options for a section hook (subset of the TanStack options —
- *  `enabled` drives the progressive visibility gating). */
-export interface SectionOptions {
-  enabled?: boolean
-}
-
-function dashboardUrl(section: string, params: Record<string, string | null>) {
-  const search = new URLSearchParams()
-  search.set('section', section)
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== null && value !== '') search.set(key, value)
-  }
-  return `/api/dashboard?${search.toString()}`
-}
-
 // ── The section hooks ────────────────────────────────────────────────────────
 
 /** The summary section — the four headline cards. Loaded immediately
@@ -226,7 +87,7 @@ export function useDashboardSummary(fy: string | null, period: DashboardPeriod, 
   return useQuery<DashboardSummary>({
     queryKey: dashboardKeys.summary(fy, period),
     queryFn: ({ signal }) =>
-      apiFetch<DashboardSummary>(dashboardUrl('summary', { fy, period }), { signal }),
+      apiFetch<DashboardSummary>(dashboardSectionPath('summary', { fy, period }), { signal }),
     ...DASHBOARD_FRESHNESS,
     enabled: options?.enabled,
   })
@@ -243,7 +104,10 @@ export function useDashboardBusinessActivity(
   return useQuery<DashboardBusinessActivity>({
     queryKey: dashboardKeys.businessActivity(fy, period, view),
     queryFn: ({ signal }) =>
-      apiFetch<DashboardBusinessActivity>(dashboardUrl('business_activity', { fy, period, view }), { signal }),
+      apiFetch<DashboardBusinessActivity>(
+        dashboardSectionPath('business_activity', { fy, period, view }),
+        { signal },
+      ),
     ...DASHBOARD_FRESHNESS,
     enabled: options?.enabled,
   })
@@ -259,7 +123,10 @@ export function useDashboardPaymentOverview(
   return useQuery<DashboardPaymentOverview>({
     queryKey: dashboardKeys.paymentOverview(fy, period, kind),
     queryFn: ({ signal }) =>
-      apiFetch<DashboardPaymentOverview>(dashboardUrl('payment_overview', { fy, period, kind }), { signal }),
+      apiFetch<DashboardPaymentOverview>(
+        dashboardSectionPath('payment_overview', { fy, period, kind }),
+        { signal },
+      ),
     ...DASHBOARD_FRESHNESS,
     enabled: options?.enabled,
   })
@@ -269,7 +136,7 @@ export function useDashboardPaymentOverview(
 export function useDashboardStock(fy: string | null, options?: SectionOptions) {
   return useQuery<DashboardStockOverview>({
     queryKey: dashboardKeys.stock(fy),
-    queryFn: ({ signal }) => apiFetch<DashboardStockOverview>(dashboardUrl('stock', { fy }), { signal }),
+    queryFn: ({ signal }) => apiFetch<DashboardStockOverview>(dashboardSectionPath('stock', { fy }), { signal }),
     ...DASHBOARD_FRESHNESS,
     enabled: options?.enabled,
   })
@@ -279,7 +146,8 @@ export function useDashboardStock(fy: string | null, options?: SectionOptions) {
 export function useDashboardRecentActivity(fy: string | null, options?: SectionOptions) {
   return useQuery<DashboardRecentActivity>({
     queryKey: dashboardKeys.recentActivity(fy),
-    queryFn: ({ signal }) => apiFetch<DashboardRecentActivity>(dashboardUrl('recent_activity', { fy }), { signal }),
+    queryFn: ({ signal }) =>
+      apiFetch<DashboardRecentActivity>(dashboardSectionPath('recent_activity', { fy }), { signal }),
     ...DASHBOARD_FRESHNESS,
     enabled: options?.enabled,
   })

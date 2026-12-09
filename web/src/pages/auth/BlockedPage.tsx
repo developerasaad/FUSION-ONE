@@ -3,6 +3,7 @@
 
 import { useNavigate } from 'react-router'
 import { apiFetch } from '@/platform/api/client'
+import { LOGOUT_PATH } from '@fusion-one/core'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card'
 import { Ban, LogOut } from 'lucide-react'
@@ -44,7 +45,7 @@ export default function BlockedPage() {
               // revoke (blocked accounts cannot hold a session); going to
               // /login is correct either way.
               try {
-                await apiFetch('/api/auth/logout', { method: 'POST', allowUnauthenticated: true })
+                await apiFetch(LOGOUT_PATH, { method: 'POST', allowUnauthenticated: true })
               } catch {
                 // Ignored — best-effort only.
               }

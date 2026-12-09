@@ -14,6 +14,7 @@
 import { apiFetch, ApiError } from '@/platform/api/client'
 import { authErrorCopy } from '@/features/auth/errorCopy'
 import { validateDisplayName, DISPLAY_NAME_MAX_LENGTH } from '@/features/profile/display-name'
+import { PROFILE_PATH } from '@fusion-one/core'
 
 /** Plain-text phone numbers are capped at 32 characters (the server rule). */
 export const PHONE_NUMBER_MAX_LENGTH = 32
@@ -64,7 +65,7 @@ export async function updateOwnProfile(input: ProfileUpdateInput): Promise<Profi
   if (input.phoneNumber !== undefined) body.phoneNumber = input.phoneNumber.trim()
 
   try {
-    await apiFetch<ProfileResponse>('/api/auth/profile', {
+    await apiFetch<ProfileResponse>(PROFILE_PATH, {
       method: 'PUT',
       body,
     })

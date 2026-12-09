@@ -2,7 +2,8 @@
 // All rights reserved.
 
 /**
- * Authentication API client — the password + mandatory EMAIL OTP MFA flows.
+ * Authentication API client — the password + mandatory EMAIL OTP MFA flows
+ * (WEB PLATFORM BINDING).
  *
  * Every call rides the unified cookie-session API client. The PRE-AUTH
  * state lives in the HttpOnly `fusion_preauth` cookie (set by the server
@@ -36,83 +37,58 @@
  *   DELETE /api/auth/sessions/:id     revoke one session
  *   POST /api/auth/contacts/email/change    email change start (fresh-proof gated)
  *   POST /api/auth/contacts/email/confirm  code → persist new email (session required)
+ *
+ * Unified application milestone 2 (batch 5a): the canonical endpoint
+ * identities and the flow wire body types live in @fusion-one/core
+ * (auth/session.ts — the session-lifecycle seam). This module re-exports
+ * them so existing web consumer paths stay stable during the staged
+ * consumer migration; the apiFetch call functions below are the web
+ * transport bindings, and the cooldown derivation + the ApiError-code
+ * guards stay web-side (they map the transport's errors to flow
+ * behavior — errorCopy owns their human wording).
  */
 import { apiFetch, ApiError } from '@/platform/api/client'
+import {
+  CONTACTS_EMAIL_CHANGE_PATH,
+  CONTACTS_EMAIL_CONFIRM_PATH,
+  CONTACTS_PATH,
+  IDENTITY_SEND_PATH,
+  IDENTITY_VERIFY_PATH,
+  LOGIN_PATH,
+  MFA_SEND_PATH,
+  MFA_VERIFY_PATH,
+  ONBOARDING_PASSWORD_PATH,
+  ONBOARDING_START_PATH,
+  ONBOARDING_VERIFY_PATH,
+  PASSWORD_CHANGE_PATH,
+  PASSWORD_FORGOT_PATH,
+  PASSWORD_RESET_OTP_PATH,
+  PREAUTH_PATH,
+  SESSIONS_PATH,
+  sessionRevokePath,
+  type ContactState,
+  type LoginStageResponse,
+  type PreauthStatus,
+  type SessionPrincipal,
+  type SessionView,
+} from '@fusion-one/core'
 
-/** The backend-derived account access state (account_state.go). */
-export type AccountAccessState =
-  | 'email_verification_required'
-  | 'password_setup_required'
-  | 'app_access_required'
-  | 'ready'
-  | 'blocked'
-
-/** Stage-1 login answer: the MFA challenge to complete (never a session). */
-export interface LoginMfaResponse {
-  mfaRequired: true
-  /** Masked email destination the code went to. */
-  destinationMask: string
-  /** RFC3339 — when the active OTP challenge expires. */
-  challengeExpiresAt: string
-  /** RFC3339 — when the whole preauth transaction expires. */
-  transactionExpiresAt: string
-  /** RFC3339 — when the next resend is allowed (absent = now). */
-  resendAvailableAt?: string
-}
-
-/** Stage-1 login answer for an incomplete account: onboarding routing. */
-export interface LoginOnboardingResponse {
-  mfaRequired: false
-  onboarding: {
-    state: AccountAccessState
-    nextStep: string
-  }
-}
-
-export type LoginStageResponse = LoginMfaResponse | LoginOnboardingResponse
-
-/** The safe preauth resume state (GET /api/auth/preauth). */
-export interface PreauthStatus {
-  purpose: 'login_mfa' | 'password_reset' | 'onboarding' | 'email_change' | 'step_up'
-  stage: 'start' | 'otp'
-  destinationMask?: string
-  challengeExpiresAt?: string
-  transactionExpiresAt: string
-  resendAvailableAt?: string
-  nextStep: 'verify_email' | 'create_password' | 'no_access' | 'complete' | ''
-}
-
-/** One listed session (GET /api/auth/sessions). */
-export interface SessionView {
-  id: string
-  createdAt: string
-  lastSeenAt: string | null
-  ip: string | null
-  userAgent: string | null
-  /** How the session was authenticated (every live session carries MFA
-   * provenance; the nullable type mirrors the API contract). */
-  authMethod: 'password_mfa' | null
-  /** The transport the session's MFA rode — email for every live session. */
-  mfaChannel: 'email' | null
-  current: boolean
-}
-
-/** The caller's own contact + verification state (Profile account card). */
-export interface ContactState {
-  email: string
-  emailVerified: boolean
-  /** Ordinary optional profile text — never a verification surface. */
-  phoneNumber: string | null
-  /** Whether the session's proof of identity is fresh (sensitive
-   * operations proceed without an extra identity verification). */
-  verificationFresh: boolean
-  verificationWindowEndsAt?: string
-}
+// Stable re-exports (canonical definitions live in @fusion-one/core):
+export type {
+  AccountAccessState,
+  ContactState,
+  LoginMfaResponse,
+  LoginOnboardingResponse,
+  LoginStageResponse,
+  PreauthStatus,
+  SessionPrincipal,
+  SessionView,
+} from '@fusion-one/core'
 
 /** Stage 1: EMAIL (the only account identity) + password → the MFA
- * challenge (or onboarding routing). */
+ *  challenge (or onboarding routing). */
 export function loginStage1(email: string, password: string): Promise<LoginStageResponse> {
-  return apiFetch<LoginStageResponse>('/api/auth/login', {
+  return apiFetch<LoginStageResponse>(LOGIN_PATH, {
     method: 'POST',
     body: { email, password },
     allowUnauthenticated: true,
@@ -120,15 +96,8 @@ export function loginStage1(email: string, password: string): Promise<LoginStage
 }
 
 /** Stage 2: verify the OTP (the code alone) → the session principal. */
-export interface SessionPrincipal {
-  id: string
-  email: string
-  displayName: string | null
-  role: string
-}
-
 export function verifyMfa(code: string): Promise<{ user: SessionPrincipal }> {
-  return apiFetch('/api/auth/mfa/verify', {
+  return apiFetch(MFA_VERIFY_PATH, {
     method: 'POST',
     body: { code },
     allowUnauthenticated: true,
@@ -140,7 +109,7 @@ export function verifyMfa(code: string): Promise<{ user: SessionPrincipal }> {
  * one is minted only when the current code is no longer usable.
  * Purpose-agnostic (the preauth cookie carries the flow). */
 export function sendCurrentCode(): Promise<PreauthStatus> {
-  return apiFetch('/api/auth/mfa/send', {
+  return apiFetch(MFA_SEND_PATH, {
     method: 'POST',
     body: {},
     allowUnauthenticated: true,
@@ -149,13 +118,13 @@ export function sendCurrentCode(): Promise<PreauthStatus> {
 
 /** Resume the current preauth state after a refresh (any purpose). */
 export function fetchPreauthStatus(): Promise<PreauthStatus> {
-  return apiFetch<PreauthStatus>('/api/auth/preauth', { allowUnauthenticated: true })
+  return apiFetch<PreauthStatus>(PREAUTH_PATH, { allowUnauthenticated: true })
 }
 
 /** Forgot-password start (EMAIL identity) — the answer is ALWAYS uniform
  * {ok:true}. */
 export function forgotPasswordStart(email: string): Promise<{ ok: boolean }> {
-  return apiFetch('/api/auth/password/forgot', {
+  return apiFetch(PASSWORD_FORGOT_PATH, {
     method: 'POST',
     body: { email },
     allowUnauthenticated: true,
@@ -164,7 +133,7 @@ export function forgotPasswordStart(email: string): Promise<{ ok: boolean }> {
 
 /** Complete the reset: code + new password (revokes ALL sessions). */
 export function resetPasswordWithOtp(code: string, newPassword: string): Promise<{ ok: boolean }> {
-  return apiFetch('/api/auth/password/reset/otp', {
+  return apiFetch(PASSWORD_RESET_OTP_PATH, {
     method: 'POST',
     body: { code, newPassword },
     allowUnauthenticated: true,
@@ -174,7 +143,7 @@ export function resetPasswordWithOtp(code: string, newPassword: string): Promise
 /** Account-setup start by EMAIL (the provisioned account's mandatory
  * identity). Uniform {ok:true}. */
 export function onboardingStart(email: string): Promise<{ ok: boolean }> {
-  return apiFetch('/api/auth/onboarding/start', {
+  return apiFetch(ONBOARDING_START_PATH, {
     method: 'POST',
     body: { email },
     allowUnauthenticated: true,
@@ -184,7 +153,7 @@ export function onboardingStart(email: string): Promise<{ ok: boolean }> {
 /** Verify the onboarding code → email ownership is proven (the SAME
  * transaction continues; nextStep becomes 'create_password'). */
 export function onboardingVerify(code: string): Promise<PreauthStatus> {
-  return apiFetch('/api/auth/onboarding/verify', {
+  return apiFetch(ONBOARDING_VERIFY_PATH, {
     method: 'POST',
     body: { code },
     allowUnauthenticated: true,
@@ -194,7 +163,7 @@ export function onboardingVerify(code: string): Promise<PreauthStatus> {
 /** Create the FIRST password (only when the trusted transaction authorizes
  * it — preauth nextStep 'create_password'). */
 export function onboardingSetPassword(newPassword: string): Promise<PreauthStatus> {
-  return apiFetch('/api/auth/onboarding/password', {
+  return apiFetch(ONBOARDING_PASSWORD_PATH, {
     method: 'POST',
     body: { newPassword },
     allowUnauthenticated: true,
@@ -205,7 +174,7 @@ export function onboardingSetPassword(newPassword: string): Promise<PreauthStatu
  * dialog's backend): a code is delivered to the verified email address,
  * bound to the initiating session. */
 export function startIdentityVerification(): Promise<PreauthStatus> {
-  return apiFetch('/api/auth/identity/send', {
+  return apiFetch(IDENTITY_SEND_PATH, {
     method: 'POST',
     body: {},
   })
@@ -214,7 +183,7 @@ export function startIdentityVerification(): Promise<PreauthStatus> {
 /** Complete the identity verification: the code refreshes the CURRENT
  * session's proof of identity; the paused operation resumes. */
 export function completeIdentityVerification(code: string): Promise<{ ok: boolean }> {
-  return apiFetch('/api/auth/identity/verify', {
+  return apiFetch(IDENTITY_VERIFY_PATH, {
     method: 'POST',
     body: { code },
   })
@@ -222,23 +191,23 @@ export function completeIdentityVerification(code: string): Promise<{ ok: boolea
 
 /** The caller's own contact + verification state. */
 export function fetchContacts(): Promise<ContactState> {
-  return apiFetch('/api/auth/contacts')
+  return apiFetch(CONTACTS_PATH)
 }
 
 /** The user's active sessions (Profile security). */
 export function fetchSessions(): Promise<{ sessions: SessionView[] }> {
-  return apiFetch('/api/auth/sessions')
+  return apiFetch(SESSIONS_PATH)
 }
 
 /** Revoke one of the user's OTHER sessions (sign-out owns the current). */
 export function revokeSession(sessionId: string): Promise<{ ok: boolean }> {
-  return apiFetch(`/api/auth/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
+  return apiFetch(sessionRevokePath(sessionId), { method: 'DELETE' })
 }
 
 /** Change the account password (requires a fresh proof of identity + the
  * current password; revokes every OTHER session). */
 export function changePassword(currentPassword: string, newPassword: string): Promise<{ ok: boolean }> {
-  return apiFetch('/api/auth/password/change', {
+  return apiFetch(PASSWORD_CHANGE_PATH, {
     method: 'POST',
     body: { currentPassword, newPassword },
   })
@@ -247,7 +216,7 @@ export function changePassword(currentPassword: string, newPassword: string): Pr
 /** Email change start — the OTP goes to the NEW address (prove-before-
  * persist; the old verified email stays trusted until the proof). */
 export function startEmailChange(newEmail: string): Promise<PreauthStatus> {
-  return apiFetch('/api/auth/contacts/email/change', {
+  return apiFetch(CONTACTS_EMAIL_CHANGE_PATH, {
     method: 'POST',
     body: { newEmail },
   })
@@ -256,7 +225,7 @@ export function startEmailChange(newEmail: string): Promise<PreauthStatus> {
 /** Confirm the email change with the code from the NEW address (requires
  * the authenticated session). */
 export function confirmEmailChange(code: string): Promise<{ ok: boolean }> {
-  return apiFetch('/api/auth/contacts/email/confirm', {
+  return apiFetch(CONTACTS_EMAIL_CONFIRM_PATH, {
     method: 'POST',
     body: { code },
   })
