@@ -48,6 +48,7 @@ import { Receipt, ScrollText } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { cn } from '@/components/ui/utils';
 import { Skeleton, Spinner, useSkeletonDelay } from '@/components/ui/Skeleton';
 import { useInvoicePayments } from '@/features/payments/api';
@@ -299,26 +300,33 @@ export function PaymentsDialog({ open, onClose, invoiceType, invoice }: Payments
                       </p>
                       <p className="text-[10px] text-slate-400 tabular-nums shrink-0">{formatPaymentDate(p.date)}</p>
                     </div>
-                    <p
-                      className="mt-0.5 text-[11px] text-slate-400 truncate"
-                      title={[p.payment_modes?.name, p.bank_accounts?.name].filter(Boolean).join(' · ') || undefined}
+                    <Tooltip
+                      label={[p.payment_modes?.name, p.bank_accounts?.name].filter(Boolean).join(' · ') || 'Payment'}
+                      whenTruncated
                     >
-                      {[p.payment_modes?.name, p.bank_accounts?.name].filter(Boolean).join(' · ') || 'Payment'}
-                    </p>
+                      <p className="mt-0.5 text-[11px] text-slate-400 truncate">
+                        {[p.payment_modes?.name, p.bank_accounts?.name].filter(Boolean).join(' · ') || 'Payment'}
+                      </p>
+                    </Tooltip>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleSendReceipt(p.id)}
-                    disabled={sendingReceiptId !== null || sendingStatement}
-                    title="Send this payment's receipt on WhatsApp"
-                    aria-label={`Send receipt for the payment of ₹${money(p.amount)} on ${formatPaymentDate(p.date)}`}
-                    className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-slate-300 bg-white text-[10px] font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-800 transition-colors disabled:cursor-not-allowed disabled:opacity-50 shrink-0"
-                  >
-                    {sendingReceiptId === p.id
-                      ? <Spinner size="xs" className="shrink-0 border-slate-500 border-t-transparent" />
-                      : <Receipt className="h-3 w-3 shrink-0" />}
-                    Send Receipt
-                  </button>
+                  <Tooltip label="Send this payment's receipt on WhatsApp">
+                    {/* The span wrapper keeps the tooltip's hover target
+                        alive while the button is disabled. */}
+                    <span className="inline-flex">
+                      <button
+                        type="button"
+                        onClick={() => handleSendReceipt(p.id)}
+                        disabled={sendingReceiptId !== null || sendingStatement}
+                        aria-label={`Send receipt for the payment of ₹${money(p.amount)} on ${formatPaymentDate(p.date)}`}
+                        className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-slate-300 bg-white text-[10px] font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-800 transition-colors disabled:cursor-not-allowed disabled:opacity-50 shrink-0"
+                      >
+                        {sendingReceiptId === p.id
+                          ? <Spinner size="xs" className="shrink-0 border-slate-500 border-t-transparent" />
+                          : <Receipt className="h-3 w-3 shrink-0" />}
+                        Send Receipt
+                      </button>
+                    </span>
+                  </Tooltip>
                 </div>
               ))}
             </div>

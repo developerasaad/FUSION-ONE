@@ -10,6 +10,12 @@ import { cn } from '@/components/ui/utils';
  * spans so each carries its own weight/color (tabular-nums prevents reflow
  * on number changes). Extracted from the dashboard page so the Analytics
  * workspace renders money in the exact same typographic language.
+ *
+ * Contrast (the presentation refinement): the decimal places and the
+ * currency suffix render at slate-500 — dimmed relative to the whole
+ * number but readable — and zero values dim at opacity-40 rather than
+ * opacity-35, so "0.00 Rs." stays legible on every surface that uses the
+ * shared primitive.
  */
 export function Amount({
   value,
@@ -37,10 +43,10 @@ export function Amount({
   }[size];
 
   return (
-    <span className={cn('inline-flex items-baseline gap-[1px] tabular-nums select-none', dim ? 'opacity-35' : '')}>
+    <span className={cn('inline-flex items-baseline gap-[1px] tabular-nums select-none', dim ? 'opacity-40' : '')}>
       <span className={cn(sz.whole, 'font-semibold text-slate-900 tracking-tight')}>{whole}</span>
-      <span className={cn(sz.dec, 'font-normal text-slate-400')}>
-        <span className="text-slate-300">.</span>{dec}
+      <span className={cn(sz.dec, 'font-normal text-slate-500')}>
+        <span className="text-slate-400">.</span>{dec}
       </span>
       <span className={cn(sz.symbol, 'font-normal text-slate-500 ml-px')}>{suffix}</span>
     </span>

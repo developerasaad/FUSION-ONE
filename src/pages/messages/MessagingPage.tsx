@@ -34,6 +34,7 @@ import { useSession } from '@/components/providers/SessionProvider'
 import { useToast } from '@/components/ui/Toast'
 import { Button } from '@/components/ui/Button'
 import { PageContainer } from '@/components/ui/PageContainer'
+import { PageHeader } from '@/components/PageHeader'
 import { SectionHeading } from '@/components/ui/SectionHeading'
 import { MetricGrid, MetricTile, type MetricTone } from '@/components/ui/MetricTile'
 import { StatusBadge } from '@/components/ui/StatusBadge'
@@ -228,12 +229,21 @@ export default function MessagingPage() {
   return (
     <PageContainer variant="wide">
       <div className="space-y-6">
-        <div>
-          <h1 className="text-sm font-semibold leading-none tracking-tight text-slate-900">Messaging</h1>
-          <p className="mt-1 text-[11px] text-slate-400">
-            WhatsApp messaging — delivery activity and history
-          </p>
-        </div>
+        {/* The application's standard page header (the Party Detail
+            pattern): title + subtitle on the left, the contextual Back on
+            the right. The Back label is deliberately "Back" — Messaging is
+            reachable from many destinations (Dashboard, Sales, Purchase
+            Detail, Inventory, historical pages), so it must not name one.
+            Browser-history back returns to wherever the user actually came
+            from; only a direct entry (no in-app history) falls back to the
+            Dashboard route /home (never /dashboard — that path is
+            intercepted by the preview proxy). */}
+        <PageHeader
+          title="Messaging"
+          subtitle="WhatsApp messaging — delivery activity and history"
+          backTo="/home"
+          backLabel="Back"
+        />
 
         <section className="space-y-3">
           <SectionHeading title="Overview" />

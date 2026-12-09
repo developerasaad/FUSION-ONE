@@ -222,14 +222,14 @@ afterEach(() => {
 describe('DashboardPage — progressive section loading', () => {
   it('loads only the summary while the other sections are off-screen', async () => {
     renderPage()
-    await waitFor(() => expect(screen.getByText('FY 2027-28')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/FY 2027-28/)).toBeTruthy())
     // Only the summary section created request workload.
     expect(requestedSections()).toEqual(['summary'])
   })
 
   it('requests each section independently once it becomes visible', async () => {
     renderPage()
-    await waitFor(() => expect(screen.getByText('FY 2027-28')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/FY 2027-28/)).toBeTruthy())
     expect(requestedSections()).toEqual(['summary'])
     act(() => setIOVisibility(true))
     await waitFor(() => expect(screen.getByText('Payment Overview')).toBeTruthy())
@@ -244,7 +244,7 @@ describe('DashboardPage — progressive section loading', () => {
 
   it('requests only the selected graph view; the unselected payments view requests nothing', async () => {
     renderPage()
-    await waitFor(() => expect(screen.getByText('FY 2027-28')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/FY 2027-28/)).toBeTruthy())
     act(() => setIOVisibility(true))
     await waitFor(() => expect(requestedSections()).toContain('business_activity'))
     // Default tab is Sales & Purchases — no payments-view workload exists.
@@ -258,7 +258,7 @@ describe('DashboardPage — progressive section loading', () => {
 
   it('switching the payment selection requests the purchases kind only then', async () => {
     renderPage()
-    await waitFor(() => expect(screen.getByText('FY 2027-28')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/FY 2027-28/)).toBeTruthy())
     act(() => setIOVisibility(true))
     await waitFor(() => expect(requestedSections()).toContain('payment_overview'))
     expect(requestedUrls.some((u) => u.includes('kind=purchases'))).toBe(false)
@@ -271,47 +271,79 @@ describe('DashboardPage — progressive section loading', () => {
   it('period changes request the new period without repeating hidden sections', async () => {
     renderPage()
     await waitFor(() => expect(requestedSections()).toEqual(['summary']))
-    fireEvent.click(screen.getByRole('tab', { name: 'FY to date' }))
-    await waitFor(() => expect(requestedUrls.some((u) => u.includes('period=fy'))).toBe(true))
+    // Financial Year is the default period; switching to This Month
+    // requests the month workload.
+    fireEvent.click(screen.getByRole('tab', { name: 'This Month' }))
+    await waitFor(() => expect(requestedUrls.some((u) => u.includes('period=month'))).toBe(true))
     // Hidden sections gained no workload from the period change.
     expect(requestedSections().filter((s) => s !== 'summary')).toHaveLength(0)
+  })
+
+  it('Financial Year is the default period in current operational mode', async () => {
+    renderPage()
+    await waitFor(() => expect(requestedSections()).toEqual(['summary']))
+    // The default request resolves the FINANCIAL YEAR — the backend period
+    // identifiers stay `month` | `fy` exactly as before.
+    expect(requestedUrls.some((u) => u.includes('period=fy'))).toBe(true)
+    expect(requestedUrls.some((u) => u.includes('period=month'))).toBe(false)
+    // The selector labels are the simplified user-facing pair, with the
+    // Financial Year tab selected by default.
+    expect(screen.getByRole('tab', { name: 'This Month' })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Financial Year', selected: true })).toBeTruthy()
   })
 })
 
 describe('DashboardPage — rendering contract', () => {
   async function renderLoaded() {
     const utils = renderPage()
-    await waitFor(() => expect(screen.getByText('FY 2027-28')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/FY 2027-28/)).toBeTruthy())
     act(() => setIOVisibility(true))
     await waitFor(() => expect(screen.getByText('Payment Overview')).toBeTruthy())
     return utils
   }
 
-  it('renders the headline cards with semantic captions (no static "This month")', async () => {
+  it('renders the headline cards with the separated secondary rows and semantic captions', async () => {
     await renderLoaded()
     for (const label of ['Sales', 'Purchases', 'Receivables', 'Payables']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0)
     }
     // The period captions come from the selected intent — the two activity
     // cards carry it beside the period selector's own tab label (3 total).
-    expect(screen.getAllByText('Month to date').length).toBe(3)
+    expect(screen.getAllByText('Financial Year').length).toBe(3)
     // …and the position cards state their basis (DASH-01 regression).
     expect(screen.getAllByText('Outstanding now · Across financial years').length).toBe(2)
-    expect(screen.queryByText('This month')).toBeNull()
-    // Phone counts are real data, not invoice counts (the count and unit
-    // render as one phones line).
-    expect(screen.getByText(/3\s+phones/)).toBeTruthy()
+    // Phone counts are the period's actual device count with the card's
+    // contextual label — a SEPARATE row from today's monetary activity.
+    expect(screen.getByText('Phones sold')).toBeTruthy()
+    expect(screen.getByText('Phones purchased')).toBeTruthy()
+    expect(screen.getAllByText('3 phones').length).toBe(1)
+    expect(screen.getAllByText('2 phones').length).toBe(1)
+    // Today's monetary activity is its own clearly labelled row.
+    expect(screen.getAllByText('Today').length).toBe(2)
     // Amounts render from the fixtures.
     expect(screen.getByText('1,234')).toBeTruthy()
+    // The outstanding-document labels are meaningful (never bare
+    // "Documents") — they include partially paid documents.
+    expect(screen.getByText('Outstanding invoices')).toBeTruthy()
+    expect(screen.getByText('Outstanding bills')).toBeTruthy()
   })
 
-  it('renders the Business Activity card, the Payment Overview ring and its counts', async () => {
+  it('renders the Business Activity card and the Payment Overview settlement arc', async () => {
     await renderLoaded()
     expect(screen.getByText('Business Activity')).toBeTruthy()
     expect(screen.getAllByText('Sales & Purchases').length).toBeGreaterThan(0)
     await waitFor(() => expect(screen.getByText('75%')).toBeTruthy())
-    await waitFor(() => expect(screen.getByText(/1\s+paid/)).toBeTruthy())
-    expect(screen.getByText('3 documents')).toBeTruthy()
+    // The backend percentage renders in the arc; the settled label is
+    // kind-based (Collected for sales).
+    expect(screen.getAllByText('Collected').length).toBeGreaterThanOrEqual(1)
+    // The two primary monetary figures in the balanced arrangement.
+    expect(screen.getByText('Received')).toBeTruthy()
+    expect(screen.getByText('Outstanding')).toBeTruthy()
+    // The invoice-state counts render as readable balanced blocks.
+    expect(screen.getByText('Paid')).toBeTruthy()
+    expect(screen.getByText('Partial')).toBeTruthy()
+    expect(screen.getByText('Unpaid')).toBeTruthy()
+    expect(screen.getByText('3 total')).toBeTruthy()
   })
 
   it('renders the stock composition bar and its counts', async () => {
@@ -330,17 +362,29 @@ describe('DashboardPage — rendering contract', () => {
 
   it('renders the read-only pair for a closed FY echo (historical mode)', async () => {
     fetchMock.mockImplementation((url: string) => {
-      if (url.includes('section=summary')) return Promise.resolve(summaryFixture(CLOSED_FY_ECHO))
+      if (url.includes('section=summary')) {
+        // The historical summary: today's activity is NULL (the closing
+        // record carries no business-date activity).
+        const fixture = summaryFixture(CLOSED_FY_ECHO)
+        fixture.sales.today = null
+        fixture.purchases.today = null
+        return Promise.resolve(fixture)
+      }
       return fetchSummary(url)
     })
     renderPage('/home?fy=fy-0')
     await waitFor(() => expect(screen.getAllByText(/FY 2026-27/).length).toBeGreaterThan(0))
     expect(screen.getByText(/Read only/)).toBeTruthy()
     // No period selector in historical mode — the whole year is the basis.
-    expect(screen.queryByRole('tab', { name: 'Month to date' })).toBeNull()
+    expect(screen.queryByRole('tab', { name: 'This Month' })).toBeNull()
     expect(screen.getAllByText(/Entire FY 2026-27/).length).toBeGreaterThan(0)
-    expect((screen.getByRole('button', { name: 'New Sale' }) as HTMLButtonElement).disabled).toBe(true)
+    // The three business actions now live in the GLOBAL header — the
+    // Dashboard itself renders none of them (no duplicates).
+    expect(screen.queryByRole('button', { name: 'New Sale' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'New Purchase' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Add Stock' })).toBeNull()
+    // Historical mode omits today's monetary figures entirely.
+    expect(screen.queryByText('Today')).toBeNull()
   })
 })
 
@@ -366,7 +410,7 @@ describe('DashboardPage — failure states (never zero financial data)', () => {
       return fetchSummary(url)
     })
     renderPage()
-    await waitFor(() => expect(screen.getByText('FY 2027-28')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/FY 2027-28/)).toBeTruthy())
     act(() => setIOVisibility(true))
     await waitFor(() => expect(screen.getByText(/Couldn't load the stock overview/)).toBeTruthy())
     // The other sections still loaded their real data.

@@ -69,8 +69,8 @@ export function StockOverviewCard({ fy, readOnly }: { fy: string | null; readOnl
     <div ref={sectionRef} className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col gap-3 h-full">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-1.5">
-          <Smartphone className="w-3 h-3 text-slate-400" />
-          <span className="text-[10px] font-bold tracking-[0.1em] uppercase text-slate-400">Stock Overview</span>
+          <Smartphone className="w-3.5 h-3.5 text-slate-400" />
+          <span className="text-xs font-semibold text-slate-500">Stock Overview</span>
         </div>
         <SectionRefreshing active={states.refreshing} />
       </div>

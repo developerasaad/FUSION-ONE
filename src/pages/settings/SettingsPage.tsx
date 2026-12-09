@@ -4,6 +4,7 @@
 import { useState } from 'react'
 import { Store, Lock, Send, QrCode, Pencil } from 'lucide-react'
 import { useSession } from '@/components/providers/SessionProvider'
+import { Tooltip } from '@/components/ui/Tooltip';
 import { Button } from '@/components/ui/Button'
 import { PageContainer } from '@/components/ui/PageContainer'
 import { PageGrid, PageGridColumn } from '@/components/ui/PageGrid'
@@ -30,17 +31,23 @@ import {
  *  loading — the position is preserved and the user is told why. */
 function LockedAction({ label, reason }: { label: string; reason: string }) {
   return (
-    <Button
-      variant="outline"
-      size="sm"
-      className="h-7 cursor-not-allowed text-[11px] opacity-60"
-      disabled
-      title={reason}
-      aria-label={`${label} — ${reason}`}
-    >
-      <Lock className="h-3 w-3" />
-      {label}
-    </Button>
+    <Tooltip label={reason}>
+      {/* The span wrapper keeps the tooltip's hover target alive while the
+          button is disabled (disabled controls swallow pointer events) —
+          the explanation stays reachable. */}
+      <span className="inline-flex">
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-7 cursor-not-allowed text-[11px] opacity-60"
+          disabled
+          aria-label={`${label} — ${reason}`}
+        >
+          <Lock className="h-3 w-3" />
+          {label}
+        </Button>
+      </span>
+    </Tooltip>
   )
 }
 

@@ -6,6 +6,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { invalidatePurchases, invalidateInventory, invalidateParties } from '@/features/invalidate';
 import { useHistoricalFY } from '@/features/financial-year/useHistoricalFY';
 import { useToast } from '@/components/ui/Toast';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
@@ -358,14 +359,15 @@ export default function NewPurchasePage() {
                     </span>
                   )}
                   {items.length > 1 && (
-                    <button
-                      onClick={() => handleRemoveItem(item.id)}
-                      title="Remove this phone"
-                      aria-label={`Remove phone ${index + 1}`}
-                      className="ml-auto inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10px] font-bold uppercase tracking-wider text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                    >
-                      <Trash2 className="h-3 w-3" /> Remove
-                    </button>
+                    <Tooltip label="Remove this phone">
+                      <button
+                        onClick={() => handleRemoveItem(item.id)}
+                        aria-label={`Remove phone ${index + 1}`}
+                        className="ml-auto inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10px] font-bold uppercase tracking-wider text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                      >
+                        <Trash2 className="h-3 w-3" /> Remove
+                      </button>
+                    </Tooltip>
                   )}
                 </div>
                 {isExisting ? (

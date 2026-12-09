@@ -14,6 +14,7 @@ import { ListPage } from '@/components/list-page/ListPage';
 import { useInfiniteListPagination } from '@/components/list-page/use-list-pagination';
 import { useDebouncedValue } from '@/components/list-page/use-debounced-value';
 import { useToast } from '@/components/ui/Toast';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { sendPaymentInReceipt, sendPaymentOutReceipt } from '@/platform/messaging/http';
 import { useManualMessageSend } from '@/features/messaging/useManualMessageSend';
 import { friendlySendFailure } from '@/features/messaging/whatsappErrors';
@@ -117,9 +118,11 @@ function PaymentsContent() {
       mobile: 'identity',
       skeletonLines: 2,
       render: p => (
-        <span className="block truncate text-xs leading-5 font-medium text-slate-900" title={p.parties?.name || undefined}>
-          {p.parties?.name || '—'}
-        </span>
+        <Tooltip label={p.parties?.name || '—'} whenTruncated>
+          <span className="block truncate text-xs leading-5 font-medium text-slate-900">
+            {p.parties?.name || '—'}
+          </span>
+        </Tooltip>
       ),
     },
     {
@@ -155,10 +158,14 @@ function PaymentsContent() {
       skeletonLines: 2,
       render: p => (
         <div className="min-w-0">
-          <div className="text-xs leading-5 font-medium text-slate-700 truncate" title={p.bank_accounts?.name || undefined}>{p.bank_accounts?.name || '—'}</div>
+          <Tooltip label={p.bank_accounts?.name || '—'} whenTruncated>
+            <div className="text-xs leading-5 font-medium text-slate-700 truncate">{p.bank_accounts?.name || '—'}</div>
+          </Tooltip>
           {/* Reserved mode line — every row keeps the same height on both
               tabs even when the mode is not set. */}
-          <div className="text-[11px] leading-4 text-slate-400 truncate" title={p.payment_modes?.name || undefined}>{p.payment_modes?.name || '\u00A0'}</div>
+          <Tooltip label={p.payment_modes?.name || '—'} whenTruncated>
+            <div className="text-[11px] leading-4 text-slate-400 truncate">{p.payment_modes?.name || '\u00A0'}</div>
+          </Tooltip>
         </div>
       ),
     },
@@ -169,19 +176,31 @@ function PaymentsContent() {
       cellClassName: 'text-center',
       mobile: 'actions',
       render: p => (
-        <button
-          type="button"
-          onClick={() => handleSendReceipt(p.id)}
-          disabled={sendingReceiptId !== null || isReadOnly}
-          title={isReadOnly ? 'Receipts cannot be sent while browsing a closed financial year.' : "Send this payment's receipt on WhatsApp"}
-          aria-label={`Send receipt for ${p.parties?.name ?? 'payment'}`}
-          className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-slate-300 bg-white text-[10px] font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-800 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+        <Tooltip
+          label={
+            isReadOnly
+              ? 'Receipts cannot be sent while browsing a closed financial year.'
+              : "Send this payment's receipt on WhatsApp"
+          }
         >
-          {sendingReceiptId === p.id
-            ? <Spinner size="xs" className="shrink-0 border-slate-500 border-t-transparent" />
-            : <Receipt className="h-3 w-3 shrink-0" aria-hidden />}
-          {sendingReceiptId === p.id ? 'Sending…' : 'Send Receipt'}
-        </button>
+          {/* The span wrapper keeps the tooltip's hover target alive while
+              the button itself is disabled (disabled controls swallow
+              pointer events) — the explanation stays reachable. */}
+          <span className="inline-flex">
+            <button
+              type="button"
+              onClick={() => handleSendReceipt(p.id)}
+              disabled={sendingReceiptId !== null || isReadOnly}
+              aria-label={`Send receipt for ${p.parties?.name ?? 'payment'}`}
+              className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-slate-300 bg-white text-[10px] font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-800 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {sendingReceiptId === p.id
+                ? <Spinner size="xs" className="shrink-0 border-slate-500 border-t-transparent" />
+                : <Receipt className="h-3 w-3 shrink-0" aria-hidden />}
+              {sendingReceiptId === p.id ? 'Sending…' : 'Send Receipt'}
+            </button>
+          </span>
+        </Tooltip>
       ),
     },
   ];

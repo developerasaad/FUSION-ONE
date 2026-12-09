@@ -23,6 +23,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { Download, Expand, Minus, Plus } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Skeleton';
 import { cn } from '@/components/ui/utils';
@@ -303,18 +304,20 @@ function PdfPreview({ blob }: { blob: Blob }) {
             <Plus className="h-3.5 w-3.5" />
           </button>
           <span className="w-px h-4 bg-slate-200 mx-0.5" />
-          <button
-            type="button" onClick={() => setFitWidth(true)} aria-pressed={fitWidth}
-            aria-label="Fit width" title="Fit width"
-            className={cn(
-              'h-7 w-7 flex items-center justify-center rounded-full transition-colors',
-              fitWidth
-                ? 'bg-indigo-50 text-indigo-600 hover:bg-indigo-100'
-                : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100',
-            )}
-          >
-            <Expand className="h-3.5 w-3.5" />
-          </button>
+          <Tooltip label="Fit width">
+            <button
+              type="button" onClick={() => setFitWidth(true)} aria-pressed={fitWidth}
+              aria-label="Fit width"
+              className={cn(
+                'h-7 w-7 flex items-center justify-center rounded-full transition-colors',
+                fitWidth
+                  ? 'bg-indigo-50 text-indigo-600 hover:bg-indigo-100'
+                  : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100',
+              )}
+            >
+              <Expand className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
         </div>
       </div>
     </div>

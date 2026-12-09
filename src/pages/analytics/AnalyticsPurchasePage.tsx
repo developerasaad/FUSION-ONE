@@ -50,6 +50,7 @@ import { useAnalyticsWorkspace } from '@/features/analytics/workspace'
 import { useAnalyticsPurchase, useAnalyticsPurchaseRegister } from '@/features/analytics/api'
 import type { PurchaseRegisterItem } from '@/features/analytics/api'
 import { useDebouncedValue } from '@/components/list-page/use-debounced-value'
+import { Tooltip } from '@/components/ui/Tooltip';
 import { KpiCard, SectionCard, AnalyticsError } from '@/components/analytics/KpiCard'
 import { TrendChart, SERIES } from '@/components/analytics/charts'
 import { money, count } from '@/components/analytics/format'
@@ -125,13 +126,14 @@ export default function AnalyticsPurchasePage() {
       header: 'Purchase Bill No.',
       width: 'w-[15%]',
       render: (r) => (
-        <Link
-          to={`/purchases/${r.id}`}
-          className="text-xs font-medium text-indigo-600 hover:text-indigo-800 transition-colors tabular-nums"
-          title="Open the purchase detail"
-        >
-          {r.billNumber}
-        </Link>
+        <Tooltip label="Open the purchase detail">
+          <Link
+            to={`/purchases/${r.id}`}
+            className="text-xs font-medium text-indigo-600 hover:text-indigo-800 transition-colors tabular-nums"
+          >
+            {r.billNumber}
+          </Link>
+        </Tooltip>
       ),
       mobile: 'identity',
     },
@@ -154,9 +156,11 @@ export default function AnalyticsPurchasePage() {
       header: 'Items',
       width: 'w-[26%]',
       render: (r) => (
-        <span className="text-xs text-slate-700 leading-snug block truncate" title={r.itemName}>
-          {r.itemName}
-        </span>
+        <Tooltip label={r.itemName} whenTruncated>
+          <span className="text-xs text-slate-700 leading-snug block truncate">
+            {r.itemName}
+          </span>
+        </Tooltip>
       ),
       mobile: 'secondary',
     },

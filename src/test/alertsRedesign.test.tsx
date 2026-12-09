@@ -170,9 +170,11 @@ describe('the Alerts panel (lazy groups + flash-free contract)', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Alerts, 2 active' }))
     // While the groups load: no legacy loading TEXT (the skeleton is
-    // structural), and the panel header is already there.
+    // structural), and the panel header is already there. The trigger is
+    // now ICON-ONLY (its accessible name carries the "Alerts" semantics;
+    // the visible word lives in the panel header alone).
     expect(screen.queryByText(/Loading notices/i)).toBeNull()
-    expect(screen.getAllByText('Alerts').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('Alerts').length).toBeGreaterThanOrEqual(1)
     resolveGroups(groupsResponse([group('old-proformas', 1, 'warning')]))
     await waitFor(() => expect(screen.getByText('Unconverted quotations')).toBeTruthy())
   })

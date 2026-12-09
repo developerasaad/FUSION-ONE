@@ -17,6 +17,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Input } from '@/components/ui/Input';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { MoneyInput } from '@/components/ui/MoneyInput';
 import { Field, FormError, SectionCard, SummaryLine } from '@/components/ui/form';
 import { Button } from '@/components/ui/Button';
@@ -256,14 +257,15 @@ export function ProformaEditor({
         <SectionCard
           title="Quoted Items"
           action={
-            <button
-              onClick={refreshStock}
-              title="Refresh stock"
-              aria-label="Refresh stock"
-              className="h-7 w-7 flex items-center justify-center rounded-md text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-            </button>
+            <Tooltip label="Refresh stock">
+              <button
+                onClick={refreshStock}
+                aria-label="Refresh stock"
+                className="h-7 w-7 flex items-center justify-center rounded-md text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
           }
         >
           <div className="mb-4">
@@ -313,14 +315,15 @@ export function ProformaEditor({
                       className="w-28 h-9 text-xs"
                     />
                   </div>
-                  <button
-                    onClick={() => removeItem(item.key)}
-                    title="Remove item"
-                    aria-label={`Remove ${item.brand} ${item.model}`}
-                    className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors shrink-0"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <Tooltip label="Remove item">
+                    <button
+                      onClick={() => removeItem(item.key)}
+                      aria-label={`Remove ${item.brand} ${item.model}`}
+                      className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors shrink-0"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </Tooltip>
                 </div>
                 {item.legacyDescription && item.inventory_item_id && (
                   <p className="text-[10px] text-amber-700 mt-1.5 flex items-center gap-1">
@@ -396,14 +399,15 @@ export function ProformaEditor({
                   <div className="h-9 min-w-[100px] px-3 flex items-center justify-end rounded-md bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 tabular-nums shrink-0" aria-label="Proposed trade-in amount">
                     {tradeInAmount(ti).toFixed(2)}
                   </div>
-                  <button
-                    onClick={() => setTradeIns((prev) => prev.filter((t) => t.key !== ti.key))}
-                    title="Remove proposed trade-in"
-                    aria-label="Remove proposed trade-in"
-                    className="h-9 w-9 flex items-center justify-center text-emerald-700/60 hover:text-rose-600 hover:bg-rose-50 border border-emerald-200 hover:border-rose-100 rounded-md transition-colors shrink-0"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  <Tooltip label="Remove proposed trade-in">
+                    <button
+                      onClick={() => setTradeIns((prev) => prev.filter((t) => t.key !== ti.key))}
+                      aria-label="Remove proposed trade-in"
+                      className="h-9 w-9 flex items-center justify-center text-emerald-700/60 hover:text-rose-600 hover:bg-rose-50 border border-emerald-200 hover:border-rose-100 rounded-md transition-colors shrink-0"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
                 </div>
               </div>
             ))}

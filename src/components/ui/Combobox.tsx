@@ -20,6 +20,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Plus, Search, X } from 'lucide-react';
 import { cn } from '@/components/ui/utils';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { useAnchoredOverlay } from '@/components/ui/anchored-overlay';
 import { Skeleton, useSkeletonDelay } from '@/components/ui/Skeleton';
 import { useFieldError } from '@/components/ui/form';
@@ -262,26 +263,27 @@ export function Combobox({
               {selectedOption ? selectedOption.label : placeholder}
             </span>
             {allowClear && selectedOption ? (
-              <span
-                role="button"
-                tabIndex={0}
-                aria-label="Clear selection"
-                title="Clear"
-                onClick={e => {
-                  e.stopPropagation();
-                  onChange('', null);
-                }}
-                onKeyDown={e => {
-                  if (e.key === 'Enter' || e.key === ' ') {
+              <Tooltip label="Clear">
+                <span
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Clear selection"
+                  onClick={e => {
                     e.stopPropagation();
-                    e.preventDefault();
                     onChange('', null);
-                  }
-                }}
-                className="shrink-0 p-0.5 text-slate-400 hover:text-slate-600 rounded"
-              >
-                <X className="h-3.5 w-3.5" />
-              </span>
+                  }}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      onChange('', null);
+                    }
+                  }}
+                  className="shrink-0 p-0.5 text-slate-400 hover:text-slate-600 rounded"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </span>
+              </Tooltip>
             ) : (
               <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
             )}

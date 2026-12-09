@@ -25,9 +25,16 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, RefObject } from 'react';
 
+export type AnchoredOverlayPlacement = 'bottom' | 'top' | 'right' | 'left'
+
 export interface UseAnchoredOverlayOptions {
   /** Whether the overlay is currently open. */
   open: boolean;
+  /** Which side of the trigger the overlay prefers. Default 'bottom'.
+   *  'bottom'/'top' place the layer below/above the trigger (auto-flipping
+   *  to the side with more room); 'right'/'left' place it beside the
+   *  trigger, vertically centered (used by the rail tooltips). */
+  placement?: AnchoredOverlayPlacement;
   /** Which edge of the trigger the overlay aligns to. Default 'left'. */
   align?: 'left' | 'right';
   /** The overlay's width tracks the trigger's width (select-style lists). */
@@ -43,6 +50,8 @@ export interface AnchoredOverlay<TTrigger extends HTMLElement, TOverlay extends 
   triggerRef: RefObject<TTrigger | null>;
   /** Attach to the portal layer's root element (must mount while open). */
   overlayRef: RefObject<TOverlay | null>;
+  /** The requested placement of the layer (fixed-position layer). */
+  placement: AnchoredOverlayPlacement;
   /**
    * Fixed-viewport style for the portal layer — null until positioned.
    * Render the layer with `visibility: hidden` (class `invisible`) while
@@ -59,7 +68,7 @@ const FALLBACK_WIDTH = 176;
 export function useAnchoredOverlay<TTrigger extends HTMLElement, TOverlay extends HTMLElement>(
   options: UseAnchoredOverlayOptions,
 ): AnchoredOverlay<TTrigger, TOverlay> {
-  const { open, align = 'left', matchWidth = false, gap = 4, viewportPadding = 8 } = options;
+  const { open, placement = 'bottom', align = 'left', matchWidth = false, gap = 4, viewportPadding = 8 } = options;
   const triggerRef = useRef<TTrigger | null>(null);
   const overlayRef = useRef<TOverlay | null>(null);
   const [style, setStyle] = useState<CSSProperties | null>(null);
@@ -75,11 +84,41 @@ export function useAnchoredOverlay<TTrigger extends HTMLElement, TOverlay extend
     const viewH = window.innerHeight;
     const viewW = window.innerWidth;
 
-    // Vertical placement — prefer below; flip above when there is more room.
+    // Side placements ('right'/'left'): the layer sits beside the trigger,
+    // vertically centered against it, clamped into the viewport. A side
+    // placement that cannot fit flips to the opposite side (rail tooltips
+    // near a viewport edge).
+    if (placement === 'right' || placement === 'left') {
+      const width = overlayW || FALLBACK_WIDTH;
+      const roomRight = viewW - viewportPadding - rect.right - gap;
+      const roomLeft = rect.left - viewportPadding - gap;
+      const side = placement === 'right'
+        ? (roomRight >= width || roomRight >= roomLeft ? 'right' : 'left')
+        : (roomLeft >= width || roomLeft >= roomRight ? 'left' : 'right');
+      const left = side === 'right' ? rect.right + gap : rect.left - gap - width;
+      const cy = rect.top + rect.height / 2;
+      const top = Math.min(
+        Math.max(cy - overlayH / 2, viewportPadding),
+        Math.max(viewH - viewportPadding - overlayH, viewportPadding),
+      );
+      setStyle({
+        position: 'fixed',
+        top: `${Math.round(top)}px`,
+        left: `${Math.round(left)}px`,
+        ...(width !== undefined ? { width: `${Math.round(width)}px` } : {}),
+      });
+      return;
+    }
+
+    // Vertical placements — prefer the requested direction ('bottom' by
+    // default); flip to the other side only when there is more room there.
+    const preferBelow = placement !== 'top';
     const spaceBelow = viewH - viewportPadding - rect.bottom - gap;
     const spaceAbove = rect.top - viewportPadding - gap;
     const fits = (s: number) => (overlayH > 0 ? s >= overlayH : s >= FALLBACK_HEIGHT);
-    const below = fits(spaceBelow) ? true : fits(spaceAbove) ? false : spaceBelow >= spaceAbove;
+    const below = preferBelow
+      ? (fits(spaceBelow) ? true : fits(spaceAbove) ? false : spaceBelow >= spaceAbove)
+      : (fits(spaceAbove) ? false : fits(spaceBelow) ? true : spaceAbove >= spaceBelow);
 
     const shownH = overlayH > 0 ? overlayH : Math.min(below ? spaceBelow : spaceAbove, FALLBACK_HEIGHT);
     const top = below
@@ -98,7 +137,7 @@ export function useAnchoredOverlay<TTrigger extends HTMLElement, TOverlay extend
       left: `${Math.round(left)}px`,
       ...(width !== undefined ? { width: `${Math.round(width)}px` } : {}),
     });
-  }, [align, matchWidth, gap, viewportPadding]);
+  }, [placement, align, matchWidth, gap, viewportPadding]);
 
   // Drop any stale position when closed so the next open re-measures fresh.
   useLayoutEffect(() => {
@@ -119,5 +158,5 @@ export function useAnchoredOverlay<TTrigger extends HTMLElement, TOverlay extend
     };
   }, [open, place]);
 
-  return { triggerRef, overlayRef, style };
+  return { triggerRef, overlayRef, style, placement };
 }

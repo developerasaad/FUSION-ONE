@@ -15,6 +15,7 @@
  *   - draws gridlines/axes at text-[9px] slate-400 with compact money.
  */
 import { cn } from '@/components/ui/utils'
+import { useId } from 'react'
 import { money, moneyCompact, count } from './format'
 
 // ── Palette (the app's established series colors) ────────────────────────────────
@@ -29,6 +30,13 @@ export const SERIES = {
   unpaid: '#e11d48',
   regular: '#4f46e5',
   tradeIn: '#0284c7', // sky-600
+  // The Dashboard's softer presentation tones (the business-activity visual
+  // refinement). The Analytics workspace keeps the established saturated
+  // set above; the operational overview pairs these calmer indigo/violet
+  // tones so the graph reads composed rather than harsh. One token table,
+  // two presentation registers — no duplicated chart engine.
+  softSales: '#7060DC',
+  softPurchases: '#B48FE6',
 } as const
 
 /** The shared ring arc geometry (DonutChart's and RingChart's dash/offset
@@ -66,6 +74,8 @@ export function TrendChart({
   ariaLabel,
   emptyMessage = 'No activity in this period.',
   labelStride = 1,
+  structuredEmpty = false,
+  emptyAction,
 }: {
   /** Bucket labels (e.g. "Apr 2026" monthly, "12 Oct 2026" daily). */
   points: string[]
@@ -75,10 +85,27 @@ export function TrendChart({
   /** Render only every Nth axis label (dense daily views keep their
    *  underlying buckets — display density only, never data loss). */
   labelStride?: number
+  /** When true, an all-zero series renders the chart's restrained empty
+   *  structure (neutral zero baseline, subtle grid, the REAL elapsed date
+   *  labels) instead of a plain message — never fabricated bars. Used by
+   *  the Dashboard's empty-period experience; Analytics keeps the
+   *  message-only presentation (preserved existing behavior). */
+  structuredEmpty?: boolean
+  /** Optional compact action below the structured empty state (e.g. the
+   *  Dashboard's "View Financial Year" switch). */
+  emptyAction?: React.ReactNode
 }) {
   const hasData = series.some((s) => s.values.some((v) => v > 0))
   if (!hasData) {
-    return <ChartEmpty message={emptyMessage} />
+    if (!structuredEmpty) return <ChartEmpty message={emptyMessage} />
+    return (
+      <ChartEmptyStructure
+        points={points}
+        labelStride={labelStride}
+        message={emptyMessage}
+        action={emptyAction}
+      />
+    )
   }
 
   const W = 640
@@ -388,6 +415,180 @@ function ChartEmpty({ message }: { message: string }) {
   return (
     <div className={cn('flex items-center justify-center py-10 text-center')}>
       <p className="text-xs text-slate-400 max-w-[280px]">{message}</p>
+    </div>
+  )
+}
+
+/** The structured zero-activity presentation: the chart's own frame — a
+ * neutral zero baseline, a faint grid and the REAL elapsed date labels
+ * from the response — with no fabricated bars, plus the contextual message
+ * (and optional compact action) centered in the plot area. The card keeps
+ * its chart structure at a glance; nothing implies historical activity. */
+function ChartEmptyStructure({
+  points,
+  labelStride,
+  message,
+  action,
+}: {
+  points: string[]
+  labelStride: number
+  message: string
+  action?: React.ReactNode
+}) {
+  const W = 640
+  const H = 220
+  const PAD = { top: 10, right: 8, bottom: 26, left: 8 }
+  const plotW = W - PAD.left - PAD.right
+  const plotH = H - PAD.top - PAD.bottom
+  const groupW = points.length > 0 ? plotW / points.length : plotW
+  const gridlines = [0.25, 0.5, 0.75].map((f) => PAD.top + plotH - plotH * f)
+  return (
+    <div className="relative w-full" role="img" aria-label={message}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto select-none">
+        {/* Subtle grid — no currency values (there is no data to scale). */}
+        {gridlines.map((y, i) => (
+          <line key={i} x1={PAD.left} y1={y} x2={W - PAD.right} y2={y} stroke="#f8fafc" strokeWidth={1} />
+        ))}
+        {/* The neutral zero baseline. */}
+        <line
+          x1={PAD.left}
+          y1={PAD.top + plotH}
+          x2={W - PAD.right}
+          y2={PAD.top + plotH}
+          stroke="#e2e8f0"
+          strokeWidth={1}
+        />
+        {/* The actual elapsed date labels from the backend's response. */}
+        {points.map((label, i) => {
+          const cx = PAD.left + groupW * i + groupW / 2
+          const showLabel = i % labelStride === 0 || i === points.length - 1
+          return showLabel ? (
+            <text key={label + i} x={cx} y={H - 10} textAnchor="middle" fontSize={9} fill="#94a3b8">
+              {label}
+            </text>
+          ) : null
+        })}
+      </svg>
+      {/* The contextual message (and optional compact action) centered in
+          the plot region — above the baseline's date labels. */}
+      <div className="absolute inset-x-0 top-0 bottom-[12%] flex flex-col items-center justify-center gap-2.5 px-4">
+        <p className="text-xs text-slate-400 max-w-[280px] text-center">{message}</p>
+        {action}
+      </div>
+    </div>
+  )
+}
+
+// ── SettlementArc — the Payment Overview's semicircular settlement
+// visualization (§ the payment-overview redesign). A dedicated presentation
+// component: its visual responsibility (a 180° settlement arc) is genuinely
+// different from DonutChart's/RingChart's full circle, so it lives beside
+// them in the same shared chart infrastructure — no duplicate chart
+// library, the same visual language.
+//
+// Geometry contract (checked at 0%, tiny fractions, 25/50/75%, 99.99% and
+// 100%):
+//   - precisely 180°: the arc runs from the left baseline end over the top
+//     to the right baseline end;
+//   - 0% settled renders NO settled stroke (no artifact); the neutral
+//     track alone states "nothing settled";
+//   - 100% renders the complete semicircle — the settled stroke's end
+//     coincides with the track's end (no gap, no clipping);
+//   - rounded caps: at any positive fraction the settled stroke starts at
+//     the left end; a tiny settled amount reads as a small dot at that
+//     end (a truthful "a little settled"), never as a fabricated arc;
+//   - the gradient identifiers are useId-scoped, so multiple instances
+//     never collide.
+//
+// The component renders geometry ONLY: the percentage value comes from the
+// backend (the frontend never computes the financial ratio); the arc just
+// maps that percentage to stroke geometry.
+
+export interface SettlementArcProps {
+  /** The settled fraction, 0–1 — derived from the BACKEND percentage
+   *  (paidPercentage / 100). null renders the neutral no-data track. */
+  fraction: number | null
+  /** The prominent center figure (e.g. "78%" / "—"). */
+  centerValue: string
+  /** The restrained label under the center figure (e.g. "Collected"). */
+  centerLabel: string
+  /** Complete accessible description of the financial values + state. */
+  ariaLabel: string
+}
+
+/** The arc's geometry: a 180° upper semicircle of radius R centered at the
+ *  baseline — viewBox 200×104 leaves balanced whitespace for the stroke. */
+const SETTLEMENT_R = 80
+const SETTLEMENT_CX = 100
+const SETTLEMENT_CY = 96
+const SETTLEMENT_STROKE = 12
+/** Neutral no-data track (empty periods, unavailable data). */
+const SETTLEMENT_TRACK_NEUTRAL = '#E2E8F0'
+/** Pale lavender outstanding track (the settled case). */
+const SETTLEMENT_TRACK_OUTSTANDING = '#D4C9F5'
+
+export function SettlementArc({ fraction, centerValue, centerLabel, ariaLabel }: SettlementArcProps) {
+  // useId keeps gradient identifiers unique across simultaneous instances
+  // (two Payment Overview arcs — sales and purchases switch — never share a
+  // gradient id even if both were mounted).
+  const gradientId = `settlement-gradient-${useId()}`
+  const settled = fraction !== null && fraction > 0
+  const clamped = fraction !== null ? Math.min(Math.max(fraction, 0), 1) : 0
+  // The settled stroke: an arc of angle `theta = clamped·180°` starting at
+  // the LEFT baseline end sweeping clockwise over the top.
+  const theta = clamped * Math.PI
+  const startX = SETTLEMENT_CX - SETTLEMENT_R
+  const startY = SETTLEMENT_CY
+  const endX = SETTLEMENT_CX - SETTLEMENT_R * Math.cos(theta)
+  const endY = SETTLEMENT_CY - SETTLEMENT_R * Math.sin(theta)
+  // An SVG arc's sweep flag 1 draws clockwise (left → top → right here);
+  // large-arc 0 is correct for every θ ≤ 180°.
+  const settledPath =
+    settled
+      ? `M ${startX} ${startY} A ${SETTLEMENT_R} ${SETTLEMENT_R} 0 0 1 ${endX.toFixed(3)} ${endY.toFixed(3)}`
+      : null
+
+  return (
+    <div className="relative w-[200px] flex flex-col items-center select-none" role="img" aria-label={ariaLabel}>
+      <svg viewBox="0 0 200 104" className="w-[200px] h-auto">
+        <defs>
+          {/* The soft violet gradient for the settled portion — scoped to
+              this instance via useId (multiple arcs never collide). */}
+          <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#6250D9" />
+            <stop offset="50%" stopColor="#8971E8" />
+            <stop offset="100%" stopColor="#C394EF" />
+          </linearGradient>
+        </defs>
+        {/* The outstanding track: pale lavender when settlement data
+            exists, the neutral muted track when none does (an empty period
+            implies neither 0% nor 100%). */}
+        <path
+          d={`M ${startX} ${startY} A ${SETTLEMENT_R} ${SETTLEMENT_R} 0 0 1 ${SETTLEMENT_CX + SETTLEMENT_R} ${startY}`}
+          fill="none"
+          stroke={fraction === null ? SETTLEMENT_TRACK_NEUTRAL : SETTLEMENT_TRACK_OUTSTANDING}
+          strokeWidth={SETTLEMENT_STROKE}
+          strokeLinecap="round"
+        />
+        {/* The settled portion: 0% renders nothing (no artifact); 100%
+            coincides with the track's right end (no gap, no clipping). */}
+        {settled && settledPath && (
+          <path
+            d={settledPath}
+            fill="none"
+            stroke={`url(#${gradientId})`}
+            strokeWidth={SETTLEMENT_STROKE}
+            strokeLinecap="round"
+          />
+        )}
+      </svg>
+      {/* The center figure + restrained supporting label, in the WIDE part
+          of the semicircle (the lower band near the baseline — at the arc's
+          waist the text would collide with the stroke). */}
+      <div className="absolute inset-x-0 top-[38%] bottom-0 flex flex-col items-center justify-center">
+        <span className="text-2xl font-semibold text-slate-900 tabular-nums leading-none">{centerValue}</span>
+        <span className="text-[10px] font-medium text-slate-400 mt-1.5">{centerLabel}</span>
+      </div>
     </div>
   )
 }

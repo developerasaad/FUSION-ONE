@@ -34,6 +34,7 @@ import {
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import { Expand, Minus, Plus, RefreshCw } from 'lucide-react';
 import { cn } from '@/components/ui/utils';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { Spinner, useSkeletonDelay } from '@/components/ui/Skeleton';
 import { InvoiceViewError } from './InvoiceViewError';
 import { perfMark, perfReport } from '@/platform/perf';
@@ -437,35 +438,40 @@ export function InvoicePdfViewer({
               <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </button>
             <span className="w-px h-4 sm:h-5 bg-slate-200 mx-0.5" />
-            <button
-              type="button" onClick={() => setFitWidth(true)} aria-pressed={fitWidth}
-              aria-label="Fit width" title="Fit width"
-              className={cn(
-                'h-7 w-7 sm:h-8 sm:w-8 flex items-center justify-center rounded-full transition-colors',
-                fitWidth
-                  ? 'bg-indigo-50 text-indigo-600 hover:bg-indigo-100'
-                  : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100',
-              )}
-            >
-              <Expand className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-            </button>
+            <Tooltip label="Fit width">
+              <button
+                type="button" onClick={() => setFitWidth(true)} aria-pressed={fitWidth}
+                aria-label="Fit width"
+                className={cn(
+                  'h-7 w-7 sm:h-8 sm:w-8 flex items-center justify-center rounded-full transition-colors',
+                  fitWidth
+                    ? 'bg-indigo-50 text-indigo-600 hover:bg-indigo-100'
+                    : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100',
+                )}
+              >
+                <Expand className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              </button>
+            </Tooltip>
             {onRegenerate && (
               <>
                 <span className="w-px h-4 sm:h-5 bg-slate-200 mx-0.5" />
-                <button
-                  type="button"
-                  onClick={onRegenerate}
-                  disabled={isRefreshing}
-                  aria-label="Regenerate invoice PDF"
-                  title="Regenerate invoice PDF"
-                  className={cn(
-                    'h-7 w-7 sm:h-8 sm:w-8 flex items-center justify-center rounded-full transition-colors',
-                    'text-slate-500 hover:text-slate-900 hover:bg-slate-100',
-                    'disabled:opacity-40 disabled:pointer-events-none',
-                  )}
-                >
-                  <RefreshCw className={cn('h-3.5 w-3.5 sm:h-4 sm:w-4', isRefreshing && 'animate-spin')} />
-                </button>
+                <Tooltip label="Regenerate invoice PDF">
+                  <span className="inline-flex">
+                    <button
+                      type="button"
+                      onClick={onRegenerate}
+                      disabled={isRefreshing}
+                      aria-label="Regenerate invoice PDF"
+                      className={cn(
+                        'h-7 w-7 sm:h-8 sm:w-8 flex items-center justify-center rounded-full transition-colors',
+                        'text-slate-500 hover:text-slate-900 hover:bg-slate-100',
+                        'disabled:opacity-40 disabled:pointer-events-none',
+                      )}
+                    >
+                      <RefreshCw className={cn('h-3.5 w-3.5 sm:h-4 sm:w-4', isRefreshing && 'animate-spin')} />
+                    </button>
+                  </span>
+                </Tooltip>
               </>
             )}
           </div>

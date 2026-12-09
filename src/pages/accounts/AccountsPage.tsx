@@ -6,6 +6,7 @@ import { apiFetch } from '@/platform/api/client';
 import { useHistoricalFY } from '@/features/financial-year/useHistoricalFY';
 import { useToast } from '@/components/ui/Toast';
 import { Button } from '@/components/ui/Button';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { Input } from '@/components/ui/Input';
 import { Textarea } from '@/components/ui/Textarea';
 import { Select } from '@/components/ui/Select';
@@ -485,12 +486,23 @@ export default function AccountsPage() {
 
               {/* Action Buttons */}
               <div className="flex items-center gap-1.5 pt-2 border-t border-slate-100">
-                <button onClick={() => openAddFunds(account.id)} disabled={!openYear} title={openYear ? 'Add funds' : 'Account activity can only be recorded in the open financial year.'} className="flex items-center gap-1 px-2 py-1.5 text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-md transition-colors border border-emerald-200 disabled:opacity-50 disabled:cursor-not-allowed">
-                  <ArrowDownToLine className="h-3 w-3" /> Add Funds
-                </button>
-                <button onClick={() => openTransfer(account.id)} disabled={!openYear} title={openYear ? 'Transfer funds' : 'Account activity can only be recorded in the open financial year.'} className="flex items-center gap-1 px-2 py-1.5 text-[10px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-md transition-colors border border-indigo-200 disabled:opacity-50 disabled:cursor-not-allowed">
-                  <ArrowLeftRight className="h-3 w-3" /> Transfer
-                </button>
+                <Tooltip label={openYear ? 'Add funds' : 'Account activity can only be recorded in the open financial year.'}>
+                  {/* The span wrapper keeps the tooltip's hover target alive
+                      while the button is disabled (disabled controls swallow
+                      pointer events) — the explanation stays reachable. */}
+                  <span className="inline-flex">
+                    <button onClick={() => openAddFunds(account.id)} disabled={!openYear} className="flex items-center gap-1 px-2 py-1.5 text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-md transition-colors border border-emerald-200 disabled:opacity-50 disabled:cursor-not-allowed">
+                      <ArrowDownToLine className="h-3 w-3" /> Add Funds
+                    </button>
+                  </span>
+                </Tooltip>
+                <Tooltip label={openYear ? 'Transfer funds' : 'Account activity can only be recorded in the open financial year.'}>
+                  <span className="inline-flex">
+                    <button onClick={() => openTransfer(account.id)} disabled={!openYear} className="flex items-center gap-1 px-2 py-1.5 text-[10px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-md transition-colors border border-indigo-200 disabled:opacity-50 disabled:cursor-not-allowed">
+                      <ArrowLeftRight className="h-3 w-3" /> Transfer
+                    </button>
+                  </span>
+                </Tooltip>
                 <button onClick={() => openHistory(account.id, account.name)} className="flex items-center gap-1 px-2 py-1.5 text-[10px] font-bold text-slate-600 bg-slate-50 hover:bg-slate-100 rounded-md transition-colors border border-slate-200">
                   <History className="h-3 w-3" /> History
                 </button>

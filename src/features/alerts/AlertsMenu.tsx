@@ -50,6 +50,7 @@ import {
 } from '@/features/alerts/useAlerts'
 import { alertActionRoute, type Alert, type AlertGroup, type AlertSeverity } from '@/features/alerts/types'
 import { Skeleton, SkeletonGroup, useSkeletonDelay } from '@/components/ui/Skeleton'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { useToast } from '@/components/ui/Toast'
 import { cn } from '@/components/ui/utils'
 
@@ -108,34 +109,33 @@ export default function AlertsMenu({
 
   return (
     <div className="relative">
-      <button
-        onClick={onToggle}
-        aria-label={`Alerts${count > 0 ? `, ${count} active` : ''}`}
-        aria-expanded={open}
-        className={cn(
-          'flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors select-none shrink-0',
-          open
-            ? 'bg-slate-100 border-slate-300 text-slate-900'
-            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900',
-        )}
-      >
-        <span className="relative flex items-center shrink-0">
-          <Bell className="h-3.5 w-3.5" />
-          {count > 0 && (
-            <span
-              className={cn(
-                'absolute -top-1.5 -right-1.5 flex items-center justify-center min-w-[14px] h-[14px] px-[3px] rounded-full text-[9px] font-bold leading-none border border-white',
-                badgeClass,
-              )}
-            >
-              {alertBadgeLabel(count)}
-            </span>
+      <Tooltip label="Alerts" disabled={open}>
+        <button
+          onClick={onToggle}
+          aria-label={`Alerts${count > 0 ? `, ${count} active` : ''}`}
+          aria-expanded={open}
+          className={cn(
+            'h-9 w-9 flex items-center justify-center rounded-lg border transition-colors select-none shrink-0',
+            open
+              ? 'bg-slate-100 border-slate-300 text-slate-900'
+              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900',
           )}
-        </span>
-        {/* Icon-only below sm (the state must stay visible; the label
-            returns at sm+ alongside Messages). */}
-        <span className="hidden sm:inline">Alerts</span>
-      </button>
+        >
+          <span className="relative flex items-center shrink-0">
+            <Bell className="h-4 w-4" />
+            {count > 0 && (
+              <span
+                className={cn(
+                  'absolute -top-1 -right-1 flex items-center justify-center min-w-[14px] h-[14px] px-[3px] rounded-full text-[9px] font-bold leading-none border border-white',
+                  badgeClass,
+                )}
+              >
+                {alertBadgeLabel(count)}
+              </span>
+            )}
+          </span>
+        </button>
+      </Tooltip>
 
       {open && (
         /* The panel appears instantly — no opacity fade over the page
@@ -328,24 +328,25 @@ function AlertGroupDetail({
           {title}
         </span>
         {feed.items.length > 0 && (
-          <button
-            onClick={() =>
-              markGroupRead.mutate(groupKey, {
-                onSuccess: () => toast.success('Marked as read'),
-                onError: () => toast.error('Could not mark as read'),
-              })
-            }
-            disabled={markGroupRead.isPending}
-            aria-label="Mark all as read"
-            title="Mark all as read"
-            className="flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-semibold text-slate-600 hover:bg-slate-100 transition-colors disabled:opacity-50"
-          >
-            {markGroupRead.isPending ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <CheckCheck className="w-3.5 h-3.5" />
-            )}
-          </button>
+          <Tooltip label="Mark all as read">
+            <button
+              onClick={() =>
+                markGroupRead.mutate(groupKey, {
+                  onSuccess: () => toast.success('Marked as read'),
+                  onError: () => toast.error('Could not mark as read'),
+                })
+              }
+              disabled={markGroupRead.isPending}
+              aria-label="Mark all as read"
+              className="flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-semibold text-slate-600 hover:bg-slate-100 transition-colors disabled:opacity-50"
+            >
+              {markGroupRead.isPending ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <CheckCheck className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </Tooltip>
         )}
       </div>
 
@@ -500,15 +501,16 @@ function AlertItemRow({
               </button>
             )}
             {!alert.dismissed && (
-              <button
-                onClick={onDismiss}
-                disabled={busy}
-                aria-label="Dismiss for me"
-                title="Hide this for me (the condition itself stays active)"
-                className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-400 hover:text-slate-700 transition-colors disabled:opacity-50"
-              >
-                <EyeOff className="w-3 h-3" /> Dismiss
-              </button>
+              <Tooltip label="Hide this for me (the condition itself stays active)">
+                <button
+                  onClick={onDismiss}
+                  disabled={busy}
+                  aria-label="Dismiss for me"
+                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-400 hover:text-slate-700 transition-colors disabled:opacity-50"
+                >
+                  <EyeOff className="w-3 h-3" /> Dismiss
+                </button>
+              </Tooltip>
             )}
           </div>
         </div>

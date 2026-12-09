@@ -87,6 +87,59 @@
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
+ * Tooltip — the ONE styled tooltip surface (src/components/ui/Tooltip.tsx).
+ *
+ *   .tooltip-pop            the portalled fixed-position layer: dark slate
+ *                           surface, high-contrast light text, compact
+ *                           padding, subtle fade-in. pointer-events:none is
+ *                           applied by the component so the layer never
+ *                           blocks its trigger.
+ *   [data-tooltip-arrow]    the small directional pointer on the edge
+ *                           facing the trigger — a rotated square of the
+ *                           same surface, sized to stay subtle.
+ *   Reduced motion: the fade becomes instant (the blanket rule above).
+ *─────────────────────────────────────────────────────────────────────────── */
+
+.tooltip-pop {
+  animation: fo-fade-in 100ms ease-out both;
+}
+
+.tooltip-pop > [data-tooltip-arrow] {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  background: inherit;
+}
+
+.tooltip-pop > [data-tooltip-arrow='up'] {
+  top: -3px;
+  left: 50%;
+  margin-left: -4px;
+  clip-path: polygon(0 100%, 100% 100%, 50% 0);
+}
+
+.tooltip-pop > [data-tooltip-arrow='down'] {
+  bottom: -3px;
+  left: 50%;
+  margin-left: -4px;
+  clip-path: polygon(50% 100%, 0 0, 100% 0);
+}
+
+.tooltip-pop > [data-tooltip-arrow='left'] {
+  left: -3px;
+  top: 50%;
+  margin-top: -4px;
+  clip-path: polygon(0 50%, 100% 0, 100% 100%);
+}
+
+.tooltip-pop > [data-tooltip-arrow='right'] {
+  right: -3px;
+  top: 50%;
+  margin-top: -4px;
+  clip-path: polygon(100% 50%, 0 0, 0 100%);
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
  * Skeleton system — the ONE central placeholder definition.
  *
  *   .skeleton-bar        a placeholder surface. Geometry (height/width/

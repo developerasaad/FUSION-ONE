@@ -71,8 +71,8 @@ export function RecentActivityCard({ fy }: { fy: string | null }) {
   return (
     <div ref={sectionRef} className="bg-white rounded-xl border border-slate-200 flex flex-col min-h-0 h-full">
       <div className="flex items-center gap-1.5 px-4 pt-4 pb-3 border-b border-slate-100">
-        <History className="w-3 h-3 text-slate-400" />
-        <span className="text-[10px] font-bold tracking-[0.1em] uppercase text-slate-400">Recent Activity</span>
+        <History className="w-3.5 h-3.5 text-slate-400" />
+        <span className="text-xs font-semibold text-slate-500">Recent Activity</span>
         <span className="ml-auto flex items-center gap-2">
           <SectionRefreshing active={states.refreshing} />
           <span className="text-[10px] text-slate-400">This FY</span>

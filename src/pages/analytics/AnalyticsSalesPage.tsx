@@ -33,6 +33,7 @@ import { useAnalyticsSales, useAnalyticsSalesRegister } from '@/features/analyti
 import type { SalesRegisterItem } from '@/features/analytics/api'
 import { monthLabel } from '@/features/analytics/period'
 import { KpiCard, SectionCard, StatTile, AnalyticsError } from '@/components/analytics/KpiCard'
+import { Tooltip } from '@/components/ui/Tooltip';
 import { TrendChart, DonutChart, BarList, SERIES } from '@/components/analytics/charts'
 import { money, moneyCompact, count } from '@/components/analytics/format'
 import { DataTable, CellLines, type DataTableColumn } from '@/components/ui/tables'
@@ -106,9 +107,11 @@ export default function AnalyticsSalesPage() {
       header: 'Item Name',
       width: 'w-[22%]',
       render: (r) => (
-        <span className="text-xs text-slate-700 leading-snug" title={r.itemName}>
-          {r.itemName}
-        </span>
+        <Tooltip label={r.itemName} whenTruncated>
+          <span className="block truncate text-xs text-slate-700 leading-snug">
+            {r.itemName}
+          </span>
+        </Tooltip>
       ),
       mobile: 'secondary',
     },

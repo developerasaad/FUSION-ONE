@@ -29,6 +29,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Skeleton, useSkeletonDelay } from '@/components/ui/Skeleton';
 import { useSession } from '@/components/providers/SessionProvider';
 import { useToast } from '@/components/ui/Toast';
+import { Tooltip } from '@/components/ui/Tooltip';
 import {
   useCancelMessageJob,
   useMessageJob,
@@ -328,10 +329,12 @@ function JobRow({ job, onOpen }: { job: MessageJob; onOpen: (jobId: string) => v
           {job.attempts} attempt{job.attempts === 1 ? '' : 's'}
         </p>
         {job.last_error_message && (
-          <p className="mt-0.5 truncate text-[11px] text-rose-600" title={job.last_error_message}>
-            {job.last_error_code ? `${job.last_error_code}: ` : ''}
-            {job.last_error_message}
-          </p>
+          <Tooltip label={job.last_error_message} whenTruncated>
+            <p className="mt-0.5 truncate text-[11px] text-rose-600">
+              {job.last_error_code ? `${job.last_error_code}: ` : ''}
+              {job.last_error_message}
+            </p>
+          </Tooltip>
         )}
       </div>
       <JobStatusBadge status={job.status} className="mt-0.5 shrink-0" />
