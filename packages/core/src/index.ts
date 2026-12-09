@@ -14,5 +14,6 @@
  * targets import from this package and never re-declare the same contract.
  */
 export * from './api/base-url'
+export * from './api/http'
 export * from './query/keys'
 export * from './validation/fields'

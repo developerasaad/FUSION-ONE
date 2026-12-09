@@ -2,86 +2,66 @@
 // All rights reserved.
 
 /**
- * FUSION ONE unified API client — the ONE browser→Go-server HTTP layer.
+ * FUSION ONE unified API client — the ONE web→Go-server HTTP layer
+ * (transport ADAPTER over the shared core contract).
  *
  * Every call is credentialled cookie-session JSON against the configured
- * FUSION ONE Go API origin (`VITE_API_BASE_URL`, resolved once in
- * ./config): the opaque `fusion_session` HttpOnly cookie authenticates
- * (the browser attaches it automatically, including cross-origin via
- * `credentials: 'include'` + the server's CORS configuration), unsafe
- * methods pass the server's trusted-origin validation, and errors surface
- * the canonical envelope `{error: {code, message, requestId}}` as
- * `ApiError`.
+ * FUSION ONE Go API origin: the opaque `fusion_session` HttpOnly cookie
+ * authenticates (the browser attaches it automatically, including
+ * cross-origin via `credentials: 'include'` + the server's CORS
+ * configuration), unsafe methods pass the server's trusted-origin
+ * validation, and errors surface the canonical envelope
+ * `{error: {code, message, requestId}}` as `ApiError`.
  *
- * A 401 from any non-auth endpoint publishes `fusionone:session-expired`
- * so the session provider can re-resolve access state (and route to the
- * login page) — the cookie-session equivalent of the old token-refresh
- * failure path.
+ * Unified application milestone 2: the canonical error classification, the
+ * 401 session-expiry policy, the per-method timeout defaults and the
+ * Content-Disposition filename parser live in @fusion-one/core
+ * (api/http.ts) and are shared by every application target. THIS module
+ * is the web platform's execution adapter: fetch with cookie credentials,
+ * FormData/Blob mechanics, and the window-event binding of the
+ * session-expiry notification.
  */
 
 import { apiUrl } from './config'
+import type { ApiFetchOptions } from '@fusion-one/core'
+import {
+  ApiError,
+  DEFAULT_DOWNLOAD_TIMEOUT_MS,
+  DEFAULT_UPLOAD_TIMEOUT_MS,
+  SESSION_EXPIRED_EVENT,
+  defaultFetchTimeoutMs,
+  filenameFromDisposition,
+  parseApiError,
+  shouldPublishSessionExpired,
+} from '@fusion-one/core'
 
-/** The canonical backend error. */
-export class ApiError extends Error {
-  readonly code: string
-  readonly status: number
-  readonly requestId: string | null
-
-  constructor(message: string, code: string, status: number, requestId: string | null) {
-    super(message)
-    this.name = 'ApiError'
-    this.code = code
-    this.status = status
-    this.requestId = requestId
-  }
-}
-
-/** The event fired when any non-auth endpoint answers 401. */
-export const SESSION_EXPIRED_EVENT = 'fusionone:session-expired'
+// The canonical contracts are shared: re-export them so every existing
+// consumer import keeps working unchanged.
+export { ApiError, SESSION_EXPIRED_EVENT, filenameFromDisposition } from '@fusion-one/core'
+export type { ApiFetchOptions } from '@fusion-one/core'
+export type { ApiErrorResponseInput } from '@fusion-one/core'
 
 function publishSessionExpired(): void {
   window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT))
 }
 
-interface ErrorEnvelope {
-  error?: { code?: string; message?: string; requestId?: string }
-}
-
+/**
+ * The web adapter's error mapping: extract the HTTP coordinates and the
+ * parsed body from the fetch Response, then classify canonically.
+ */
 async function toApiError(res: Response): Promise<ApiError> {
-  let code = 'API_ERROR'
-  let message = `The server returned HTTP ${res.status}: ${res.statusText}`
-  let requestId: string | null = res.headers.get('x-request-id')
+  let body: unknown = null
   try {
-    const body = (await res.json()) as ErrorEnvelope
-    if (body.error) {
-      if (body.error.code) code = body.error.code
-      if (body.error.message) message = body.error.message
-      if (body.error.requestId) requestId = body.error.requestId
-    }
+    body = await res.json()
   } catch {
-    // Not JSON — keep the HTTP fallback text.
+    // Not JSON — the canonical classifier keeps the HTTP fallback text.
   }
-  return new ApiError(message, code, res.status, requestId)
-}
-
-export interface ApiFetchOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
-  body?: unknown
-  /** Per-call timeout bound (ms). Defaults: 15s GET / 30s writes. */
-  timeoutMs?: number
-  /** Caller abort signal (e.g. TanStack Query's query cancellation): when
-   * it fires the fetch aborts immediately, closing the connection so the
-   * server stops the orphaned work (logged as a 499 client disconnect). */
-  signal?: AbortSignal
-  /** When true, a 401 response is an EXPECTED outcome of this call (the
-   * session probe `/api/auth/session`, login, logout, password reset — calls
-   * whose own 401 is a normal result, not a mid-session expiry signal). Such
-   * a 401 does NOT publish `session-expired`, which would otherwise
-   * self-invalidate the session query and create a recursive 401 loop.
-   * Business endpoints leave this unset so a 401 during an established
-   * session correctly signals expiry. This explicit per-call flag replaces
-   * the prior URL-path heuristic. */
-  allowUnauthenticated?: boolean
+  return parseApiError({
+    status: res.status,
+    statusText: res.statusText,
+    requestId: res.headers.get('x-request-id'),
+    body,
+  })
 }
 
 /** Combines the timeout bound with an optional caller signal (either one
@@ -95,22 +75,18 @@ function requestSignal(timeoutMs: number, signal?: AbortSignal): AbortSignal {
 }
 
 /**
- * Publish `session-expired` for a 401 that is NOT an expected unauthenticated
- * outcome. A 401 on a business endpoint during an established session means
- * the server revoked/expired the cookie mid-flight; a 401 on the session
- * probe or login (opted in via `allowUnauthenticated`) is a normal result
- * and must NOT publish — otherwise the session probe's own 401 would
- * self-invalidate the session query and recurse. 403 (permission denied)
- * NEVER publishes: the session is valid, the user is merely not permitted.
+ * Publish `session-expired` for a 401 that is NOT an expected
+ * unauthenticated outcome — the canonical 401 policy decides, this
+ * adapter only binds the notification to the window event.
  */
 function maybePublishSessionExpired(status: number, allowUnauthenticated: boolean): void {
-  if (status === 401 && !allowUnauthenticated) publishSessionExpired()
+  if (shouldPublishSessionExpired(status, allowUnauthenticated)) publishSessionExpired()
 }
 
 /** One authenticated JSON request. Non-2xx throws ApiError. */
 export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): Promise<T> {
   const method = options.method ?? 'GET'
-  const timeoutMs = options.timeoutMs ?? (method === 'GET' ? 15_000 : 30_000)
+  const timeoutMs = options.timeoutMs ?? defaultFetchTimeoutMs(method)
   const res = await fetch(apiUrl(path), {
     method,
     credentials: 'include',
@@ -161,7 +137,7 @@ export async function apiUpload<T>(
     credentials: 'include',
     headers: { Accept: 'application/json' },
     body: form,
-    signal: AbortSignal.timeout(options.timeoutMs ?? 60_000),
+    signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_UPLOAD_TIMEOUT_MS),
   })
   if (!res.ok) {
     // Uploads are always business endpoints (party documents, store
@@ -180,7 +156,10 @@ export interface DownloadedFile {
 }
 
 /** One authenticated binary download with the server's filename. */
-export async function apiDownload(path: string, timeoutMs = 120_000): Promise<DownloadedFile> {
+export async function apiDownload(
+  path: string,
+  timeoutMs: number = DEFAULT_DOWNLOAD_TIMEOUT_MS,
+): Promise<DownloadedFile> {
   const res = await fetch(apiUrl(path), {
     method: 'GET',
     credentials: 'include',
@@ -227,7 +206,7 @@ export async function apiDownloadDocument(
     credentials: 'include',
     cache: 'no-store',
     headers,
-    signal: AbortSignal.timeout(options.timeoutMs ?? 120_000),
+    signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_DOWNLOAD_TIMEOUT_MS),
   })
   if (res.status === 304) return 'not-modified'
   if (!res.ok) {
@@ -243,22 +222,4 @@ export async function apiDownloadDocument(
     version: res.headers.get('x-document-version'),
     brandingDegraded: res.headers.get('x-branding-degraded') === 'true',
   }
-}
-
-/** Parses `attachment; filename="x.pdf"` / `filename*=UTF-8''x.pdf`. */
-export function filenameFromDisposition(header: string | null): string | null {
-  if (!header) return null
-  const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(header)
-  if (utf8) {
-    try {
-      return decodeURIComponent(utf8[1].trim())
-    } catch {
-      return utf8[1].trim()
-    }
-  }
-  const quoted = /filename="([^"]+)"/i.exec(header)
-  if (quoted) return quoted[1]
-  const plain = /filename=([^;]+)/i.exec(header)
-  if (plain) return plain[1].trim()
-  return null
 }

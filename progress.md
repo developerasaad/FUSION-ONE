@@ -439,6 +439,52 @@ VERIFIED (locally — remote CI deferred: B-1)
   request contracts (features/*/api.ts → core/domains/*) with consumer
   rewiring and request URL/body equivalence tests.
 
+### 2026-12-10 — Milestone 2 batch 2: canonical transport contract in core
+
+#### Status
+VERIFIED (locally)
+
+#### Changes completed
+- packages/core/src/api/http.ts: the canonical HTTP request/error contract —
+  ApiError, the canonical envelope classification (parseApiError), the 401
+  session-expiry policy (shouldPublishSessionExpired + SESSION_EXPIRED_EVENT),
+  ApiFetchOptions, the per-method timeout defaults (15s GET / 30s writes /
+  60s uploads / 120s downloads) and the Content-Disposition filename
+  parser. Platform-neutral: no fetch, no window, no DOM — each target's
+  transport delegates every classification decision here.
+- packages/core/src/api/http.test.ts: 15 contract tests (envelope
+  classification incl. partial-envelope honesty, the 401 policy, timeout
+  defaults, filename parsing).
+- web/src/platform/api/client.ts: now the web TRANSPORT ADAPTER — fetch
+  execution with cookie credentials, FormData/Blob mechanics and the
+  window-event binding of the session-expiry notification; every
+  classification decision delegated to the core. Public surface unchanged
+  (ApiError / SESSION_EXPIRED_EVENT / filenameFromDisposition re-exported;
+  apiFetch / apiUpload / apiDownload / apiDownloadDocument signatures
+  identical) — client.test.ts untouched and passing.
+
+#### Verification
+- typecheck:core → 0 errors; typecheck:web → 0 errors.
+- test:core: 3 files / 65 tests PASS (50 + the 15 new http contract tests).
+- test:web: 58 files / 549 tests PASS — the adapter's behavior through the
+  mocked fetch is identical (client.test.ts unmodified).
+- build:web: production build PASS (6.03s).
+
+#### Defects and blockers
+- B-1 unchanged.
+
+#### Delivery
+- Commit immediately after this entry; SHA recorded next.
+
+#### Next actions (session handover)
+- Milestone 2 continues: per-domain request contracts (features/*/api.ts →
+  core/domains/*), shared response types, the session-lifecycle seam,
+  consumer rewiring off the validation re-export shim; then Milestone 3 —
+  the Expo foundation in /mobile (auth transport resolution, application
+  shell, representative slice), followed by the complete business-parity
+  batches, cross-device verification, independent review and the v2.1.0
+  coordinated release.
+
 
 ## 10. Next concrete actions
 
