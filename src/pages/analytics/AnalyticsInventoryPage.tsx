@@ -39,13 +39,13 @@ type InventoryRegisterRow = InventoryRegisterItem
 
 export default function AnalyticsInventoryPage() {
   const ws = useAnalyticsWorkspace()
-  const { period, fy, setFYEcho } = ws
-  const query = useAnalyticsInventory(fy, period)
+  const { request, setFYEcho } = ws
+  const query = useAnalyticsInventory(request)
   const data = query.data
   // The register is the separate paginated read (REARCH-3): bounded keyset
   // pages, server-ordered (age desc, brand asc) — it loads independently
   // and never blocks the summary.
-  const registerQuery = useAnalyticsInventoryRegister(fy, period)
+  const registerQuery = useAnalyticsInventoryRegister(request)
   const register = registerQuery.data?.pages.flatMap((p) => p.items) ?? []
 
   // Push the active tab's resolved-FY echo up to the workspace so the

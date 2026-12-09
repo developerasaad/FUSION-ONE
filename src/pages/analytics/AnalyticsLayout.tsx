@@ -26,7 +26,7 @@
  * pushes that echo up here (via `setFYEcho`) so the layout can label the
  * page (`fyEcho?.label`) and clamp the period resolver to the FY bounds.
  */
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { CalendarRange, Download } from 'lucide-react'
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
@@ -34,6 +34,8 @@ import { Button } from '@/components/ui/Button'
 import { useHistoricalFY } from '@/features/financial-year/useHistoricalFY'
 import type { FYContext } from '@/features/financial-year/api'
 import { useAnalyticsFilters, AnalyticsFilterContext } from '@/features/analytics/workspace'
+import { analyticsRequest } from '@/features/analytics/request'
+import type { AnalyticsRequest } from '@/features/analytics/request'
 import { ExportDialog, SECTION_REPORTS } from '@/components/analytics/ExportDialog'
 import type { AnalyticsSection } from '@/components/analytics/ExportDialog'
 import { reportInfo } from '@/features/reports/catalogue'
@@ -112,6 +114,31 @@ export default function AnalyticsLayout() {
     [decoded, fyEcho],
   )
 
+  // The CANONICAL request descriptor: built from the URL filter state (the
+  // user's selection intent), never from the FY-echo-dependent resolved
+  // bounds. Backend-resolved presets carry no client dates at all; custom
+  // carries the raw requested bounds. One descriptor feeds every query key
+  // and request URL (features/analytics/api.ts), so the echo's arrival —
+  // which only ever changes PRESENTATION metadata — cannot mint a second
+  // cache identity for the same request.
+  const request = useMemo<AnalyticsRequest>(
+    () => analyticsRequest(fy, decoded),
+    [decoded, fy],
+  )
+
+  // A CHANGED URL FY context discards the previous tab's echo: the stale
+  // year's label/bounds can never caption another year's figures (the fresh
+  // response re-echoes its own FY). The reset fires only on an actual fy
+  // transition — never on mount (the first tab's echo may land in the same
+  // commit; child effects run before parent effects) — and never triggers a
+  // request by itself (the request identity is echo-independent).
+  const prevFy = useRef<string | null>(fy)
+  useEffect(() => {
+    if (prevFy.current === fy) return
+    prevFy.current = fy
+    setFYEcho(null)
+  }, [fy, setFYEcho])
+
   const navigateWithPeriod = useCallback(
     (next: AnalyticsPeriod) => {
       // Preserve the historical FY context across period navigation: the
@@ -167,6 +194,7 @@ export default function AnalyticsLayout() {
       value={useMemo(
         () => ({
           period: filterValue,
+          request,
           preset: decoded.preset,
           setPreset,
           setCustomRange,
@@ -175,7 +203,7 @@ export default function AnalyticsLayout() {
           fyEcho,
           setFYEcho,
         }),
-        [filterValue, decoded.preset, setPreset, setCustomRange, fy, isHistorical, fyEcho, setFYEcho],
+        [filterValue, request, decoded.preset, setPreset, setCustomRange, fy, isHistorical, fyEcho, setFYEcho],
       )}
     >
       <PageContainer variant="wide">

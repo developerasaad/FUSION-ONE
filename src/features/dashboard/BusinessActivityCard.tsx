@@ -90,12 +90,15 @@ export function BusinessActivityCard({
 
   return (
     <div ref={sectionRef} className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col gap-3 h-full">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
+      {/* Header: identical contract to the Payment Overview card — title
+          left, selector flush right via ml-auto, wrapped-but-right-aligned
+          at genuinely narrow widths, zero-footprint refresh indicator. */}
+      <div className="flex items-center gap-3 flex-wrap">
         <div className="flex items-center gap-1.5">
           <BarChart3 className="w-3.5 h-3.5 text-slate-400" />
           <span className="text-xs font-semibold text-slate-500">Business Activity</span>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="relative ml-auto flex items-center gap-3">
           <SectionRefreshing active={states.refreshing} />
           <SegmentedTabs
             tabs={VIEW_TABS}

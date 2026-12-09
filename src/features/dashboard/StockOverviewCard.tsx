@@ -72,7 +72,11 @@ export function StockOverviewCard({ fy, readOnly }: { fy: string | null; readOnl
           <Smartphone className="w-3.5 h-3.5 text-slate-400" />
           <span className="text-xs font-semibold text-slate-500">Stock Overview</span>
         </div>
-        <SectionRefreshing active={states.refreshing} />
+        {/* relative anchor: the zero-footprint indicator overlays the gap
+            left of the row's right edge (never reserves layout space). */}
+        <span className="relative flex">
+          <SectionRefreshing active={states.refreshing} />
+        </span>
       </div>
 
       {states.error ? (

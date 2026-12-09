@@ -364,7 +364,7 @@ vi.mock('@/features/analytics/api', () => ({
   useAnalyticsSalesRegister: () => registerResultOf(analyticsState.salesRegister, salesRegisterFixture),
   useAnalyticsMoneyRegister: () => registerResultOf(analyticsState.moneyRegister, moneyRegisterFixture),
   useAnalyticsInventoryRegister: () => registerResultOf(analyticsState.inventoryRegister, inventoryRegisterFixture),
-  useAnalyticsPurchaseRegister: (_fy: unknown, _period: unknown, controls: { search: string; supplier: string; status: string; sort: string }) => {
+  useAnalyticsPurchaseRegister: (_request: unknown, controls: { search: string; supplier: string; status: string; sort: string }) => {
     // The interactive working set is server-evaluated: the mock filters
     // its fixture by the CURRENT controls (the same haystack rule).
     const all = purchaseRegisterFixture.items as Array<{

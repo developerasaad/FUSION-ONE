@@ -16,8 +16,9 @@
  *   - the hook is ALWAYS enabled — the backend resolves the financial year
  *     itself when no `fy` is sent (the optional historical `?fy=<closed-id>`
  *     is the only time `fy` is non-null);
- *   - a STABLE params object in the key ({fy, preset, from, to}) so period
- *     switches re-fetch precisely and identical periods share cache entries.
+ *   - ONE canonical request descriptor (AnalyticsRequest) drives BOTH the
+ *     query key and the request URL, so equivalent requests always share
+ *     one cache identity — see the descriptor's contract below.
  *
  * Backend echo: every analytics response carries `fy: FYContext` (the
  * resolved financial year — the open year when no `?fy=` was sent, or the
@@ -29,26 +30,28 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { apiFetch } from '@/platform/api/client'
 import type { FYContext } from '@/features/financial-year/api'
-import type { AnalyticsPeriod } from './types'
+import { analyticsRequest } from './request'
+import type { AnalyticsRequest } from './request'
+
+// The canonical request identity is re-exported so consumers keep ONE import
+// surface; the model itself lives in request.ts (pure, mock-friendly).
+export { analyticsRequest }
+export type { AnalyticsRequest }
 
 // ── Keys ─────────────────────────────────────────────────────────────────────
 
 export const analyticsKeys = {
   /** Root prefix — the semantic invalidation target for business mutations. */
   all: ['analytics'] as const,
-  /** One tab's dataset: FY + the resolved period params. */
-  tab: (tab: AnalyticsTab, fy: string | null, params: AnalyticsPeriodParams) =>
-    ['analytics', tab, fy ?? '', params] as const,
+  /** One tab's dataset: FY + the canonical request identity. */
+  tab: (tab: AnalyticsTab, request: AnalyticsRequest) =>
+    ['analytics', tab, request.fy ?? '', { preset: request.preset, from: request.from, to: request.to }] as const,
 }
 
 export type AnalyticsTab = 'overview' | 'sales' | 'money' | 'inventory' | 'purchase'
 
-/** The stable key/query params object: {fy, preset, from, to}. */
-export interface AnalyticsPeriodParams {
-  preset: AnalyticsPeriod['preset']
-  from: string
-  to: string
-}
+// The canonical AnalyticsRequest + analyticsRequest() live in request.ts
+// (imported above) — the descriptor's contract is documented there.
 
 // ── Shared response shapes ───────────────────────────────────────────────────
 
@@ -232,21 +235,18 @@ export interface AnalyticsPurchaseResponse extends AnalyticsEnvelope {
   trend: Array<{ label: string; value: number }>
 }
 
-// ── Query params ─────────────────────────────────────────────────────────────
+// ── Request URLs (built from the SAME canonical descriptor as the keys) ─────
 
-/** The {fy, preset, from, to} params object used in keys and URLs. */
-function periodParams(period: AnalyticsPeriod): AnalyticsPeriodParams {
-  return { preset: period.preset, from: period.from, to: period.to }
-}
-
-function analyticsUrl(tab: AnalyticsTab, fy: string | null, period: AnalyticsPeriod): string {
-  const params = new URLSearchParams({ period: period.preset })
+function analyticsUrl(tab: AnalyticsTab, request: AnalyticsRequest): string {
+  const params = new URLSearchParams({ period: request.preset })
   // The backend resolves the open year when `fy` is absent; an explicit
   // historical id is the only time `fy` is sent.
-  if (fy) params.set('fy', fy)
-  if (period.preset === 'custom') {
-    params.set('from', period.from)
-    params.set('to', period.to)
+  if (request.fy) params.set('fy', request.fy)
+  // Only the custom preset sends bounds — and the descriptor carries them
+  // only for custom, so the URL construction needs no second rule.
+  if (request.preset === 'custom') {
+    params.set('from', request.from)
+    params.set('to', request.to)
   }
   return `/api/analytics/${tab}?${params.toString()}`
 }
@@ -254,45 +254,44 @@ function analyticsUrl(tab: AnalyticsTab, fy: string | null, period: AnalyticsPer
 // ── Hooks (one per tab) ──────────────────────────────────────────────────────
 
 /**
- * The shared tab query: keyed by tab + FY + the stable period params. The
- * hook is ALWAYS enabled — the backend resolves the FY when no `fy` is sent.
- * `fy` is null for normal operation (the backend uses the open year); a
- * closed-fy id is the only time it is non-null (historical browse).
+ * The shared tab query: keyed by tab + the canonical request descriptor.
+ * The hook is ALWAYS enabled — the backend resolves the FY when no `fy` is
+ * sent. `fy` is null for normal operation (the backend uses the open year);
+ * a closed-fy id is the only time it is non-null (historical browse).
  */
 function useAnalyticsTab<T extends AnalyticsEnvelope>(
   tab: AnalyticsTab,
-  fy: string | null,
-  period: AnalyticsPeriod,
+  request: AnalyticsRequest,
 ): UseQueryResult<T> {
   return useQuery({
-    queryKey: analyticsKeys.tab(tab, fy, periodParams(period)),
-    queryFn: ({ signal }) => apiFetch<T>(analyticsUrl(tab, fy, period), { signal }),
+    queryKey: analyticsKeys.tab(tab, request),
+    queryFn: ({ signal }) => apiFetch<T>(analyticsUrl(tab, request), { signal }),
   })
 }
 
 /** GET /api/analytics/overview — the executive period + position view. */
-export function useAnalyticsOverview(fy: string | null, period: AnalyticsPeriod) {
-  return useAnalyticsTab<AnalyticsOverviewResponse>('overview', fy, period)
+export function useAnalyticsOverview(request: AnalyticsRequest) {
+  return useAnalyticsTab<AnalyticsOverviewResponse>('overview', request)
 }
 
 /** GET /api/analytics/sales — sales metrics, split, leaders and register. */
-export function useAnalyticsSales(fy: string | null, period: AnalyticsPeriod) {
-  return useAnalyticsTab<AnalyticsSalesResponse>('sales', fy, period)
+export function useAnalyticsSales(request: AnalyticsRequest) {
+  return useAnalyticsTab<AnalyticsSalesResponse>('sales', request)
 }
 
 /** GET /api/analytics/money — flows, methods, ageing and outstanding rows. */
-export function useAnalyticsMoney(fy: string | null, period: AnalyticsPeriod) {
-  return useAnalyticsTab<AnalyticsMoneyResponse>('money', fy, period)
+export function useAnalyticsMoney(request: AnalyticsRequest) {
+  return useAnalyticsTab<AnalyticsMoneyResponse>('money', request)
 }
 
 /** GET /api/analytics/inventory — valuation, composition, ageing, register. */
-export function useAnalyticsInventory(fy: string | null, period: AnalyticsPeriod) {
-  return useAnalyticsTab<AnalyticsInventoryResponse>('inventory', fy, period)
+export function useAnalyticsInventory(request: AnalyticsRequest) {
+  return useAnalyticsTab<AnalyticsInventoryResponse>('inventory', request)
 }
 
 /** GET /api/analytics/purchase — purchase metrics, trend and register. */
-export function useAnalyticsPurchase(fy: string | null, period: AnalyticsPeriod) {
-  return useAnalyticsTab<AnalyticsPurchaseResponse>('purchase', fy, period)
+export function useAnalyticsPurchase(request: AnalyticsRequest) {
+  return useAnalyticsTab<AnalyticsPurchaseResponse>('purchase', request)
 }
 
 // ── The canonical paginated register contracts (REARCH-3) ───────────────────
@@ -391,26 +390,22 @@ export interface PurchaseRegisterExtras {
 
 const REGISTER_PAGE_SIZE = 25
 
-function registerUrl(tab: 'sales' | 'money' | 'inventory', fy: string | null, period: AnalyticsPeriod): string {
-  const params = new URLSearchParams({ period: period.preset })
-  if (fy) params.set('fy', fy)
-  if (period.preset === 'custom') {
-    params.set('from', period.from)
-    params.set('to', period.to)
+function registerUrl(tab: 'sales' | 'money' | 'inventory', request: AnalyticsRequest): string {
+  const params = new URLSearchParams({ period: request.preset })
+  if (request.fy) params.set('fy', request.fy)
+  if (request.preset === 'custom') {
+    params.set('from', request.from)
+    params.set('to', request.to)
   }
   return `/api/analytics/${tab}/register?${params.toString()}`
 }
 
-function purchaseRegisterUrl(
-  fy: string | null,
-  period: AnalyticsPeriod,
-  controls: PurchaseRegisterControls,
-): string {
-  const params = new URLSearchParams({ period: period.preset })
-  if (fy) params.set('fy', fy)
-  if (period.preset === 'custom') {
-    params.set('from', period.from)
-    params.set('to', period.to)
+function purchaseRegisterUrl(request: AnalyticsRequest, controls: PurchaseRegisterControls): string {
+  const params = new URLSearchParams({ period: request.preset })
+  if (request.fy) params.set('fy', request.fy)
+  if (request.preset === 'custom') {
+    params.set('from', request.from)
+    params.set('to', request.to)
   }
   if (controls.search.trim()) params.set('search', controls.search.trim())
   if (controls.supplier) params.set('supplier', controls.supplier)
@@ -420,12 +415,12 @@ function purchaseRegisterUrl(
 }
 
 /** GET /api/analytics/sales/register — the paginated sales register. */
-export function useAnalyticsSalesRegister(fy: string | null, period: AnalyticsPeriod) {
+export function useAnalyticsSalesRegister(request: AnalyticsRequest) {
   return useInfiniteQuery({
-    queryKey: [...analyticsKeys.tab('sales', fy, periodParams(period)), 'register'],
+    queryKey: [...analyticsKeys.tab('sales', request), 'register'],
     queryFn: async ({ pageParam, signal }) =>
       apiFetch<RegisterEnvelope<SalesRegisterItem>>(
-        registerUrl('sales', fy, period) + (pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : '') + `&limit=${REGISTER_PAGE_SIZE}`,
+        registerUrl('sales', request) + (pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : '') + `&limit=${REGISTER_PAGE_SIZE}`,
         { signal },
       ),
     initialPageParam: '',
@@ -434,12 +429,12 @@ export function useAnalyticsSalesRegister(fy: string | null, period: AnalyticsPe
 }
 
 /** GET /api/analytics/money/register — the paginated payment register. */
-export function useAnalyticsMoneyRegister(fy: string | null, period: AnalyticsPeriod) {
+export function useAnalyticsMoneyRegister(request: AnalyticsRequest) {
   return useInfiniteQuery({
-    queryKey: [...analyticsKeys.tab('money', fy, periodParams(period)), 'register'],
+    queryKey: [...analyticsKeys.tab('money', request), 'register'],
     queryFn: async ({ pageParam, signal }) =>
       apiFetch<RegisterEnvelope<MoneyRegisterItem>>(
-        registerUrl('money', fy, period) + (pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : '') + `&limit=${REGISTER_PAGE_SIZE}`,
+        registerUrl('money', request) + (pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : '') + `&limit=${REGISTER_PAGE_SIZE}`,
         { signal },
       ),
     initialPageParam: '',
@@ -448,12 +443,12 @@ export function useAnalyticsMoneyRegister(fy: string | null, period: AnalyticsPe
 }
 
 /** GET /api/analytics/inventory/register — the paginated stock register. */
-export function useAnalyticsInventoryRegister(fy: string | null, period: AnalyticsPeriod) {
+export function useAnalyticsInventoryRegister(request: AnalyticsRequest) {
   return useInfiniteQuery({
-    queryKey: [...analyticsKeys.tab('inventory', fy, periodParams(period)), 'register'],
+    queryKey: [...analyticsKeys.tab('inventory', request), 'register'],
     queryFn: async ({ pageParam, signal }) =>
       apiFetch<RegisterEnvelope<InventoryRegisterItem>>(
-        registerUrl('inventory', fy, period) + (pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : '') + `&limit=${REGISTER_PAGE_SIZE}`,
+        registerUrl('inventory', request) + (pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : '') + `&limit=${REGISTER_PAGE_SIZE}`,
         { signal },
       ),
     initialPageParam: '',
@@ -465,20 +460,16 @@ export function useAnalyticsInventoryRegister(fy: string | null, period: Analyti
  * interactive working set (search/supplier/status/sort) evaluated
  * server-side; the response carries the facet list and the filtered
  * working-set totals. */
-export function useAnalyticsPurchaseRegister(
-  fy: string | null,
-  period: AnalyticsPeriod,
-  controls: PurchaseRegisterControls,
-) {
+export function useAnalyticsPurchaseRegister(request: AnalyticsRequest, controls: PurchaseRegisterControls) {
   return useInfiniteQuery({
     queryKey: [
-      ...analyticsKeys.tab('purchase', fy, periodParams(period)),
+      ...analyticsKeys.tab('purchase', request),
       'register',
       { search: controls.search.trim(), supplier: controls.supplier, status: controls.status, sort: controls.sort },
     ],
     queryFn: async ({ pageParam, signal }) =>
       apiFetch<RegisterEnvelope<PurchaseRegisterItem> & PurchaseRegisterExtras>(
-        purchaseRegisterUrl(fy, period, controls) +
+        purchaseRegisterUrl(request, controls) +
           (pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : '') +
           `&limit=${REGISTER_PAGE_SIZE}`,
         { signal },

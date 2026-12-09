@@ -93,12 +93,17 @@ export function PaymentOverviewCard({
 
   return (
     <div ref={sectionRef} className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col gap-3 h-full">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
+      {/* Header: the title stays left and the selector stays flush right on
+          ONE line (ml-auto absorbs the free space; a wrapped selector remains
+          right-aligned on its own line). The refresh indicator overlays the
+          gap left of the tabs — it reserves no layout space, so the row
+          neither wraps prematurely nor reflows when a refresh starts. */}
+      <div className="flex items-center gap-3 flex-wrap">
         <div className="flex items-center gap-1.5">
           <CreditCard className="w-3.5 h-3.5 text-slate-400" />
           <span className="text-xs font-semibold text-slate-500">Payment Overview</span>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="relative ml-auto flex items-center gap-3">
           <SectionRefreshing active={states.refreshing} />
           <SegmentedTabs tabs={KIND_TABS} value={kind} onChange={setKind} aria-label="Payment overview selection" />
         </div>

@@ -45,13 +45,13 @@ type OutstandingPurchaseRow = AnalyticsMoneyResponse['outstandingPurchases'][num
 
 export default function AnalyticsMoneyPage() {
   const ws = useAnalyticsWorkspace()
-  const { period, isPeriodEmpty, fy, setFYEcho } = ws
-  const query = useAnalyticsMoney(fy, period)
+  const { isPeriodEmpty, request, setFYEcho } = ws
+  const query = useAnalyticsMoney(request)
   const data = query.data
   // The register is the separate paginated read (REARCH-3): bounded keyset
   // pages, server-ordered (date desc, register id asc) — it loads
   // independently and never blocks the summary.
-  const registerQuery = useAnalyticsMoneyRegister(fy, period)
+  const registerQuery = useAnalyticsMoneyRegister(request)
   const register = registerQuery.data?.pages.flatMap((p) => p.items) ?? []
   // Outstanding payables render oldest-age-first (the server order — age
   // desc — is exactly that).

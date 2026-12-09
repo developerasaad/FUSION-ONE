@@ -72,8 +72,8 @@ const STATE_PILLS: Record<RegisterRow['state'], { label: string; className: stri
 
 export default function AnalyticsPurchasePage() {
   const ws = useAnalyticsWorkspace()
-  const { period, isPeriodEmpty, fy, setFYEcho } = ws
-  const query = useAnalyticsPurchase(fy, period)
+  const { isPeriodEmpty, request, setFYEcho } = ws
+  const query = useAnalyticsPurchase(request)
   const data = query.data
 
   // Register controls (search / supplier / status / sort) — REAL inputs
@@ -102,7 +102,7 @@ export default function AnalyticsPurchasePage() {
   const valuesPending = datasetPending
 
   // The separate paginated register read with the interactive controls.
-  const registerQuery = useAnalyticsPurchaseRegister(fy, period, {
+  const registerQuery = useAnalyticsPurchaseRegister(request, {
     search: debouncedSearch,
     supplier: supplierFilter,
     status: statusFilter,

@@ -115,25 +115,28 @@ export default function AlertsMenu({
           aria-label={`Alerts${count > 0 ? `, ${count} active` : ''}`}
           aria-expanded={open}
           className={cn(
-            'h-9 w-9 flex items-center justify-center rounded-lg border transition-colors select-none shrink-0',
+            'relative h-9 w-9 flex items-center justify-center rounded-lg border transition-colors select-none shrink-0',
             open
               ? 'bg-slate-100 border-slate-300 text-slate-900'
               : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900',
           )}
         >
-          <span className="relative flex items-center shrink-0">
-            <Bell className="h-4 w-4" />
-            {count > 0 && (
-              <span
-                className={cn(
-                  'absolute -top-1 -right-1 flex items-center justify-center min-w-[14px] h-[14px] px-[3px] rounded-full text-[9px] font-bold leading-none border border-white',
-                  badgeClass,
-                )}
-              >
-                {alertBadgeLabel(count)}
-              </span>
-            )}
-          </span>
+          {/* The bell stays centered and fully recognizable; the count badge
+              anchors to the upper-right corner of the COMPLETE button (not
+              the bell's own 16px box), so it never covers the icon's
+              silhouette. The white ring separates the badge from the
+              button border beneath it. Zero alerts render no badge. */}
+          <Bell className="h-4 w-4" />
+          {count > 0 && (
+            <span
+              className={cn(
+                'absolute -top-1 -right-1 flex items-center justify-center min-w-[14px] h-[14px] px-[3px] rounded-full text-[9px] font-bold leading-none border border-white',
+                badgeClass,
+              )}
+            >
+              {alertBadgeLabel(count)}
+            </span>
+          )}
         </button>
       </Tooltip>
 

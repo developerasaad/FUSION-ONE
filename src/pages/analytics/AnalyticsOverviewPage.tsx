@@ -46,8 +46,8 @@ import { cn } from '@/components/ui/utils'
 
 export default function AnalyticsOverviewPage() {
   const ws = useAnalyticsWorkspace()
-  const { period, isPeriodEmpty, fy, setFYEcho } = ws
-  const query = useAnalyticsOverview(fy, period)
+  const { isPeriodEmpty, request, setFYEcho } = ws
+  const query = useAnalyticsOverview(request)
   const data = query.data
 
   const alertsQuery = useAlertsGroups(true)

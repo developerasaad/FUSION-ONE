@@ -21,10 +21,16 @@ import { createContext, useContext } from 'react'
 import type { FYContext } from '@/features/financial-year/api'
 import { resolvePeriod } from './period'
 import type { AnalyticsPeriod, PeriodPreset } from './types'
+import type { AnalyticsRequest } from './request'
 
 export interface AnalyticsFilterContextValue {
   /** The resolved, FY-clamped period (authoritative from/to). */
   period: AnalyticsPeriod
+  /** The canonical request descriptor (the dataset identity shared by the
+   *  query keys and the request URLs — see AnalyticsRequest). Built from the
+   *  URL filter state, NOT from the client-resolved bounds, so the FY echo's
+   *  arrival never mints a second identity for the same request. */
+  request: AnalyticsRequest
   preset: PeriodPreset
   setPreset: (preset: PeriodPreset) => void
   setCustomRange: (from: string, to: string) => void
@@ -57,7 +63,11 @@ export interface AnalyticsWorkspaceState {
   /** The active tab's resolved-FY echo (label + readOnly + FY bounds). */
   fyEcho: FYContext | null
   setFYEcho: (fy: FYContext | null) => void
+  /** The resolved, FY-clamped period (presentation metadata). */
   period: AnalyticsPeriod
+  /** The canonical request descriptor (dataset identity for the tab and
+   *  register queries). */
+  request: AnalyticsRequest
   preset: PeriodPreset
   setPreset: (preset: PeriodPreset) => void
   setCustomRange: (from: string, to: string) => void
@@ -68,13 +78,13 @@ export interface AnalyticsWorkspaceState {
 
 /**
  * The composite page state — the explicit historical FY context + the active
- * tab's resolved-FY echo + the shared period filter. Pages combine this with
- * their own tab hook (useAnalyticsOverview / useAnalyticsSales / …) to fetch
- * and render, and derive `isReadOnly`/`fyLabel` from their own response `fy`
- * echo (`isHistorical || (query.data?.fy?.readOnly ?? false)`).
+ * tab's resolved-FY echo + the shared period filter. Pages combine the
+ * canonical `request` with their own tab hook (useAnalyticsOverview /
+ * useAnalyticsSales / …) to fetch and render, and derive
+ * `isReadOnly`/`fyLabel` from their own response `fy` echo.
  */
 export function useAnalyticsWorkspace(): AnalyticsWorkspaceState {
-  const { period, preset, setPreset, setCustomRange, fy, isHistorical, fyEcho, setFYEcho } = useAnalyticsFilters()
+  const { period, request, preset, setPreset, setCustomRange, fy, isHistorical, fyEcho, setFYEcho } = useAnalyticsFilters()
 
   return {
     fy,
@@ -82,6 +92,7 @@ export function useAnalyticsWorkspace(): AnalyticsWorkspaceState {
     fyEcho,
     setFYEcho,
     period,
+    request,
     preset,
     setPreset,
     setCustomRange,

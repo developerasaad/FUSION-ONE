@@ -50,13 +50,13 @@ const STATE_PILLS: Record<RegisterRow['state'], { label: string; className: stri
 
 export default function AnalyticsSalesPage() {
   const ws = useAnalyticsWorkspace()
-  const { period, isPeriodEmpty, fy, setFYEcho } = ws
-  const query = useAnalyticsSales(fy, period)
+  const { isPeriodEmpty, request, setFYEcho } = ws
+  const query = useAnalyticsSales(request)
   const data = query.data
   // The register is the separate paginated read (REARCH-3): bounded keyset
   // pages, server-ordered (date desc, bill desc) — it loads independently
   // and never blocks the summary.
-  const registerQuery = useAnalyticsSalesRegister(fy, period)
+  const registerQuery = useAnalyticsSalesRegister(request)
   const register = registerQuery.data?.pages.flatMap((p) => p.items) ?? []
 
   // Push the active tab's resolved-FY echo up to the workspace so the

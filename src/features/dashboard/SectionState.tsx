@@ -24,11 +24,25 @@ export function SectionError({ onRetry, message }: { onRetry: () => void; messag
   )
 }
 
-/** A quiet refresh indicator for a section header (never blocks interaction). */
+/**
+ * A quiet refresh indicator for a section header (never blocks interaction).
+ *
+ * ZERO-FOOTPRINT OVERLAY CONTRACT: the indicator is absolutely positioned
+ * relative to its immediate parent (the consumer renders it inside a
+ * `relative` container) and therefore NEVER participates in the header's
+ * flex layout — neither state reserves layout space. An inactive indicator
+ * cannot push sibling controls (tabs, labels) into wrapping or sideways
+ * displacement in narrower cards, and an activation cannot reflow the
+ * header row (the text simply fades into the gap that already exists
+ * between the title and the right-aligned controls). `right-full` anchors
+ * it just left of the parent's content, preserving the established visual
+ * order ("Updating…" precedes the controls it describes).
+ */
 export function SectionRefreshing({ active }: { active: boolean }) {
   return (
     <span
       className={cn(
+        'pointer-events-none absolute right-full top-1/2 -translate-y-1/2 mr-2 whitespace-nowrap',
         'text-[10px] font-medium text-slate-400 transition-opacity duration-150',
         active ? 'opacity-100' : 'opacity-0',
       )}
