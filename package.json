@@ -3,13 +3,18 @@
   "version": "4.0.0",
   "private": true,
   "workspaces": [
-    "web"
+    "web",
+    "packages/*"
   ],
   "scripts": {
     "dev:web": "cd web && bun run dev",
     "build:web": "cd web && bun run build",
     "test:web": "cd web && bun run test",
     "typecheck:web": "cd web && bun run typecheck",
-    "lint:web": "cd web && bun run lint"
+    "lint:web": "cd web && bun run lint",
+    "test:core": "cd packages/core && bun run test",
+    "typecheck:core": "cd packages/core && bun run typecheck",
+    "typecheck": "bun run typecheck:web && bun run typecheck:core",
+    "test": "bun run test:web && bun run test:core"
   }
 }

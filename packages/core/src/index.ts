@@ -1,0 +1,18 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
+/**
+ * @fusion-one/core — the canonical shared application core.
+ *
+ * Platform-neutral capabilities shared by every FUSION ONE application
+ * target (the web workspace today; the Expo application joins in milestone
+ * 3). The core NEVER depends on: the browser DOM, `window`/`document`,
+ * IndexedDB, React, React Native, Expo, Tauri, React Router or Expo Router.
+ * Platform bindings live in each application target.
+ *
+ * Every export here is the ONE canonical implementation; application
+ * targets import from this package and never re-declare the same contract.
+ */
+export * from './api/base-url'
+export * from './query/keys'
+export * from './validation/fields'

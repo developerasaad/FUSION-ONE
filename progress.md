@@ -368,6 +368,77 @@ VERIFIED (locally — remote CI verification deferred: B-1)
   and the push outcome are recorded in the next journal entry, per §8 —
   a commit cannot contain its own final SHA).
 
+### 2026-12-10 — Milestone 1 delivered; Milestone 2 batch 1: shared core established
+
+#### Status
+VERIFIED (locally — remote CI deferred: B-1)
+
+#### Delivery (Milestone 1)
+- Commit `775fdf3` — "refactor(repo): migrate the React and Tauri
+  application into the web workspace" (author developerasaad
+  <developer.asaad@gmail.com>; 305 paths; clean tree after commit).
+- repo.tar refreshed at `775fdf3` (9,533,440 bytes) and copied to the
+  sandbox persistence root; the persistence repo committed it.
+- Push attempt (origin https://github.com/developerasaad/FUSION-ONE.git):
+  FAILED as documented — "Invalid username or token" (B-1). Reconciliation
+  plan stands: push milestone commits one at a time once a valid
+  credential exists, so each milestone's CI runs at its own revision.
+
+#### Changes completed (Milestone 2 batch 1)
+- packages/core (@fusion-one/core) — the canonical shared application core,
+  platform-neutral TypeScript (no DOM/window, no React, no Expo/Tauri):
+  - src/api/base-url.ts: the ONE API base configuration
+    (resolveApiBaseUrl, buildApiUrl, configureApiBase/apiBase/apiUrl),
+    moved verbatim from web/src/platform/api/config.ts — identical
+    resolution, validation, trailing-slash normalization and query-merge
+    semantics, identical error texts.
+  - src/validation/fields.ts: the canonical field validation /
+    normalization / money parsing & formatting contract, moved verbatim
+    (IMEI, RAM/ROM, Indian phone, money, GSTIN, email, search text,
+    trade-in device rules — the migration-0012 DB-mirrored semantics).
+  - src/query/keys.ts: the canonical query-identity vocabulary — the
+    shared key-family prefixes semantic invalidation matches.
+  - tests moved with the modules (base-url.test.ts, incl. two new
+    configured-base contract tests; fields.test.ts verbatim).
+- web consumers: platform/api/config.ts is now the web platform binding
+  (configureApiBase(import.meta.env.VITE_API_BASE_URL) at module load +
+  re-exports; every consumer path stable); features/validation/fields.ts
+  is a documented migration re-export shim (consumers rewire to
+  '@fusion-one/core' in subsequent batches, then the shim is deleted);
+  features/invalidate.ts now references the canonical key constants —
+  identical key strings, behavior unchanged.
+- root workspace: packages/* joined; test:core / typecheck:core commands;
+  aggregate typecheck/test run web+core; web-ci.yml gained the
+  shared-core verification steps (packages/** was already in its path
+  filters).
+
+#### Verification
+- bun install (workspace: web + packages/*): lockfile saved;
+  web/node_modules/@fusion-one/core symlink verified.
+- typecheck:core → 0 errors; typecheck:web → 0 errors.
+- test:core: 2 files / 50 tests PASS (339ms).
+- test:web: 58 files / 549 tests PASS (73.5s) — 549 + 50 = 599 = the 598
+  baseline minus the 49 moved tests plus the 50 core tests (incl. the two
+  new configured-base contract tests).
+- build:web: production Vite build PASS.
+- ESLint: 32 problems (1 error, 31 warnings) — EXACTLY the pre-existing
+  baseline; no new issues from the extraction.
+- Request-URL equivalence: proven by the verbatim-moved test suite plus
+  the complete web regression pass (client.test.ts exercises the real
+  request construction through the platform binding).
+
+#### Defects and blockers
+- B-1 unchanged.
+
+#### Delivery
+- Batch-1 commit created immediately after this entry; SHA recorded next.
+
+#### Next actions
+- M2 batch 2: transport error classification (ApiError + the canonical
+  error envelope) and pagination contracts into core; then per-domain
+  request contracts (features/*/api.ts → core/domains/*) with consumer
+  rewiring and request URL/body equivalence tests.
+
 
 ## 10. Next concrete actions
 

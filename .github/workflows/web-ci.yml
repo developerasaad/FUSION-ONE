@@ -65,3 +65,10 @@ jobs:
         working-directory: web
         run: bun run build
 
+      - name: Typecheck (shared core)
+        working-directory: packages/core
+        run: bun run typecheck
+
+      - name: Test (shared core)
+        working-directory: packages/core
+        run: bun run test

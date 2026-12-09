@@ -5,11 +5,46 @@
  * Centralized semantic cache invalidation.
  *
  * Every mutation invalidates through ONE place instead of hand-rolled
- per-page key lists (fixes audit D17: invalidation-list drift). The helper
- names describe the business event, and each helper owns the complete set
- of query keys that event can affect.
+ * per-page key lists (fixes audit D17: invalidation-list drift). The helper
+ * names describe the business event, and each helper owns the complete set
+ * of query keys that event can affect.
+ *
+ * Unified application milestone 2: the key families themselves are the
+ * canonical shared vocabulary defined in @fusion-one/core (query/keys.ts)
+ * — this module keeps the business-event → key-set mapping and the
+ * web-side QueryClient wiring.
  */
 import type { QueryClient } from '@tanstack/react-query'
+import {
+  ACCOUNT_HISTORY_KEY,
+  ACCOUNTS_PAGE_KEY,
+  ALERTS_KEY,
+  ANALYTICS_KEY,
+  BANK_ACCOUNTS_KEY,
+  CLOSING_KEY,
+  EXCHANGE_PAGE_KEY,
+  FINANCIAL_YEARS_KEY,
+  INVENTORY_PAGE_KEY,
+  INVENTORY_SEARCH_KEY,
+  INVOICE_PAYMENTS_KEY,
+  OUTSTANDING_KEY,
+  PARTIES_KEY,
+  PARTIES_LEDGER_KEY,
+  PARTY_DETAIL_KEY,
+  PARTY_DOCUMENTS_KEY,
+  PARTY_PURCHASES_KEY,
+  PARTY_SALES_KEY,
+  PAYMENT_MODES_KEY,
+  PAYMENTS_PAGE_KEY,
+  PROFORMA_DETAIL_KEY,
+  PROFORMAS_PAGE_KEY,
+  PURCHASE_DETAIL_KEY,
+  PURCHASE_ELIGIBLE_KEY,
+  PURCHASES_PAGE_KEY,
+  SALE_DETAIL_KEY,
+  SALES_PAGE_KEY,
+  STORE_CURRENT_KEY,
+} from '@fusion-one/core'
 
 let client: QueryClient | null = null
 
@@ -40,7 +75,7 @@ async function invalidate(keys: Keys): Promise<void> {
 
 /** Store row changed (settings save, onboarding, active FY pointer). */
 export function invalidateStore(): Promise<void> {
-  return invalidate([['store', 'current']])
+  return invalidate([STORE_CURRENT_KEY])
 }
 
 /**
@@ -61,35 +96,35 @@ export function invalidateFinancialYears(): Promise<void> {
   // alerts, current stock, payments, accounts, document lists and
   // purchase eligibility.
   return invalidate([
-    ['financial-years'],
-    ['store', 'current'],
-    ['analytics'],
-    ['outstanding'],
-    ['closing'],
-    ['alerts'],
-    ['inventory-page'],
-    ['inventory-search'],
-    ['purchase-eligible'],
-    ['payments-page'],
-    ['invoice-payments'],
-    ['accounts-page'],
-    ['sales-page'],
-    ['purchases-page'],
-    ['exchange-page'],
-    ['parties-ledger'],
+    FINANCIAL_YEARS_KEY,
+    STORE_CURRENT_KEY,
+    ANALYTICS_KEY,
+    OUTSTANDING_KEY,
+    CLOSING_KEY,
+    ALERTS_KEY,
+    INVENTORY_PAGE_KEY,
+    INVENTORY_SEARCH_KEY,
+    PURCHASE_ELIGIBLE_KEY,
+    PAYMENTS_PAGE_KEY,
+    INVOICE_PAYMENTS_KEY,
+    ACCOUNTS_PAGE_KEY,
+    SALES_PAGE_KEY,
+    PURCHASES_PAGE_KEY,
+    EXCHANGE_PAGE_KEY,
+    PARTIES_LEDGER_KEY,
   ])
 }
 
 /** Banking setup changed (accounts CRUD, payment modes). */
 export function invalidateBanking(): Promise<void> {
   // Account/mode names surface in analytics payment breakdowns.
-  return invalidate([['bank-accounts'], ['payment-modes'], ['analytics']])
+  return invalidate([BANK_ACCOUNTS_KEY, PAYMENT_MODES_KEY, ANALYTICS_KEY])
 }
 
 /** Party directory changed. */
 export function invalidateParties(): Promise<void> {
   // Party names surface in analytics registers and alert messages.
-  return invalidate([['parties'], ['party-detail'], ['analytics'], ['alerts']])
+  return invalidate([PARTIES_KEY, PARTY_DETAIL_KEY, ANALYTICS_KEY, ALERTS_KEY])
 }
 
 /** Inventory changed (add / edit / status changes).
@@ -99,11 +134,11 @@ export function invalidateParties(): Promise<void> {
  *  is removed in the obsolete-architecture deletion stage.) */
 export function invalidateInventory(_fyId?: string): Promise<void> {
   return invalidate([
-    ['inventory-page'],
-    ['inventory-search'],
-    ['analytics'],
-    ['alerts'],
-    ['purchase-eligible'],
+    INVENTORY_PAGE_KEY,
+    INVENTORY_SEARCH_KEY,
+    ANALYTICS_KEY,
+    ALERTS_KEY,
+    PURCHASE_ELIGIBLE_KEY,
   ])
 }
 
@@ -115,44 +150,44 @@ export function invalidateInventory(_fyId?: string): Promise<void> {
  */
 export function invalidateSales(_fyId?: string, saleId?: string): Promise<void> {
   return invalidate([
-    ['sales-page'],
-    saleId ? ['sale-detail', saleId] : ['sale-detail'],
-    ['party-sales'],
-    ['parties-ledger'],
-    ['payments-page'],
-    ['exchange-page'],
-    ['accounts-page'],
-    ['account-history'],
-    ['analytics'],
-    ['alerts'],
-    ['outstanding'],
+    SALES_PAGE_KEY,
+    saleId ? [...SALE_DETAIL_KEY, saleId] : SALE_DETAIL_KEY,
+    PARTY_SALES_KEY,
+    PARTIES_LEDGER_KEY,
+    PAYMENTS_PAGE_KEY,
+    EXCHANGE_PAGE_KEY,
+    ACCOUNTS_PAGE_KEY,
+    ACCOUNT_HISTORY_KEY,
+    ANALYTICS_KEY,
+    ALERTS_KEY,
+    OUTSTANDING_KEY,
   ])
 }
 
 /** A purchase was created / paid / cancelled. Same id rule as sales. */
 export function invalidatePurchases(_fyId?: string, purchaseId?: string): Promise<void> {
   return invalidate([
-    ['purchases-page'],
-    purchaseId ? ['purchase-detail', purchaseId] : ['purchase-detail'],
-    ['party-purchases'],
-    ['parties-ledger'],
-    ['payments-page'],
-    ['accounts-page'],
-    ['account-history'],
-    ['analytics'],
-    ['alerts'],
-    ['outstanding'],
-    ['purchase-eligible'],
+    PURCHASES_PAGE_KEY,
+    purchaseId ? [...PURCHASE_DETAIL_KEY, purchaseId] : PURCHASE_DETAIL_KEY,
+    PARTY_PURCHASES_KEY,
+    PARTIES_LEDGER_KEY,
+    PAYMENTS_PAGE_KEY,
+    ACCOUNTS_PAGE_KEY,
+    ACCOUNT_HISTORY_KEY,
+    ANALYTICS_KEY,
+    ALERTS_KEY,
+    OUTSTANDING_KEY,
+    PURCHASE_ELIGIBLE_KEY,
   ])
 }
 
 /** A proforma was created / edited / voided / converted. Same id rule. */
 export function invalidateProformas(_fyId?: string, proformaId?: string): Promise<void> {
   return invalidate([
-    ['proformas-page'],
-    proformaId ? ['proforma-detail', proformaId] : ['proforma-detail'],
-    ['analytics'],
-    ['alerts'],
+    PROFORMAS_PAGE_KEY,
+    proformaId ? [...PROFORMA_DETAIL_KEY, proformaId] : PROFORMA_DETAIL_KEY,
+    ANALYTICS_KEY,
+    ALERTS_KEY,
   ])
 }
 
@@ -163,12 +198,12 @@ export function invalidateProformas(_fyId?: string, proformaId?: string): Promis
  */
 export function invalidateAccountMoney(_fyId?: string): Promise<void> {
   return invalidate([
-    ['accounts-page'],
-    ['account-history'],
-    ['analytics'],
-    ['alerts'],
-    ['payments-page'],
-    ['outstanding'],
+    ACCOUNTS_PAGE_KEY,
+    ACCOUNT_HISTORY_KEY,
+    ANALYTICS_KEY,
+    ALERTS_KEY,
+    PAYMENTS_PAGE_KEY,
+    OUTSTANDING_KEY,
   ])
 }
 
@@ -179,15 +214,15 @@ export function invalidateAccountMoney(_fyId?: string): Promise<void> {
  */
 export function invalidateAccountFunds(_fyId?: string): Promise<void> {
   return invalidate([
-    ['accounts-page'],
-    ['account-history'],
-    ['analytics'],
+    ACCOUNTS_PAGE_KEY,
+    ACCOUNT_HISTORY_KEY,
+    ANALYTICS_KEY,
   ])
 }
 
 /** A party's documents changed (upload via trade-in, replace, archive). */
 export function invalidatePartyDocuments(partyId?: string): Promise<void> {
   return invalidate([
-    ['party-documents', partyId].filter((k) => k !== undefined),
+    partyId === undefined ? PARTY_DOCUMENTS_KEY : [...PARTY_DOCUMENTS_KEY, partyId],
   ])
 }

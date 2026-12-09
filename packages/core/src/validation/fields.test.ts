@@ -5,7 +5,10 @@
  * Field validation unit tests — every example from the FUSION ONE
  * validation specification, plus the DB-mirror semantics (migration 0012
  * enforces the same rules server-side; the DB integration suite proves
- * that side — this file proves the shared frontend contract).
+ * that side — this file proves the shared application contract).
+ *
+ * Moved verbatim from web/src/features/validation/fields.test.ts into the
+ * shared core with the implementation.
  */
 import { describe, expect, it } from 'vitest'
 import {

@@ -2,12 +2,13 @@
 // All rights reserved.
 
 /**
- * Tests for the ONE frontend API base configuration (VITE_API_BASE_URL):
+ * Tests for the ONE API base configuration (moved verbatim from
+ * web/src/platform/api/config.test.ts into the shared core):
  * resolution, validation, trailing-slash normalization, base-query merging,
  * and endpoint construction for JSON/SSE/PDF paths.
  */
-import { describe, expect, it } from 'vitest'
-import { apiUrl, resolveApiBaseUrl } from './config'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { apiBase, apiUrl, configureApiBase, resolveApiBaseUrl } from './base-url'
 
 describe('resolveApiBaseUrl', () => {
   it('resolves a plain origin', () => {
@@ -60,6 +61,10 @@ describe('resolveApiBaseUrl', () => {
 })
 
 describe('apiUrl', () => {
+  beforeEach(() => {
+    configureApiBase('http://localhost:3001')
+  })
+
   it('builds direct API endpoints from the configured base', () => {
     expect(apiUrl('/api/sales')).toBe('http://localhost:3001/api/sales')
     expect(apiUrl('/api/message/jobs/42/stream')).toBe(
@@ -99,7 +104,7 @@ describe('apiUrl', () => {
   })
 
   it('passes paths through verbatim (callers encode their segments)', () => {
-    // Domain modules own encoding: e.g. job-stream.ts uses
+    // Domain modules own encoding: e.g. the messaging job stream uses
     // encodeURIComponent(jobId). The transport must not re-encode.
     expect(apiUrl('/api/message/jobs/a%20b/stream')).toBe(
       'http://localhost:3001/api/message/jobs/a%20b/stream',
@@ -130,10 +135,15 @@ describe('apiUrl', () => {
   })
 })
 
-describe('transport contract', () => {
-  it('the resolved base never contains the old proxy path', async () => {
-    const { API_BASE } = await import('./config')
-    expect(API_BASE.base).not.toContain('/backend')
-    expect(API_BASE.base).toMatch(/^https?:\/\//)
+describe('configured base (platform binding contract)', () => {
+  it('configureApiBase resolves and exposes the process-wide base', () => {
+    configureApiBase('http://localhost:3001')
+    expect(apiBase().base).not.toContain('/backend')
+    expect(apiBase().base).toMatch(/^https?:\/\//)
+  })
+
+  it('apiBase never guesses after configuration — the resolved contract is exact', () => {
+    configureApiBase('  https://api.example.com/  ')
+    expect(apiBase().base).toBe('https://api.example.com')
   })
 })
