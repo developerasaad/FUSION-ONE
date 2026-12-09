@@ -759,3 +759,89 @@ VERIFIED (locally; remote CI verified after push below)
 - Batch 5: auth/session-lifecycle seam, dashboard, analytics, messaging,
   party-documents, reports, profile/settings; then the validation
   re-export shim deletion after all consumers import from core.
+
+### 2026-12-10 — Milestone 2 batch 4a/4b/4c: the transactional domains in core; delivery + remote CI
+
+#### Status
+VERIFIED (locally + remote CI green at every revision)
+
+#### Delivery (SHAs and remote CI, recorded per §8)
+- `55cc55e` — refactor(core): canonical pagination, financial-year and
+  store contracts — Web CI #4 success.
+- `20224a2` — refactor(core): sales, purchases and inventory wire
+  contracts — Web CI #5 success.
+- `6e2e99d` — refactor(core): parties, payments and accounts wire
+  contracts — Web CI #6 success.
+
+#### Changes completed (batch 4a — sales, purchases, inventory)
+- core/documents/contracts.ts: the ONE DocumentVersionRef declaration
+  repo-wide (de-duplicated from three web re-declarations).
+- core/domains/{sales,purchases,inventory}/contracts.ts: complete wire
+  surfaces — register rows, detail/edit response bodies (duplicated
+  normalizers collapsed into ONE saleDetailFromBody), mutation request
+  bodies, page sizes (25), path builders byte-equivalent with the
+  original inline URLSearchParams constructions, pure derivations
+  (buildTradeInPayload, buildPurchaseItemsPayload, toInventoryItem).
+- 37 contract tests: request-URL equivalence (parameter order, limit
+  values, reserved-character encoding), body shapes, boundaries.
+- Web bindings rewired; key factories compose the canonical constants
+  (identical arrays, runtime-asserted); types/purchases.ts a pure core
+  barrel; UI form validators + mapPurchaseSaveError stayed web
+  (documented: form concerns / web ApiError dependency).
+
+#### Changes completed (batch 4b — parties, payments, accounts)
+- core/domains/{parties,payments,accounts}/contracts.ts: Party/
+  BankAccount/PaymentMode moved out of types/common.ts (now core
+  re-exports), register/ledger/detail/history wire types + path
+  builders (page sizes 25/25/20/10 as original), the payment-context
+  family, add/transfer-funds bodies, pure derivations.
+  PaymentContextAccount/Mode unified as aliases of the accounts rows
+  (the Go API serves the same rows — verified in the payments domain).
+  PAYMENT_CONTEXT_KEY added to the canonical vocabulary.
+- 43 contract tests. Web bindings rewired; PartyFormModal's duplicate
+  PartyApiRow/toParty removed in favor of the canonical core symbols.
+
+#### Changes completed (batch 4c — proformas, exchange, users, FY lifecycle)
+- core/domains/{proformas,exchange,users}/contracts.ts + the
+  financial-year lifecycle surface merged into the existing FY
+  contracts: proforma register/detail/edit/void/convert wire types
+  (conversion types re-exported from sales, their owner), trade-in
+  register wire types (moved out of ExchangePage's inline
+  declarations), the full user-administration wire surface (provision,
+  invite resend, block/unblock, password-reset request, role change,
+  removal), FY create/close/open bodies + closing-readiness shapes.
+- 37 more contract tests; GoUserRow renamed UserApiRow (the *ApiRow
+  domain convention; module-local, no path impact); SaleDetailPage's
+  last inline proforma-origin URL rewired to proformaDetailPath.
+
+#### Verification (coordinator re-executed every gate after each batch)
+- typecheck: 0 errors (web + core) after every batch.
+- test:core: 109 → 152 → 189 tests PASS (65 original + 37 + 43 + 37).
+- test:web: 58 files / 549 tests PASS after every batch — the unchanged
+  suite, zero test edits across all three batches.
+- build:web: PASS after every batch (~6s).
+- lint:web: byte-identical to the pre-existing baseline throughout.
+- Scope inspection after every batch: zero changes outside
+  web/src/features/*, web/src/pages/* (exchange/sales), web/src/components
+  /parties/*, packages/core/src/* and the shared barrels.
+- Platform-neutrality greps over the new core modules: zero React/fetch/
+  window/DOM/TanStack references (doc-comment mentions only).
+
+#### Architectural decisions
+- D-7 (domains/<name>/contracts.ts holding wire types + endpoint
+  identities + path builders + pure derivations) held across all nine
+  transactional domains; D-8 (stable web re-export shims) held with
+  zero consumer import changes.
+- Re-declaration audit after each batch: no web module re-declares any
+  moved symbol.
+
+#### Defects and blockers
+- NONE.
+
+#### Next actions
+- Batch 5: the platform-edge domains — auth + the session-lifecycle
+  seam, dashboard, analytics, messaging, party-documents, reports,
+  profile/settings; then delete the validation re-export shim after
+  every consumer imports from core directly.
+- Milestone 3 (Expo foundation in /mobile) once the core wire surface
+  is complete.

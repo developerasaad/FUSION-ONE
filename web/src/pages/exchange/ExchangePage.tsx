@@ -5,7 +5,12 @@ import { useMemo } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/platform/api/client';
 import { useHistoricalFY } from '@/features/financial-year/useHistoricalFY';
-import type { PaginatedResponse } from '@/features/financial-year/api';
+import {
+  EXCHANGE_PAGE_KEY,
+  tradeInsListPath,
+  type PaginatedResponse,
+  type TradeInRegisterRow,
+} from '@fusion-one/core';
 import { ExternalLink } from 'lucide-react';
 import { Link } from 'react-router';
 
@@ -17,49 +22,19 @@ import {
 import { ListPage } from '@/components/list-page/ListPage';
 import { useInfiniteListPagination } from '@/components/list-page/use-list-pagination';
 
-// ── Trade-in register row (the backend's TradeInRegisterRow wire shape) ─────
+// ── Trade-in register query (server-paginated, no FY discovery gate) ──────
 
-/** The originating sale embed (one trade-in's sale). */
-interface TradeInSaleEmbed {
-  id: string
-  bill_number: string
-  financial_year_id: string
-}
+// The register's wire surface (the TradeInSaleEmbed/TradeInItemEmbed/
+// TradeInRegisterRow row shapes, the /api/trade-ins identity, the page size
+// and the list path builder) moved to @fusion-one/core
+// (domains/exchange/contracts.ts, batch 4c); this page keeps only the
+// TanStack query binding and the presentation.
 
-/** The device's identity + current status (Inventory is the single source of
- *  truth for physical identity — trade_ins holds only the transactional
- *  facts). */
-interface TradeInItemEmbed {
-  id: string
-  status: string | null
-  brand: string | null
-  model: string | null
-  imei: string | null
-  ram_rom: string | null
-  color: string | null
-}
-
-/** One trade-in register row — the Exchange page's projection. */
-interface TradeInRegisterRow {
-  id: string
-  sale_id: string
-  inventory_item_id: string
-  credit_value: number
-  mrp: number | null
-  sales: TradeInSaleEmbed | null
-  inventory_items: TradeInItemEmbed | null
-}
-
-// ── Trade-in register query (server-paginated, no FY discovery gate) ───────
-
-/** The page size for the trade-in register. */
-const TRADEINS_PAGE_SIZE = 25
-
-/** Query key for the trade-in register. The `exchange-page` prefix matches
- *  the invalidation helper's prefix (invalidateSales / invalidateInventory
- *  both touch `['exchange-page']`). */
+/** Query key for the trade-in register. The canonical `exchange-page`
+ *  prefix (from @fusion-one/core) matches the invalidation helper's prefix
+ *  (invalidateSales / invalidateInventory both touch ['exchange-page']). */
 const tradeInsKeys = {
-  page: (fy: string | null) => ['exchange-page', { fy }] as const,
+  page: (fy: string | null) => [...EXCHANGE_PAGE_KEY, { fy }] as const,
 }
 
 /**
@@ -75,13 +50,8 @@ const tradeInsKeys = {
 function useTradeInsPage(fy: string | null) {
   return useInfiniteQuery({
     queryKey: tradeInsKeys.page(fy),
-    queryFn: async ({ pageParam, signal }) => {
-      const params = new URLSearchParams()
-      if (fy) params.set('fy', fy)
-      if (pageParam) params.set('cursor', pageParam)
-      params.set('limit', String(TRADEINS_PAGE_SIZE))
-      return apiFetch<PaginatedResponse<TradeInRegisterRow>>(`/api/trade-ins?${params.toString()}`, { signal })
-    },
+    queryFn: async ({ pageParam, signal }) =>
+      apiFetch<PaginatedResponse<TradeInRegisterRow>>(tradeInsListPath(fy, pageParam), { signal }),
     initialPageParam: '',
     getNextPageParam: (last) => (last.page.has_more ? last.page.next_cursor ?? undefined : undefined),
   })

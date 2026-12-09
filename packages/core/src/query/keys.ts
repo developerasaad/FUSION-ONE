@@ -52,3 +52,4 @@ export const PROFORMAS_PAGE_KEY = ['proformas-page'] as const
 export const PROFORMA_DETAIL_KEY = ['proforma-detail'] as const
 export const BANK_ACCOUNTS_KEY = ['bank-accounts'] as const
 export const PAYMENT_MODES_KEY = ['payment-modes'] as const
+export const USERS_KEY = ['users'] as const

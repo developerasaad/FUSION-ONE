@@ -3,7 +3,14 @@
 
 /**
  * Financial-year lifecycle mutations — the Go API's transactional
- * lifecycle endpoints (the RPC surface of migration 0021, ported).
+ * lifecycle endpoints (the RPC surface of migration 0021, ported). WEB
+ * PLATFORM BINDING: the canonical request/response wire types, the
+ * lifecycle endpoint identities/path builders and the pure close-result
+ * derivation moved to @fusion-one/core
+ * (domains/financial-year/contracts.ts, batch 4c). This module re-exports
+ * them so existing web consumer paths stay stable during the staged
+ * consumer migration; what remains here is the apiFetch binding layer plus
+ * the app's friendly create-error copy.
  *
  * Every lifecycle mutation flows through the owner-checked server
  * transactions — the frontend never writes financial_years or the store
@@ -31,16 +38,38 @@
  * only through the open-year transition.
  */
 import { apiFetch, ApiError } from '@/platform/api/client'
-import type { FinancialYear, FinancialYearStatus } from '@/features/types'
+import {
+  FINANCIAL_YEARS_PATH,
+  closeFinancialYearFromBody,
+  financialYearClosePath,
+  financialYearClosingReadinessPath,
+  financialYearOpenPath,
+  type CloseFinancialYearResponse,
+  type CloseFinancialYearResult,
+  type ClosingReadiness,
+  type CreateFinancialYearRequestBody,
+  type CreateFinancialYearResponse,
+  type OpenFinancialYearResult,
+} from '@fusion-one/core'
+
+// Stable re-exports (canonical definitions live in @fusion-one/core):
+export type {
+  CloseFinancialYearResult,
+  ClosingFinding,
+  ClosingReadiness,
+  ClosingRecordSummary,
+  OpenFinancialYearResult,
+} from '@fusion-one/core'
 
 export async function createFinancialYear(startDate: string, endDate: string): Promise<string> {
   if (!startDate || !endDate) throw new Error('Both dates required')
   if (new Date(startDate) >= new Date(endDate)) throw new Error('Start must be before end')
 
   try {
-    const { id } = await apiFetch<{ id: string }>('/api/financial-years', {
+    const body: CreateFinancialYearRequestBody = { start_date: startDate, end_date: endDate }
+    const { id } = await apiFetch<CreateFinancialYearResponse>(FINANCIAL_YEARS_PATH, {
       method: 'POST',
-      body: { start_date: startDate, end_date: endDate },
+      body,
     })
     return id
   } catch (error) {
@@ -54,13 +83,6 @@ export async function createFinancialYear(startDate: string, endDate: string): P
   }
 }
 
-export interface OpenFinancialYearResult {
-  financial_year_id: string
-  status: FinancialYearStatus
-  accounts_applied: number
-  already_open: boolean
-}
-
 /**
  * The year transition (owner-only): predecessor must be closed with a
  * closing record, the start date must have arrived, and the opening
@@ -68,19 +90,7 @@ export interface OpenFinancialYearResult {
  * default pointer moves atomically with the activation.
  */
 export async function openFinancialYear(fyId: string): Promise<OpenFinancialYearResult> {
-  return apiFetch<OpenFinancialYearResult>(`/api/financial-years/${fyId}/open`, { method: 'POST' })
-}
-
-export interface CloseFinancialYearResult {
-  closing_id: string
-  blocking: number
-  warnings: number
-  info: number
-  total_receivables: number
-  total_payables: number
-  closing_inventory_count: number
-  closing_inventory_value: number
-  next_financial_year_id: string
+  return apiFetch<OpenFinancialYearResult>(financialYearOpenPath(fyId), { method: 'POST' })
 }
 
 /**
@@ -91,47 +101,8 @@ export interface CloseFinancialYearResult {
  * UPCOMING. Opening that next year is a separate, explicit operation.
  */
 export async function closeFinancialYear(fyId: string): Promise<CloseFinancialYearResult> {
-  const body = await apiFetch<Omit<CloseFinancialYearResult, 'next_financial_year_id'> & {
-    next_financial_year_id?: string
-  }>(`/api/financial-years/${fyId}/close`, { method: 'POST' })
-  return { ...body, next_financial_year_id: body.next_financial_year_id ?? '' }
-}
-
-export interface ClosingFinding {
-  severity: 'blocking' | 'warning' | 'info'
-  code: string
-  message: string
-  detail?: Record<string, unknown> | null
-}
-
-export interface ClosingRecordSummary {
-  id: string
-  financial_year_id: string
-  closed_at: string
-  closed_by: string | null
-  total_receivables: number
-  total_payables: number
-  closing_inventory_count: number
-  closing_inventory_value: number
-  blocking_error_count: number
-  warning_count: number
-  info_count: number
-  sale_counter: number
-  purchase_counter: number
-  proforma_counter: number
-  synthesized: boolean
-}
-
-export interface ClosingReadiness {
-  fy: Pick<FinancialYear, 'id' | 'start_date' | 'end_date' | 'status'>
-  /** 'open' — live review of an open year; 'closed' — the persisted record. */
-  status: 'open' | 'closed'
-  can_close: boolean
-  close_blocked_reason?: string | null
-  findings: ClosingFinding[]
-  summary?: { blocking: number; warnings: number; info: number }
-  business_date?: string
-  closing_record?: ClosingRecordSummary | null
+  const body = await apiFetch<CloseFinancialYearResponse>(financialYearClosePath(fyId), { method: 'POST' })
+  return closeFinancialYearFromBody(body)
 }
 
 /**
@@ -140,5 +111,5 @@ export interface ClosingReadiness {
  * PERSISTED closing record and its findings (the closing-record viewer).
  */
 export async function fetchClosingReadiness(fyId: string, signal?: AbortSignal): Promise<ClosingReadiness> {
-  return apiFetch<ClosingReadiness>(`/api/financial-years/${fyId}/closing-readiness`, { signal })
+  return apiFetch<ClosingReadiness>(financialYearClosingReadinessPath(fyId), { signal })
 }

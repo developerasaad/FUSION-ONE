@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSaleDetail, salesKeys } from '@/features/sales/api';
+import { proformaDetailPath } from '@/features/proformas/api';
 import { apiFetch } from '@/platform/api/client';
 import { cancelSale as cancelSaleRpc, deleteSale as deleteSaleRpc, createTradeInPurchaseBill } from '@/features/sales/mutations';
 import { invalidateSales, invalidateInventory, invalidatePurchases } from '@/features/invalidate';
@@ -76,8 +77,11 @@ export default function SaleViewPage() {
     queryKey: ['proforma-origin', proformaId],
     enabled: !!proformaId,
     queryFn: async ({ signal }) => {
+      // The canonical quotation endpoint identity comes from
+      // @fusion-one/core through the proformas binding — the narrow
+      // origin-projection read of the same route-ID-first endpoint.
       const { proforma } = await apiFetch<{ proforma: { id: string; bill_number: string; status: string } | null }>(
-        `/api/proformas/${proformaId!}`,
+        proformaDetailPath(proformaId!),
         { signal },
       );
       return proforma ?? null;
