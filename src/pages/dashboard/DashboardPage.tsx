@@ -26,6 +26,8 @@ import { BusinessActivityCard } from '@/features/dashboard/BusinessActivityCard'
 import { PaymentOverviewCard } from '@/features/dashboard/PaymentOverviewCard'
 import { StockOverviewCard } from '@/features/dashboard/StockOverviewCard'
 import { RecentActivityCard } from '@/features/dashboard/RecentActivityCard'
+import { sectionStates } from '@/features/dashboard/sectionStates'
+import { SectionRefreshing, SectionRefreshFailed } from '@/features/dashboard/SectionState'
 
 const PERIOD_TABS = [
   { value: 'month' as const, label: 'This Month' },
@@ -66,6 +68,7 @@ export default function DashboardPage() {
   // FY for the label + read-only mode and the resolved period for the
   // unobtrusive date-range display.
   const summaryQuery = useDashboardSummary(fy, period)
+  const summaryStates = sectionStates(summaryQuery, true)
   const fyEcho = summaryQuery.data?.fy
   const isReadOnly = isHistorical || (fyEcho?.readOnly ?? false)
   const fyLabel = fyEcho?.label ?? '—'
@@ -82,7 +85,9 @@ export default function DashboardPage() {
     <PageContainer variant="standard">
       <div className="space-y-5">
         {/* ── header — static chrome; actions live in the global header;
-            states never disable during background refreshes ───────────── */}
+            states never disable during background refreshes. The summary's
+            refresh indicators share the zero-footprint overlay contract
+            (they never reflow the header row). ───────────────────────── */}
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>
             <h1 className="text-sm font-semibold text-slate-900 tracking-tight leading-none">Overview</h1>
@@ -92,24 +97,36 @@ export default function DashboardPage() {
               {isReadOnly ? ' · Read only' : ''}
             </p>
           </div>
-          {!isHistorical && (
-            <SegmentedTabs
-              tabs={PERIOD_TABS}
-              value={period}
-              onChange={setPeriod}
-              aria-label="Dashboard period"
-            />
-          )}
+          <div className="relative ml-auto flex items-center gap-3">
+            {summaryStates.refreshFailed && (
+              <SectionRefreshFailed onRetry={() => summaryQuery.refetch()} />
+            )}
+            <SectionRefreshing active={summaryStates.refreshing} />
+            {!isHistorical && (
+              <SegmentedTabs
+                tabs={PERIOD_TABS}
+                value={period}
+                onChange={setPeriod}
+                aria-label="Dashboard period"
+              />
+            )}
+          </div>
         </div>
 
         {/* ── summary — the four headline cards ───────────────────────── */}
-        <SummaryCards query={summaryQuery} periodLabel={periodLabel} showTodayRow={!isHistorical} />
+        <SummaryCards
+          query={summaryQuery}
+          periodLabel={periodLabel}
+          showTodayRow={!isHistorical}
+          fy={fy}
+          isHistorical={isHistorical}
+        />
 
         {/* ── the main visual row: the ONE graph card (wider) beside the
             separate settlement arc card ───────────────────────────────── */}
         <PageGrid align="stretch">
           <PageGridColumn span={8}>
-            <BusinessActivityCard fy={fy} period={period} isHistorical={isHistorical} onSwitchPeriod={setPeriod} />
+            <BusinessActivityCard fy={fy} period={period} />
           </PageGridColumn>
           <PageGridColumn span={4}>
             <PaymentOverviewCard fy={fy} period={period} periodLabel={periodLabel} />

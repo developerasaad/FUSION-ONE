@@ -65,7 +65,9 @@ export interface TrendSeries {
   key: string
   label: string
   color: string
-  values: number[]
+  /** Per-bucket values. null = not yet resolved: the frame renders
+   *  with no bars and no axis values — never fabricated zeros. */
+  values: number[] | null
 }
 
 export function TrendChart({
@@ -74,84 +76,107 @@ export function TrendChart({
   ariaLabel,
   emptyMessage = 'No activity in this period.',
   labelStride = 1,
-  structuredEmpty = false,
-  emptyAction,
+  structured = false,
+  overlay,
 }: {
-  /** Bucket labels (e.g. "Apr 2026" monthly, "12 Oct 2026" daily). */
-  points: string[]
+  /** Bucket labels (e.g. "Apr 2026" monthly, "12 Oct 2026" daily).
+   *  null = the authoritative timeline is not yet resolved: the frame
+   *  keeps its geometry, the axis simply has no labels yet. */
+  points: string[] | null
   series: TrendSeries[]
   ariaLabel: string
+  /** Shown centered in the plot area when the dataset RESOLVES to
+   *  all-zero (a confirmed empty period — never while unresolved). */
   emptyMessage?: string
   /** Render only every Nth axis label (dense daily views keep their
    *  underlying buckets — display density only, never data loss). */
   labelStride?: number
-  /** When true, an all-zero series renders the chart's restrained empty
-   *  structure (neutral zero baseline, subtle grid, the REAL elapsed date
-   *  labels) instead of a plain message — never fabricated bars. Used by
-   *  the Dashboard's empty-period experience; Analytics keeps the
-   *  message-only presentation (preserved existing behavior). */
-  structuredEmpty?: boolean
-  /** Optional compact action below the structured empty state (e.g. the
-   *  Dashboard's "View Financial Year" switch). */
-  emptyAction?: React.ReactNode
+  /** The Dashboard's permanent-frame mode: the chart keeps its ENTIRE
+   *  structure (grid, axis region, baseline, timeline, legend) through
+   *  deferred, loading, empty, error and refresh states — only the data
+   *  marks and the applicable state indication are dynamic. Analytics
+   *  keeps the message-only empty presentation (structured = false). */
+  structured?: boolean
+  /** Optional inline content centered in the EXISTING plot area (an
+   *  error + Retry, a loading notice). Absolutely positioned — it can
+   *  never change the chart's geometry. */
+  overlay?: React.ReactNode
 }) {
-  const hasData = series.some((s) => s.values.some((v) => v > 0))
-  if (!hasData) {
-    if (!structuredEmpty) return <ChartEmpty message={emptyMessage} />
-    return (
-      <ChartEmptyStructure
-        points={points}
-        labelStride={labelStride}
-        message={emptyMessage}
-        action={emptyAction}
-      />
-    )
-  }
+  const resolved = series.every((s) => s.values != null)
+  const hasData = resolved && series.some((s) => (s.values ?? []).some((v) => v > 0))
 
+  // Analytics presentation policy (preserved): an all-zero or unresolved
+  // dataset renders the plain message — never a chart frame.
+  if (!structured && !hasData) return <ChartEmpty message={emptyMessage} />
+
+  // From here ONE frame geometry serves every structured state AND the
+  // populated analytics state: identical viewBox, padding, axis positions,
+  // baseline, timeline and legend allocation. The dynamic elements are
+  // only the bars, the axis VALUES, the timeline labels and the applicable
+  // state overlay.
   const W = 640
   const H = 220
   const PAD = { top: 10, right: 8, bottom: 26, left: 52 }
   const plotW = W - PAD.left - PAD.right
   const plotH = H - PAD.top - PAD.bottom
-  const max = Math.max(1, ...series.flatMap((s) => s.values))
+  const max = Math.max(1, ...series.flatMap((s) => s.values ?? [0]))
   const niceMax = niceCeil(max)
-  const groupW = points.length > 0 ? plotW / points.length : plotW
-  const barW = Math.min(18, (groupW * 0.62) / series.length)
+  const pointList = points ?? []
+  const groupW = pointList.length > 0 ? plotW / pointList.length : plotW
+  const barW = Math.min(18, (groupW * 0.62) / Math.max(series.length, 1))
 
-  // Y gridlines: 4 divisions
+  // Y gridlines: 4 divisions, at the same positions in every state.
   const gridlines = [0.25, 0.5, 0.75, 1].map((f) => PAD.top + plotH - plotH * f)
+  const baselineY = PAD.top + plotH
+
+  // A confirmed-empty period: RESOLVED all-zero authoritative series.
+  // Unresolved data is pending, never empty.
+  const confirmedEmpty = structured && resolved && !hasData
 
   // The zero-based currency axis carries the full series data in a
   // visually-hidden table so screen readers get every bucket.
-  const a11yRows = series.map((s) => `${s.label}: ${s.values.map((v) => money(v)).join(', ')}`)
+  const a11yRows = series.map((s) => `${s.label}: ${(s.values ?? []).map((v) => money(v)).join(', ')}`)
 
   return (
-    <div className="w-full" role="img" aria-label={ariaLabel}>
+    <div className="relative w-full" role="img" aria-label={ariaLabel}>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto select-none">
-        {gridlines.map((y, i) => {
-          const value = (niceMax * (i + 1)) / 4
-          return (
-            <g key={i}>
-              <line x1={PAD.left} y1={y} x2={W - PAD.right} y2={y} stroke="#f1f5f9" strokeWidth={1} />
+        {gridlines.map((y, i) => (
+          <g key={i}>
+            <line x1={PAD.left} y1={y} x2={W - PAD.right} y2={y} stroke="#f1f5f9" strokeWidth={1} />
+            {/* The currency axis VALUES exist only where the data resolved
+                to a nonzero scale — an all-zero or pending dataset never
+                invents nonzero axis amounts. */}
+            {resolved && hasData && (
               <text x={PAD.left - 6} y={y + 3} textAnchor="end" fontSize={9} fill="#94a3b8">
-                {moneyCompact(value)}
+                {moneyCompact((niceMax * (i + 1)) / 4)}
               </text>
-            </g>
-          )
-        })}
-        <line x1={PAD.left} y1={PAD.top + plotH} x2={W - PAD.right} y2={PAD.top + plotH} stroke="#e2e8f0" strokeWidth={1} />
+            )}
+          </g>
+        ))}
+        {/* The neutral zero scale: a confirmed-empty dataset states the
+            baseline's actual value (0) and nothing else. */}
+        {confirmedEmpty && (
+          <text x={PAD.left - 6} y={baselineY + 3} textAnchor="end" fontSize={9} fill="#94a3b8">
+            0
+          </text>
+        )}
+        <line x1={PAD.left} y1={baselineY} x2={W - PAD.right} y2={baselineY} stroke="#e2e8f0" strokeWidth={1} />
 
-        {points.map((label, i) => {
+        {pointList.map((label, i) => {
           const cx = PAD.left + groupW * i + groupW / 2
           const totalBars = series.length
-          const showLabel = i % labelStride === 0 || i === points.length - 1
+          const showLabel = i % labelStride === 0 || i === pointList.length - 1
           return (
             <g key={label + i}>
               {series.map((s, si) => {
-                const v = s.values[i] ?? 0
+                const vals = s.values
+                if (!vals) return null
+                const v = vals[i] ?? 0
+                // Zero values render no bar: height 0, fully transparent —
+                // never an artificial minimum-height bar.
                 const h = v > 0 ? Math.max(2, (v / niceMax) * plotH) : 0
                 const x = cx - (totalBars * barW) / 2 + si * barW
-                const y = PAD.top + plotH - h
+                const y = baselineY - h
                 return (
                   <rect key={s.key} x={x} y={y} width={barW} height={h} rx={2} fill={s.color} opacity={v > 0 ? 1 : 0}>
                     {v > 0 && <title>{`${label} — ${s.label}: ${money(v)}`}</title>}
@@ -167,8 +192,18 @@ export function TrendChart({
           )
         })}
       </svg>
-      <p className="sr-only">{a11yRows.join('. ')}</p>
+      {resolved && <p className="sr-only">{a11yRows.join('. ')}</p>}
       {series.length > 1 && <ChartLegend series={series} />}
+      {/* The plot-area state indication — absolutely positioned inside the
+          EXISTING plot region (above the timeline labels, below the top
+          grid), so the empty caption, a loading notice or an inline error
+          can appear without changing the chart's geometry. */}
+      {(confirmedEmpty || overlay) && (
+        <div className="absolute inset-x-0 top-0 bottom-[12%] flex flex-col items-center justify-center gap-2.5 px-4 pointer-events-none">
+          {confirmedEmpty && <p className="text-xs text-slate-400 max-w-[280px] text-center">{emptyMessage}</p>}
+          {overlay && <div className="pointer-events-auto">{overlay}</div>}
+        </div>
+      )}
     </div>
   )
 }
@@ -415,66 +450,6 @@ function ChartEmpty({ message }: { message: string }) {
   return (
     <div className={cn('flex items-center justify-center py-10 text-center')}>
       <p className="text-xs text-slate-400 max-w-[280px]">{message}</p>
-    </div>
-  )
-}
-
-/** The structured zero-activity presentation: the chart's own frame — a
- * neutral zero baseline, a faint grid and the REAL elapsed date labels
- * from the response — with no fabricated bars, plus the contextual message
- * (and optional compact action) centered in the plot area. The card keeps
- * its chart structure at a glance; nothing implies historical activity. */
-function ChartEmptyStructure({
-  points,
-  labelStride,
-  message,
-  action,
-}: {
-  points: string[]
-  labelStride: number
-  message: string
-  action?: React.ReactNode
-}) {
-  const W = 640
-  const H = 220
-  const PAD = { top: 10, right: 8, bottom: 26, left: 8 }
-  const plotW = W - PAD.left - PAD.right
-  const plotH = H - PAD.top - PAD.bottom
-  const groupW = points.length > 0 ? plotW / points.length : plotW
-  const gridlines = [0.25, 0.5, 0.75].map((f) => PAD.top + plotH - plotH * f)
-  return (
-    <div className="relative w-full" role="img" aria-label={message}>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto select-none">
-        {/* Subtle grid — no currency values (there is no data to scale). */}
-        {gridlines.map((y, i) => (
-          <line key={i} x1={PAD.left} y1={y} x2={W - PAD.right} y2={y} stroke="#f8fafc" strokeWidth={1} />
-        ))}
-        {/* The neutral zero baseline. */}
-        <line
-          x1={PAD.left}
-          y1={PAD.top + plotH}
-          x2={W - PAD.right}
-          y2={PAD.top + plotH}
-          stroke="#e2e8f0"
-          strokeWidth={1}
-        />
-        {/* The actual elapsed date labels from the backend's response. */}
-        {points.map((label, i) => {
-          const cx = PAD.left + groupW * i + groupW / 2
-          const showLabel = i % labelStride === 0 || i === points.length - 1
-          return showLabel ? (
-            <text key={label + i} x={cx} y={H - 10} textAnchor="middle" fontSize={9} fill="#94a3b8">
-              {label}
-            </text>
-          ) : null
-        })}
-      </svg>
-      {/* The contextual message (and optional compact action) centered in
-          the plot region — above the baseline's date labels. */}
-      <div className="absolute inset-x-0 top-0 bottom-[12%] flex flex-col items-center justify-center gap-2.5 px-4">
-        <p className="text-xs text-slate-400 max-w-[280px] text-center">{message}</p>
-        {action}
-      </div>
     </div>
   )
 }

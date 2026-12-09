@@ -20,7 +20,7 @@
  *   - the Analytics full-circle RingChart/DonutChart stay untouched.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PaymentOverviewCard } from '@/features/dashboard/PaymentOverviewCard'
@@ -64,13 +64,14 @@ function renderCard() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: 0 } },
   })
-  return render(
+  const utils = render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
         <PaymentOverviewCard fy={null} period="month" periodLabel="This Month" />
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return { ...utils, queryClient }
 }
 
 beforeEach(() => {
@@ -112,27 +113,31 @@ describe('PaymentOverviewCard — the settlement state matrix', () => {
     expect(screen.getAllByText('Paid').length).toBeGreaterThanOrEqual(1)
   })
 
-  it('no invoices: neutral semicircle, an em dash, contextual message — never 0% or 100%', async () => {
+  it('no invoices: neutral semicircle, an em dash, the contextual center label — never 0% or 100%', async () => {
     fetchMock.mockImplementation(() =>
       Promise.resolve(
         overviewFixture({
           state: 'empty',
-          totalPayable: null,
-          paidAmount: null,
-          outstandingAmount: null,
+          totalPayable: 0,
+          paidAmount: 0,
+          outstandingAmount: 0,
           paidPercentage: null,
           invoiceCounts: { total: 0, paid: 0, partial: 0, unpaid: 0, zeroPayable: 0 },
         }),
       ),
     )
     renderCard()
-    await waitFor(() => expect(screen.getByText('No invoices this month')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('No invoices')).toBeTruthy())
     // The center is an em dash — no percentage is fabricated.
     expect(screen.getByText('—')).toBeTruthy()
     expect(screen.queryByText('0%')).toBeNull()
     expect(screen.queryByText('100%')).toBeNull()
-    // No count blocks for an empty period.
-    expect(screen.queryByText('3 total')).toBeNull()
+    // The permanent count region stays mounted with the authoritative
+    // zeros (never a removed region, never fabricated counts).
+    expect(screen.getByText('0 total')).toBeTruthy()
+    expect(screen.getAllByText('0').length).toBeGreaterThanOrEqual(3)
+    // The settled label does not appear under the empty state's label.
+    expect(screen.queryByText('Collected')).toBeNull()
   })
 
   it('no payable amount: the neutral track states No payment required', async () => {
@@ -218,7 +223,7 @@ describe('PaymentOverviewCard — the settlement state matrix', () => {
     expect(screen.getByText('74.5%')).toBeTruthy()
   })
 
-  it('unavailable historical closing: the explicit unavailable state (no fabricated figures)', async () => {
+  it('unavailable historical closing: the permanent anatomy + the explicit unavailable notice (no fabricated figures)', async () => {
     fetchMock.mockImplementation(() =>
       Promise.resolve(
         overviewFixture({
@@ -232,18 +237,41 @@ describe('PaymentOverviewCard — the settlement state matrix', () => {
       ),
     )
     renderCard()
-    await waitFor(() => expect(screen.getByText('Historical closing data unavailable')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/Historical closing data unavailable/)).toBeTruthy())
     expect(screen.queryByText('75%')).toBeNull()
     expect(screen.queryByText('0%')).toBeNull()
+    // The permanent regions stay mounted: the neutral semicircle, the
+    // monetary rows, the count blocks and the Documents row.
+    expect(document.querySelector('svg[viewBox="0 0 200 104"]')).toBeTruthy()
+    expect(screen.getByText('Received')).toBeTruthy()
+    expect(screen.getByText('Outstanding')).toBeTruthy()
+    expect(screen.getByText('Documents')).toBeTruthy()
+    expect(screen.getByText('Paid')).toBeTruthy()
+    expect(screen.getByText('Partial')).toBeTruthy()
+    expect(screen.getByText('Unpaid')).toBeTruthy()
+    // Counts stay explicitly unavailable — the backend's zero-value
+    // shape is never presented as an established zero population.
+    expect(screen.queryByText('0 total')).toBeNull()
   })
 
-  it('a failed request renders the per-section error with Retry (never zero data)', async () => {
+  it('a failed request keeps the permanent anatomy: local error + Retry, neutral semicircle, no zero data', async () => {
     fetchMock.mockImplementation(() => Promise.reject(new Error('offline')))
     renderCard()
     await waitFor(() => expect(screen.getByText(/Couldn't load the payment overview/)).toBeTruthy())
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
     expect(screen.queryByText('0%')).toBeNull()
     expect(screen.queryByText('100%')).toBeNull()
+    // The permanent regions stay allocated through the failure — the
+    // card body is never replaced by a differently sized error surface.
+    expect(document.querySelector('svg[viewBox="0 0 200 104"]')).toBeTruthy()
+    expect(screen.getByText('Received')).toBeTruthy()
+    expect(screen.getByText('Outstanding')).toBeTruthy()
+    expect(screen.getByText('Documents')).toBeTruthy()
+    expect(screen.getByText('Paid')).toBeTruthy()
+    expect(screen.getByText('Partial')).toBeTruthy()
+    expect(screen.getByText('Unpaid')).toBeTruthy()
+    // Unknown figures stay explicit unavailable placeholders.
+    expect(screen.queryByText('0 total')).toBeNull()
   })
 
   it('two instances never share a gradient id (no duplicate SVG ids)', async () => {
@@ -293,5 +321,75 @@ describe('PaymentOverviewCard — tiny positive settlement geometry', () => {
     renderCard()
     await waitFor(() => expect(screen.getByText('99.99%')).toBeTruthy())
     expect(document.querySelectorAll('svg[viewBox="0 0 200 104"] path').length).toBe(2)
+  })
+})
+
+describe('PaymentOverviewCard — the permanent structure contract', () => {
+  it('renders its complete anatomy while deferred/loading: no request yet, no fabricated values', async () => {
+    // The request never resolves — the card stays in its pending state.
+    fetchMock.mockImplementation(() => new Promise(() => {}))
+    renderCard()
+    // The permanent structure is fully mounted from the first frame.
+    expect(screen.getByText('Payment Overview')).toBeTruthy()
+    expect(screen.getAllByRole('tab', { name: 'Sales' }).length).toBe(1)
+    expect(screen.getAllByRole('tab', { name: 'Purchases' }).length).toBe(1)
+    expect(document.querySelector('svg[viewBox="0 0 200 104"]')).toBeTruthy()
+    expect(screen.getByText('Collected')).toBeTruthy()
+    expect(screen.getByText('Received')).toBeTruthy()
+    expect(screen.getByText('Outstanding')).toBeTruthy()
+    expect(screen.getByText('Documents')).toBeTruthy()
+    expect(screen.getByText('Paid')).toBeTruthy()
+    expect(screen.getByText('Partial')).toBeTruthy()
+    expect(screen.getByText('Unpaid')).toBeTruthy()
+    // No percentage, no amounts and no counts are fabricated while the
+    // dataset is unknown — the em dash is the only center value.
+    expect(screen.queryByText('0%')).toBeNull()
+    expect(screen.queryByText('0 total')).toBeNull()
+    expect(screen.queryByText('Rs.')).toBeNull()
+  })
+
+  it('an uncached tab switch keeps the anatomy with placeholders — never the previous tab under the new label', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (String(url).includes('kind=purchases')) return new Promise(() => {})
+      return Promise.resolve(overviewFixture())
+    })
+    renderCard()
+    await waitFor(() => expect(screen.getByText('75%')).toBeTruthy())
+    fireEvent.click(screen.getByRole('tab', { name: 'Purchases' }))
+    // The Purchases label takes the settled wording immediately…
+    await waitFor(() => expect(screen.getByText('Settled')).toBeTruthy())
+    // "Paid" names the balanced figure and the count block for the
+    // purchases kind.
+    expect(screen.getAllByText('Paid').length).toBe(2)
+    // …but the previous Sales figures never render under it: the unknown
+    // percentage/amounts/counts are placeholders, not 75%/1500/3.
+    expect(screen.queryByText('75%')).toBeNull()
+    expect(screen.queryByText('3 total')).toBeNull()
+    expect(document.querySelector('svg[viewBox="0 0 200 104"]')).toBeTruthy()
+    expect(screen.getByText('Documents')).toBeTruthy()
+  })
+
+  it('a failed refresh keeps the cached data presented and states the failure with its Retry', async () => {
+    let failRefresh = false
+    fetchMock.mockImplementation(() => {
+      if (failRefresh) return Promise.reject(new Error('offline'))
+      return Promise.resolve(overviewFixture())
+    })
+    const { queryClient } = renderCard()
+    await waitFor(() => expect(screen.getByText('75%')).toBeTruthy())
+    // The cached data stays mounted and visible after the failed refresh.
+    failRefresh = true
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['analytics', 'dashboard'] })
+    })
+    await waitFor(() => expect(screen.getByText('Update failed · Retry')).toBeTruthy())
+    expect(screen.getByText('75%')).toBeTruthy()
+    expect(screen.getByText('3 total')).toBeTruthy()
+    // The header Retry re-runs the section's request; the cached data is
+    // presented throughout the retry (never a full-body skeleton).
+    failRefresh = false
+    fireEvent.click(screen.getByRole('button', { name: 'Update failed · Retry' }))
+    await waitFor(() => expect(screen.queryByText('Update failed · Retry')).toBeNull())
+    expect(screen.getByText('75%')).toBeTruthy()
   })
 })

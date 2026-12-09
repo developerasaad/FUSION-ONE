@@ -307,9 +307,10 @@ describe('DashboardPage — rendering contract', () => {
     for (const label of ['Sales', 'Purchases', 'Receivables', 'Payables']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0)
     }
-    // The period captions come from the selected intent — the two activity
-    // cards carry it beside the period selector's own tab label (3 total).
-    expect(screen.getAllByText('Financial Year').length).toBe(3)
+    // The period captions come from the selected intent: the two activity
+    // cards carry it beside the period selector's own tab label, and the
+    // Payment Overview context row states the same period basis (4 total).
+    expect(screen.getAllByText('Financial Year').length).toBe(4)
     // …and the position cards state their basis (DASH-01 regression).
     expect(screen.getAllByText('Outstanding now · Across financial years').length).toBe(2)
     // Phone counts are the period's actual device count with the card's
@@ -360,6 +361,22 @@ describe('DashboardPage — rendering contract', () => {
     expect(screen.getByRole('link', { name: /SAL-2027-28-0001/ })).toBeTruthy()
   })
 
+  it('Recent Activity keeps its FIVE-slot allocation when fewer records exist (pad slots)', async () => {
+    // recentActivityFixture returns ONE record — the list region must
+    // reserve its five-record presentation: 1 record row + 4 pad slots.
+    await renderLoaded()
+    await waitFor(() => expect(screen.getByText('SAL-2027-28-0001')).toBeTruthy())
+    const card = screen.getByText('Recent Activity').closest('.bg-white')!
+    const recordRows = [...card.querySelectorAll('a')].filter((a) => a.className.includes('h-14'))
+    // Record rows are anchors; the pad slots are the trailing h-14 divs
+    // inside the aria-hidden region (blank space, not fake rows).
+    const padSlots = [...card.querySelectorAll('div.h-14')]
+    expect(recordRows.length).toBe(1)
+    expect(padSlots.length).toBe(4)
+    // The one record is a REAL row (never an invented transaction);
+    // loading renders five skeletons, never five fake records.
+  })
+
   it('renders the read-only pair for a closed FY echo (historical mode)', async () => {
     fetchMock.mockImplementation((url: string) => {
       if (url.includes('section=summary')) {
@@ -389,17 +406,26 @@ describe('DashboardPage — rendering contract', () => {
 })
 
 describe('DashboardPage — failure states (never zero financial data)', () => {
-  it('renders a per-section error with Retry when the summary request fails', async () => {
+  it('renders the per-section summary error with ONE Retry while the four-card grid stays fully mounted', async () => {
     fetchMock.mockImplementation((url: string) => {
       if (url.includes('section=summary')) return Promise.reject(new Error('offline'))
       return fetchSummary(url)
     })
     renderPage()
     await waitFor(() => expect(screen.getByText(/Couldn't load the summary/)).toBeTruthy())
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+    // ONE shared Retry for the one summary request — never four duplicate
+    // retries (the cards share a single request).
+    expect(screen.getAllByRole('button', { name: 'Retry' }).length).toBe(1)
+    // The four headline cards stay fully mounted through the failure —
+    // the grid is never replaced by a differently sized error card.
+    for (const label of ['Sales', 'Purchases', 'Receivables', 'Payables']) {
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0)
+    }
+    expect(screen.getByText('Phones sold')).toBeTruthy()
+    expect(screen.getByText('Outstanding invoices')).toBeTruthy()
     // DASH-02: a failed first request never renders as zero financial
-    // data — no money values render at all (the card grid is replaced by
-    // the error presentation, not filled with ₹0 figures).
+    // data — no money values render at all (unavailable placeholders,
+    // not fabricated ₹0 figures).
     expect(screen.queryByText('Rs.')).toBeNull()
     expect(screen.queryByText(/^0$/)).toBeNull()
   })
@@ -416,5 +442,118 @@ describe('DashboardPage — failure states (never zero financial data)', () => {
     // The other sections still loaded their real data.
     expect(screen.getByText('Business Activity')).toBeTruthy()
     expect(screen.getByText('SAL-2027-28-0001')).toBeTruthy()
+  })
+})
+
+describe('DashboardPage — the permanent structural contract', () => {
+  it('renders the COMPLETE dashboard structure from the first frame (deferred, nothing loaded)', async () => {
+    // No section resolves — the page stays fully pending. The permanent
+    // structure must already exist: every heading, control, divider,
+    // chart frame, count region and list region occupies its position
+    // before any data arrives.
+    fetchMock.mockImplementation(() => new Promise(() => {}))
+    renderPage()
+
+    // Page header + period selector.
+    expect(screen.getByText('Overview')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'This Month' })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Financial Year' })).toBeTruthy()
+
+    // The four headline cards with their permanent regions.
+    for (const label of ['Sales', 'Purchases', 'Receivables', 'Payables']) {
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0)
+    }
+    expect(screen.getAllByText('Today').length).toBe(2)
+
+    // The Business Activity chart frame: the permanent SVG plot with its
+    // 4 gridlines + baseline, its legend and its totals footer.
+    const chart = document.querySelector('svg[viewBox="0 0 640 220"]')
+    expect(chart).toBeTruthy()
+    expect(chart!.querySelectorAll('line').length).toBe(5)
+    expect(screen.getByText('Sales & Purchases')).toBeTruthy()
+    expect(screen.getByRole('tablist', { name: 'Business activity view' })).toBeTruthy()
+    expect(screen.getByText('Sales:')).toBeTruthy()
+    expect(screen.getByText('Purchases:')).toBeTruthy()
+
+    // The Payment Overview permanent anatomy: tabs, semicircle, rows,
+    // count blocks.
+    expect(screen.getByRole('tablist', { name: 'Payment overview selection' })).toBeTruthy()
+    expect(document.querySelector('svg[viewBox="0 0 200 104"]')).toBeTruthy()
+    expect(screen.getByText('Received')).toBeTruthy()
+    expect(screen.getByText('Outstanding')).toBeTruthy()
+    expect(screen.getByText('Documents')).toBeTruthy()
+    expect(screen.getAllByText('Paid').length).toBe(1)
+    expect(screen.getByText('Partial')).toBeTruthy()
+    expect(screen.getByText('Unpaid')).toBeTruthy()
+
+    // Stock Overview's permanent tiles and composition region.
+    expect(screen.getByText('Stock Overview')).toBeTruthy()
+    expect(screen.getByText('In Stock')).toBeTruthy()
+    expect(screen.getByText('Cost Value')).toBeTruthy()
+    expect(screen.getByText('Selling Value')).toBeTruthy()
+    expect(screen.getByText('Potential Margin')).toBeTruthy()
+    expect(screen.getByText(/Regular/)).toBeTruthy()
+    expect(screen.getByText(/Trade-in/)).toBeTruthy()
+
+    // Recent Activity's five-slot region (loading placeholders).
+    expect(screen.getByText('Recent Activity')).toBeTruthy()
+    const skeletons = document.querySelectorAll('.skeleton-bar')
+    expect(skeletons.length).toBeGreaterThanOrEqual(5)
+
+    // Nothing fabricated anywhere: no money, no percentages, no counts.
+    expect(screen.queryByText('Rs.')).toBeNull()
+    expect(screen.queryByText('0%')).toBeNull()
+    expect(screen.queryByText('0 total')).toBeNull()
+  })
+})
+
+describe('Stock Overview — null-value truthfulness (request failure vs resolved-null)', () => {
+  it('a FAILED request renders neutral unavailable placeholders — never "Not recorded at closing"', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes('section=stock')) return Promise.reject(new Error('offline'))
+      return fetchSummary(url)
+    })
+    renderPage()
+    await waitFor(() => expect(screen.getByText(/FY 2027-28/)).toBeTruthy())
+    act(() => setIOVisibility(true))
+    await waitFor(() => expect(screen.getByText(/Couldn't load the stock overview/)).toBeTruthy())
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+    // The request never resolved — the tiles must NOT assert anything about
+    // a closing record (that statement is only truthful for a resolved
+    // response that established the field as unrecorded).
+    expect(screen.queryByText('Not recorded at closing')).toBeNull()
+    // No fabricated money inside the STOCK card under its failed request
+    // (other sections loaded their own real data and keep it).
+    const stockCard = screen.getByText('Stock Overview').closest('.bg-white')!
+    expect(stockCard.textContent).not.toContain('Rs.')
+    // The four tiles stay permanently mounted.
+    for (const label of ['In Stock', 'Cost Value', 'Selling Value', 'Potential Margin']) {
+      expect(screen.getByText(label)).toBeTruthy()
+    }
+  })
+
+  it('a RESOLVED response with null historical fields states "Not recorded at closing" truthfully', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes('section=stock')) {
+        // A closed year's snapshot: the closing record carries no listed
+        // selling prices — those figures are null by contract.
+        return Promise.resolve({
+          ...stockFixture(),
+          basis: 'closing',
+          sellingValue: null,
+          potentialMargin: null,
+        })
+      }
+      return fetchSummary(url)
+    })
+    renderPage()
+    await waitFor(() => expect(screen.getByText(/FY 2027-28/)).toBeTruthy())
+    act(() => setIOVisibility(true))
+    // The resolved-null figures state their truth: not recorded at closing.
+    await waitFor(() => expect(screen.getAllByText('Not recorded at closing').length).toBe(2))
+    // The recorded closing value renders with its basis caption (en-IN
+    // grouping: one lakh reads "1,00,000").
+    expect(screen.getByText('recorded closing value')).toBeTruthy()
+    expect(screen.getByText(/1,00,000/)).toBeTruthy()
   })
 })

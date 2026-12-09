@@ -177,9 +177,7 @@ describe('the Payment Overview header', () => {
 
 describe('the Business Activity header (the shared contract, wider card)', () => {
   it('title left, selector flush right via ml-auto, zero-footprint indicator, one control', () => {
-    render(
-      <BusinessActivityCard fy={null} period="fy" isHistorical={false} onSwitchPeriod={() => {}} />,
-    )
+    render(<BusinessActivityCard fy={null} period="fy" />)
     const title = screen.getByText('Business Activity')
     const headerRow = title.closest('div')!.parentElement!
     const group = [...headerRow.children][1] as HTMLElement

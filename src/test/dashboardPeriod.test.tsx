@@ -57,8 +57,19 @@ function summaryFixture(): DashboardSummary {
 }
 
 /** An all-zero business activity response (the empty-period contract:
- *  the backend's authoritative series metadata says zero everywhere). */
+ *  the backend's authoritative series metadata says zero everywhere, with
+ *  the VIEW-APPROPRIATE series identities). */
 function emptyBusinessFixture(view: string): DashboardBusinessActivity {
+  const series =
+    view === 'payments'
+      ? [
+          { key: 'received', label: 'Received', total: 0, values: [0, 0, 0] },
+          { key: 'paid_out', label: 'Paid out', total: 0, values: [0, 0, 0] },
+        ]
+      : [
+          { key: 'sales', label: 'Sales', total: 0, values: [0, 0, 0] },
+          { key: 'purchases', label: 'Purchases', total: 0, values: [0, 0, 0] },
+        ]
   return {
     fy: OPEN_FY_ECHO,
     today: '2027-06-12',
@@ -69,10 +80,7 @@ function emptyBusinessFixture(view: string): DashboardBusinessActivity {
     granularity: 'daily',
     bucketIds: ['2027-06-01', '2027-06-02', '2027-06-03'],
     points: ['1 Jun 2027', '2 Jun 2027', '3 Jun 2027'],
-    series: [
-      { key: 'sales', label: 'Sales', total: 0, values: [0, 0, 0] },
-      { key: 'purchases', label: 'Purchases', total: 0, values: [0, 0, 0] },
-    ],
+    series: series as DashboardBusinessActivity['series'],
   }
 }
 
@@ -203,25 +211,30 @@ describe('DashboardPage — the period contract', () => {
     expect(screen.getByText('No sales or purchases this month.')).toBeTruthy()
   })
 
-  it('the empty This Month state offers View Financial Year, which updates the SHARED period selection', async () => {
+  it('the empty This Month state keeps the chart structure and NEVER offers a duplicate period switch', async () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('Overview')).toBeTruthy())
     act(() => setIOVisibility(true))
     // Default FY: no switch action (Financial Year is already selected).
     expect(screen.queryByRole('button', { name: 'View Financial Year' })).toBeNull()
     fireEvent.click(screen.getByRole('tab', { name: 'This Month' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'View Financial Year' })).toBeTruthy())
-    fireEvent.click(screen.getByRole('button', { name: 'View Financial Year' }))
-    // The shared selection switched to the financial year — the tab itself,
-    // not a local state (the selector reflects it immediately).
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Financial Year', selected: true })).toBeTruthy())
-    // The fy workload was requested through the page's shared selection.
-    expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('period=fy'))).toBe(true)
-    // The action disappears once Financial Year is the selection.
+    await waitFor(() =>
+      expect(screen.getByText('No sales or purchases this month.')).toBeTruthy(),
+    )
+    // The empty state renders the full chart structure — grid, timeline,
+    // legend, authoritative zero totals — and NO duplicate switch action:
+    // the global period selector already provides that functionality.
     expect(screen.queryByRole('button', { name: 'View Financial Year' })).toBeNull()
+    expect(screen.getByRole('tab', { name: 'This Month', selected: true })).toBeTruthy()
+    expect(document.querySelector('svg[viewBox="0 0 640 220"]')).toBeTruthy()
+    expect(screen.getByText('Sales:')).toBeTruthy()
+    expect(screen.getByText('Purchases:')).toBeTruthy()
+    // The authoritative zero totals are shown (never fabricated while
+    // loading, established zeros once the all-zero response resolves).
+    expect(screen.getAllByText('0.00 Rs.').length).toBe(2)
   })
 
-  it('the empty Payments view names the payments basis; the switch action is unaffected by the tab', async () => {
+  it('the empty Payments view names the payments basis; the business wording returns when switched back', async () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('Overview')).toBeTruthy())
     act(() => setIOVisibility(true))
