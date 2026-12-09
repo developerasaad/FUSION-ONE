@@ -20,6 +20,12 @@
  * enqueue (the object's own job rows) and once at the terminal state (the
  * affected messaging families; alerts only when a failure changed them) —
  * never per transient transition.
+ *
+ * Unified application milestone 2 (batch 5b): the SSE event payload type,
+ * the terminal-state classification and the product-level outcome vocabulary
+ * live in @fusion-one/core (domains/messaging/contracts.ts) — consumed here
+ * through the path-stable platform adapters (job-stream.ts /
+ * whatsappErrors.ts), so this hook's behavior is unchanged.
  */
 import { useCallback, useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'

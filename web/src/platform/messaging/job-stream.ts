@@ -3,7 +3,7 @@
 
 /**
  * Message job observation over Server-Sent Events — the ONE browser-side
- * SSE consumer.
+ * SSE consumer (WEB PLATFORM ADAPTER).
  *
  * A surface that just created (or reused) a durable manual-send job opens
  * this stream and receives the job's terminal outcome as asynchronous
@@ -25,37 +25,23 @@
  *   - rejected connections (401/403/404/503) fail the EventSource: the
  *     browser fires `error` once with readyState CLOSED and does not retry.
  *
+ * Unified application milestone 2 (batch 5b): the SSE event payload type
+ * (MessageJobStreamEvent) and the terminal-state classification
+ * (isTerminalJobStatus) live in @fusion-one/core (domains/messaging/
+ * contracts.ts) and are re-exported here for path stability; this module
+ * keeps ALL stream mechanics — the EventSource wiring, the frame parsing
+ * and the connection-error policy.
+ *
  * Nothing here touches TanStack Query: callers decide what a terminal
  * outcome means for their caches and toasts.
  */
 import { apiUrl } from '@/platform/api/config'
-import type { MessageJobStatus } from './types'
+import { isTerminalJobStatus, messageJobStreamPath } from '@fusion-one/core'
+import type { MessageJobStreamEvent } from '@fusion-one/core'
 
-/** One `status` event frame from the job observation stream. */
-export interface MessageJobStreamEvent {
-  jobId: string
-  status: MessageJobStatus
-  /** Terminal failure detail (present on failed/ambiguous/cancelled). */
-  lastErrorCode?: string
-  lastErrorMessage?: string
-  /** The stable product-level outcome code — the normal-UI contract. */
-  productCode?: string
-  /** The backend-authored safe text for the outcome. */
-  productMessage?: string
-}
-
-/** The durable job statuses that end an observation. */
-const TERMINAL_STATUSES: ReadonlySet<MessageJobStatus> = new Set([
-  'succeeded',
-  'failed',
-  'cancelled',
-  'ambiguous',
-])
-
-/** Is this job status terminal (the observation finishes)? */
-export function isTerminalJobStatus(status: MessageJobStatus): boolean {
-  return TERMINAL_STATUSES.has(status)
-}
+// Stable re-exports (canonical definitions live in @fusion-one/core):
+export type { MessageJobStreamEvent } from '@fusion-one/core'
+export { isTerminalJobStatus } from '@fusion-one/core'
 
 export interface ObserveMessageJobHandlers {
   /** Called for every status frame (including the initial one). */
@@ -73,7 +59,7 @@ export interface ObserveMessageJobHandlers {
 
 /** The stream URL for a job (the same configured API base as every call). */
 function jobStreamUrl(jobId: string): string {
-  return apiUrl(`/api/message/jobs/${encodeURIComponent(jobId)}/stream`)
+  return apiUrl(messageJobStreamPath(jobId))
 }
 
 /**

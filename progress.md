@@ -901,3 +901,49 @@ VERIFIED (locally; remote CI after push below)
 - Batch 5b: analytics + messaging wire surfaces; then 5c:
   party-documents, reports, profile/settings remainders + deletion of
   the validation re-export shim after every consumer imports from core.
+
+### 2026-12-10 — Milestone 2 batch 5b: analytics + messaging wire surfaces in core; 5a delivery
+
+#### Status
+VERIFIED (locally + remote CI green at every revision)
+
+#### Delivery (SHAs and remote CI, recorded per §8)
+- `0a46e2e` — refactor(core): the session-lifecycle seam and dashboard
+  wire contracts — Web CI #8 success.
+
+#### Changes completed (batch 5b — analytics + messaging)
+- core/domains/analytics/contracts.ts: the complete analytics wire
+  surface — the period-request vocabulary, the CANONICAL request
+  identity with the corrected intent-not-metadata semantics preserved
+  (preset requests keep one identity regardless of resolved metadata;
+  custom boundaries genuinely enter the identity), the five tab
+  response wire types, register envelopes + controls, ANALYTICS_PATH +
+  path builders with the exact source query construction, the pure
+  period model (resolvePeriod, labels, URL codec).
+- core/domains/messaging/contracts.ts: the messaging wire surface —
+  overview/settings types, the durable job record family, the
+  terminal-state classification, the SSE payload TYPES (mechanics stay
+  web), friendlyWhatsAppMessage (the pure classification),
+  messageJobsPath + job detail/retry/cancel/stream paths, the seven
+  manual-send builders, reminder + payment-details identities.
+- 33 new contract tests (22 analytics incl. the identity semantics;
+  11 messaging).
+- Web bindings rewired: analytics {types,request,period,api}.ts are
+  bindings/re-exports over core; platform/messaging keeps ALL
+  EventSource/fetch mechanics with wire types + paths from core.
+  Documented stays: analytics fyLabel (name collision with the FY
+  domain's canonical label convention), friendlySendFailure (web
+  ApiError fold), the QR upload endpoint (settings batch), messaging
+  cache-key families (TanStack concern).
+
+#### Verification (coordinator re-executed)
+- typecheck 0 errors; test:core 20 files / 260 tests PASS (227 + 33);
+  test:web 58 files / 549 tests PASS unchanged (the analytics
+  request-identity and period suites green as-is); build:web PASS;
+  scope clean; zero web-test edits.
+
+#### Next actions
+- Batch 5c: party-documents, reports, the settings remainder
+  (business profile, payment details incl. the QR upload, messaging
+  automation) + deletion of the validation re-export shim after every
+  consumer imports from core directly.

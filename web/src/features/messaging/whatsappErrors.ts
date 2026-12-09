@@ -3,40 +3,26 @@
 
 /**
  * whatsappErrors — the friendly presentation of messaging outcomes
- * (P10 / Phase 5, mandate §35).
+ * (P10 / Phase 5, mandate §35) (WEB BINDING + RE-EXPORT).
  *
  * The BACKEND owns provider error interpretation: every failure surfaces
  * with a stable product-level code plus safe text (the job view's
  * `product_error` and the SSE terminal event's `productCode` /
- * `productMessage`). This module holds ONLY the presentation fallbacks for
- * those codes — no Meta error-code taxonomy lives in React, and raw
- * provider codes/subcodes/fbtrace ids never reach business UI. Technical
- * detail stays in server logs and Message History.
+ * `productMessage`). The product-code fallback vocabulary
+ * (friendlyWhatsAppMessage) lives in @fusion-one/core
+ * (domains/messaging/contracts.ts) and is re-exported here for path
+ * stability — no Meta error-code taxonomy lives in React, and raw provider
+ * codes/subcodes/fbtrace ids never reach business UI. Technical detail
+ * stays in server logs and Message History.
+ *
+ * friendlySendFailure deliberately stays HERE: it is the WEB ApiError fold
+ * — it reads the HTTP client's rejection shape (ApiError.code) that a
+ * manual send throws and folds it into the safe text. The core keeps only
+ * the platform-neutral code→text classification.
  */
+import { friendlyWhatsAppMessage } from '@fusion-one/core'
 
-/**
- * The friendly message for a product-level outcome code (the backend's own
- * safe text is preferred whenever present — this is the fallback vocabulary
- * and the single place that knows the product codes).
- */
-export function friendlyWhatsAppMessage(code: string | null | undefined): string {
-  switch (code) {
-    case 'WHATSAPP_TEMPLATE_UNAVAILABLE':
-      return 'WhatsApp sending is currently unavailable for this message.'
-    case 'WHATSAPP_UNDELIVERABLE':
-      return "This message couldn't be delivered to the recipient."
-    case 'WHATSAPP_DELIVERY_UNCLEAR':
-      return "We couldn't confirm whether the message was delivered. Check Message History before trying again."
-    case 'WHATSAPP_SEND_FAILED':
-      return "Couldn't send this message on WhatsApp. Please try again."
-    case 'PARTY_PHONE_MISSING':
-      return 'This party has no valid WhatsApp number.'
-    case 'REMINDER_NOT_ELIGIBLE':
-      return 'A reminder is not appropriate for this invoice right now.'
-    default:
-      return "Couldn't send this message on WhatsApp. Please try again."
-  }
-}
+export { friendlyWhatsAppMessage }
 
 /**
  * One safe failure message for a manual-send HTTP rejection: prefer the

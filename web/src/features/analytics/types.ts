@@ -3,30 +3,18 @@
 
 /**
  * Analytics domain types — the period model shared by the workspace filter,
- * the pages and the export dialog.
+ * the pages and the export dialog (WEB PATH-STABILITY RE-EXPORT).
  *
- * The business computation (folds, metrics, registers) lives server-side
- * behind the Go analytics endpoints; the tab response shapes are typed in
- * features/analytics/api.ts.
- */
-
-// ── Period model ────────────────────────────────────────────────────────────
-
-/** A resolved, FY-clamped inclusive business date range (YYYY-MM-DD). */
-export interface DateRange {
-  from: string
-  to: string
-}
-
-/**
- * The shared Analytics filter model (spec: ONE normalized filter/query model
- * reused by Overview, Sales, Money, Inventory and Purchase).
+ * The canonical period vocabulary (the intent-carrying request shapes) is
+ * defined in @fusion-one/core (domains/analytics/contracts.ts) and is
+ * re-exported here so existing consumer paths stay stable during the staged
+ * migration:
  *
- * `preset` records HOW the range was chosen; `from`/`to` are always the
- * authoritative resolved bounds (already clamped into the selected FY).
+ *   - `DateRange` / `AnalyticsPeriod` / `PeriodPreset` — the ONE shared
+ *     filter model every Analytics surface consumes;
+ *   - the business computation (folds, metrics, registers) lives
+ *     server-side behind the Go analytics endpoints; the tab response
+ *     shapes are typed in features/analytics/api.ts (also re-exported from
+ *     the core).
  */
-export type PeriodPreset = 'fy' | 'month' | 'quarter' | 'custom'
-
-export interface AnalyticsPeriod extends DateRange {
-  preset: PeriodPreset
-}
+export type { AnalyticsPeriod, DateRange, PeriodPreset } from '@fusion-one/core'

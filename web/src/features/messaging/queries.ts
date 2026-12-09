@@ -14,6 +14,12 @@
  * gated through the session context (user_type === 'owner') — the same
  * gating pattern the Settings page uses (reads disabled for regular users;
  * the owner-only ACTION surfaces are hidden in the components).
+ *
+ * Unified application milestone 2 (batch 5b): the messaging wire types and
+ * endpoint identities live in @fusion-one/core (domains/messaging/
+ * contracts.ts); the platform modules re-export them for path stability and
+ * keep ALL fetch mechanics. This module keeps the TanStack hooks and the
+ * messaging cache-key families.
  */
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSession } from '@/components/providers/SessionProvider'

@@ -3,20 +3,44 @@
 
 /**
  * Authenticated HTTP client for the FUSION ONE Message System API
- * (/api/message/*).
+ * (/api/message/*) (WEB PLATFORM BINDING).
  *
  * Every call rides the ONE cookie-session API client (apiFetch): the
  * `fusion_session` cookie authenticates (HttpOnly, same-origin — the browser
  * attaches it automatically) and errors surface the canonical envelope as
- * ApiError. This module is the ONLY place that knows the Message System's
- * HTTP paths.
+ * ApiError. This module is the ONLY place that KNOWS the Message System's
+ * HTTP mechanics; the endpoint identities + path builders and every wire
+ * type live in @fusion-one/core (domains/messaging/contracts.ts — unified
+ * application milestone 2, batch 5b), re-exported here so existing consumer
+ * paths (`api.MessageJobRow`, the MessageJobsQuery filter shape) stay
+ * stable during the staged migration.
  */
 import { apiFetch } from '@/platform/api/client'
+import {
+  MESSAGE_INTEGRATION_SYNC_PATH,
+  MESSAGE_OVERVIEW_PATH,
+  MESSAGE_PAYMENT_DETAILS_PATH,
+  MESSAGE_PAYMENT_DETAILS_SEND_PATH,
+  MESSAGE_SETTINGS_PATH,
+  messageJobCancelPath,
+  messageJobPath,
+  messageJobRetryPath,
+  messageJobsPath,
+  messagePaymentInReceiptSendPath,
+  messagePaymentOutReceiptSendPath,
+  messageProformaInvoiceSendPath,
+  messagePurchaseInvoiceSendPath,
+  messagePurchaseStatementSendPath,
+  messageSaleInvoiceSendPath,
+  messageSaleStatementSendPath,
+  reminderConfigPath,
+  reminderSendNowPath,
+} from '@fusion-one/core'
 import type {
   IntegrationSyncResult,
   MessageDelivery,
-  MessageJob,
-  MessageJobStatus,
+  MessageJobRow,
+  MessageJobsQuery,
   MessageSendOutcome,
   MessageSettings,
   MessageSettingsPatch,
@@ -28,8 +52,9 @@ import type {
   ReminderUpsertResult,
 } from './types'
 
-/** One message_jobs row as the list endpoints return it (no deliveries). */
-export type MessageJobRow = Omit<MessageJob, 'deliveries'>
+// Stable re-exports (canonical definitions live in @fusion-one/core,
+// re-exported through the platform wire-contract module):
+export type { MessageJobRow, MessageJobsQuery } from './types'
 
 /** One authenticated JSON request. GETs are bounded (8s); writes use the
  *  API client's defaults (30s). */
@@ -49,20 +74,20 @@ function request<T>(
 
 /** GET /api/message/overview — integration + job health. */
 export function fetchMessagingOverview(signal?: AbortSignal): Promise<MessagingOverview> {
-  return request<MessagingOverview>('/api/message/overview', { signal })
+  return request<MessagingOverview>(MESSAGE_OVERVIEW_PATH, { signal })
 }
 
 /** GET /api/message/settings — the five automatic-sending switches (the
  *  backend answers the singleton with false defaults when unconfigured). */
 export function fetchMessageSettings(signal?: AbortSignal): Promise<{ settings: MessageSettings }> {
-  return request<{ settings: MessageSettings }>('/api/message/settings', { signal })
+  return request<{ settings: MessageSettings }>(MESSAGE_SETTINGS_PATH, { signal })
 }
 
 /** PUT /api/message/settings (OWNER ONLY) — partial switch update. */
 export function putMessageSettings(
   patch: MessageSettingsPatch,
 ): Promise<{ settings: MessageSettings }> {
-  return request<{ settings: MessageSettings }>('/api/message/settings', {
+  return request<{ settings: MessageSettings }>(MESSAGE_SETTINGS_PATH, {
     method: 'PUT',
     body: patch,
   })
@@ -74,7 +99,7 @@ export function retryMessageJob(jobId: string): Promise<{
   jobId: string
   status: string
 }> {
-  return request(`/api/message/jobs/${jobId}/retry`, { method: 'POST', body: { confirm: true } })
+  return request(messageJobRetryPath(jobId), { method: 'POST', body: { confirm: true } })
 }
 
 /** POST /api/message/jobs/:jobId/cancel — pending jobs only. */
@@ -83,23 +108,10 @@ export function cancelMessageJob(jobId: string): Promise<{
   jobId: string
   status: string
 }> {
-  return request(`/api/message/jobs/${jobId}/cancel`, { method: 'POST', body: {} })
+  return request(messageJobCancelPath(jobId), { method: 'POST', body: {} })
 }
 
 // ─── Jobs / history (read models) ────────────────────────────────────────────
-
-/** The list-endpoint filter (GET /api/message/jobs). */
-export interface MessageJobsQuery {
-  /** Comma-separated status set (absent = all statuses). */
-  statuses?: readonly MessageJobStatus[]
-  /** Keyset cursor: only jobs created strictly before this ISO timestamp. */
-  before?: string
-  /** Page size (1–200). */
-  limit?: number
-  /** Business-object filter — sets the `{refType}_id` query parameter. */
-  refType?: 'sale' | 'purchase' | 'proforma' | 'payment_in' | 'payment_out'
-  refId?: string
-}
 
 /** GET /api/message/jobs — the keyset-paginated history list (created_at
  *  DESC, rows carry no deliveries). */
@@ -107,21 +119,7 @@ export function fetchMessageJobs(
   query: MessageJobsQuery = {},
   signal?: AbortSignal,
 ): Promise<{ jobs: MessageJobRow[] }> {
-  const params = new URLSearchParams()
-  if (query.statuses && query.statuses.length > 0) {
-    params.set('statuses', query.statuses.join(','))
-  }
-  if (query.before) {
-    params.set('before', query.before)
-  }
-  if (query.limit !== undefined) {
-    params.set('limit', String(query.limit))
-  }
-  if (query.refType && query.refId) {
-    params.set(`${query.refType}_id`, query.refId)
-  }
-  const qs = params.toString()
-  return request<{ jobs: MessageJobRow[] }>(`/api/message/jobs${qs ? `?${qs}` : ''}`, { signal })
+  return request<{ jobs: MessageJobRow[] }>(messageJobsPath(query), { signal })
 }
 
 /** GET /api/message/jobs/:jobId — one job row + its delivery attempts
@@ -130,29 +128,29 @@ export function fetchMessageJob(jobId: string, signal?: AbortSignal): Promise<{
   job: MessageJobRow | null
   deliveries: MessageDelivery[]
 }> {
-  return request(`/api/message/jobs/${jobId}`, { signal })
+  return request(messageJobPath(jobId), { signal })
 }
 
 // ─── Manual sends (durable intent + transactional wake-up; never inline Meta) ──
 
 /** POST /api/message/send/sale/:saleId */
 export function sendSaleInvoice(saleId: string): Promise<MessageSendOutcome> {
-  return request(`/api/message/send/sale/${saleId}`, { method: 'POST', body: {} })
+  return request(messageSaleInvoiceSendPath(saleId), { method: 'POST', body: {} })
 }
 
 /** POST /api/message/send/purchase/:purchaseId */
 export function sendPurchaseInvoice(purchaseId: string): Promise<MessageSendOutcome> {
-  return request(`/api/message/send/purchase/${purchaseId}`, { method: 'POST', body: {} })
+  return request(messagePurchaseInvoiceSendPath(purchaseId), { method: 'POST', body: {} })
 }
 
 /** POST /api/message/send/proforma/:proformaId */
 export function sendProformaInvoice(proformaId: string): Promise<MessageSendOutcome> {
-  return request(`/api/message/send/proforma/${proformaId}`, { method: 'POST', body: {} })
+  return request(messageProformaInvoiceSendPath(proformaId), { method: 'POST', body: {} })
 }
 
 /** POST /api/message/send/payment-in/:paymentId/receipt */
 export function sendPaymentInReceipt(paymentId: string): Promise<MessageSendOutcome> {
-  return request(`/api/message/send/payment-in/${paymentId}/receipt`, {
+  return request(messagePaymentInReceiptSendPath(paymentId), {
     method: 'POST',
     body: {},
   })
@@ -160,7 +158,7 @@ export function sendPaymentInReceipt(paymentId: string): Promise<MessageSendOutc
 
 /** POST /api/message/send/payment-out/:paymentId/receipt */
 export function sendPaymentOutReceipt(paymentId: string): Promise<MessageSendOutcome> {
-  return request(`/api/message/send/payment-out/${paymentId}/receipt`, {
+  return request(messagePaymentOutReceiptSendPath(paymentId), {
     method: 'POST',
     body: {},
   })
@@ -168,12 +166,12 @@ export function sendPaymentOutReceipt(paymentId: string): Promise<MessageSendOut
 
 /** POST /api/message/send/sale/:saleId/statement */
 export function sendSaleStatement(saleId: string): Promise<MessageSendOutcome> {
-  return request(`/api/message/send/sale/${saleId}/statement`, { method: 'POST', body: {} })
+  return request(messageSaleStatementSendPath(saleId), { method: 'POST', body: {} })
 }
 
 /** POST /api/message/send/purchase/:purchaseId/statement */
 export function sendPurchaseStatement(purchaseId: string): Promise<MessageSendOutcome> {
-  return request(`/api/message/send/purchase/${purchaseId}/statement`, {
+  return request(messagePurchaseStatementSendPath(purchaseId), {
     method: 'POST',
     body: {},
   })
@@ -186,7 +184,7 @@ export function fetchReminderConfig(
   saleId: string,
   signal?: AbortSignal,
 ): Promise<{ config: ReminderConfig | null }> {
-  return request<{ config: ReminderConfig | null }>(`/api/message/reminder/${saleId}`, { signal })
+  return request<{ config: ReminderConfig | null }>(reminderConfigPath(saleId), { signal })
 }
 
 /** PUT /api/message/reminder/:saleId — create/update the reminder config. */
@@ -194,7 +192,7 @@ export function putReminderConfig(
   saleId: string,
   body: { enabled: boolean; frequencyDays: number; maxReminders: number },
 ): Promise<ReminderUpsertResult> {
-  return request<ReminderUpsertResult>(`/api/message/reminder/${saleId}`, {
+  return request<ReminderUpsertResult>(reminderConfigPath(saleId), {
     method: 'PUT',
     body,
   })
@@ -206,7 +204,7 @@ export function sendReminderNow(saleId: string): Promise<{
   jobId: string
   status: string
 }> {
-  return request(`/api/message/reminder/${saleId}/send-now`, { method: 'POST', body: {} })
+  return request(reminderSendNowPath(saleId), { method: 'POST', body: {} })
 }
 
 // ─── Payment details (owner only) ────────────────────────────────────────────
@@ -214,7 +212,7 @@ export function sendReminderNow(saleId: string): Promise<{
 /** GET /api/message/payment-details (OWNER) — the ONE UPI payment
  *  destination (UPI ID + QR) with a short-lived preview URL. */
 export function fetchPaymentDetails(signal?: AbortSignal): Promise<{ paymentDetails: PaymentDetails }> {
-  return request<{ paymentDetails: PaymentDetails }>('/api/message/payment-details', { signal })
+  return request<{ paymentDetails: PaymentDetails }>(MESSAGE_PAYMENT_DETAILS_PATH, { signal })
 }
 
 /** PUT /api/message/payment-details (OWNER) — atomic configuration save
@@ -223,7 +221,7 @@ export function fetchPaymentDetails(signal?: AbortSignal): Promise<{ paymentDeta
 export function updatePaymentDetails(
   patch: PaymentDetailsPatch,
 ): Promise<{ paymentDetails: PaymentDetails }> {
-  return request<{ paymentDetails: PaymentDetails }>('/api/message/payment-details', {
+  return request<{ paymentDetails: PaymentDetails }>(MESSAGE_PAYMENT_DETAILS_PATH, {
     method: 'PUT',
     body: patch,
   })
@@ -233,7 +231,7 @@ export function updatePaymentDetails(
  *  details" to a party; the backend owns the 24h suppression and the
  *  customer-service-window rule. */
 export function sendPaymentDetails(partyId: string): Promise<PaymentDetailsSendResult> {
-  return request<PaymentDetailsSendResult>('/api/message/payment-details/send', {
+  return request<PaymentDetailsSendResult>(MESSAGE_PAYMENT_DETAILS_SEND_PATH, {
     method: 'POST',
     body: { partyId },
   })
@@ -245,7 +243,7 @@ export function sendPaymentDetails(partyId: string): Promise<PaymentDetailsSendR
  *  health check that refreshes the integration telemetry rendered by the
  *  Overview card (GET /api/message/overview is the one status read). */
 export function syncIntegration(): Promise<IntegrationSyncResult> {
-  return request<IntegrationSyncResult>('/api/message/integration/whatsapp/sync', {
+  return request<IntegrationSyncResult>(MESSAGE_INTEGRATION_SYNC_PATH, {
     method: 'POST',
     body: {},
   })
