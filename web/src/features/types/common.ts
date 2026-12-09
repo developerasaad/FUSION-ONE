@@ -4,26 +4,23 @@
 /**
  * Common / shared primitive types used across multiple features.
  * These mirror the Go API's row shapes (which map the database rows).
+ *
+ * Unified application milestone 2: `FinancialYear`, `FinancialYearStatus`
+ * and `Store` moved to @fusion-one/core (domains/financial-year/contracts.ts
+ * and domains/store/contracts.ts). They are re-exported here so existing
+ * consumer import paths stay stable during the staged consumer migration;
+ * the canonical definitions live in the core.
  */
+
+// Canonical shared-core types (re-exported for path stability):
+export type { FinancialYear, FinancialYearStatus } from '@fusion-one/core'
+export type { Store } from '@fusion-one/core'
 
 /**
- * The three-state financial-year lifecycle (migration 0021):
- *  - 'upcoming': created in advance; not usable for ordinary transactions.
- *  - 'open': the single year authorized for ordinary transactions.
- *  - 'closed': finalized; read-only history (snapshot-backed).
+ * The three-state financial-year lifecycle (migration 0021) is defined in
+ * @fusion-one/core (domains/financial-year/contracts.ts) — see there for
+ * the authoritative 'upcoming' | 'open' | 'closed' vocabulary.
  */
-export type FinancialYearStatus = 'upcoming' | 'open' | 'closed'
-
-export interface FinancialYear {
-  id: string;
-  start_date: string;
-  end_date: string;
-  status: FinancialYearStatus;
-  /** Set when the year was closed (NULL for years closed before 0021). */
-  closed_at?: string | null;
-  /** The user who closed the year (NULL for legacy/synthesized closes). */
-  closed_by?: string | null;
-}
 
 export interface BankAccount {
   id: string;
@@ -35,21 +32,6 @@ export interface BankAccount {
 export interface PaymentMode {
   id: string;
   name: string;
-}
-
-export interface Store {
-  id?: string;
-  name?: string;
-  address?: string;
-  phone?: string;
-  email?: string;
-  website?: string;
-  gstin?: string;
-  logo_url?: string;
-  signature_url?: string;
-  active_financial_year_id?: string;
-  /** Store-level onboarding state (read by the access gate). */
-  onboarding_complete?: boolean;
 }
 
 export interface Party {

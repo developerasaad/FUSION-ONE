@@ -2,7 +2,7 @@
 // All rights reserved.
 
 /**
- * financial-year/api.ts — the FY LIST query + the shared FY-context echo types.
+ * financial-year/api.ts — the FY LIST query (WEB PLATFORM BINDING).
  *
  * Architecture: the FY list is NOT a normal-page prerequisite. It loads ONLY
  * where genuinely needed:
@@ -15,45 +15,32 @@
  * response, so the page knows what it is showing without a prior FY discovery
  * request.
  *
- * `FYContext` + `PageInfo` are the shared wire shapes every paginated list
- * response carries (`{ items, page, fy }`).
+ * Unified application milestone 2: the canonical wire types (FYContext,
+ * PageInfo, PaginatedResponse), the FinancialYear row type, the endpoint
+ * identity and fyLabel moved to @fusion-one/core (query/pagination.ts and
+ * domains/financial-year/contracts.ts). This module re-exports them so
+ * existing web consumer paths stay stable during the staged consumer
+ * migration; the hook below is the web query binding only.
  */
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/platform/api/client'
-import type { FinancialYear } from '@/features/types'
+import {
+  FINANCIAL_YEARS_KEY,
+  FINANCIAL_YEARS_PATH,
+  financialYearsFromBody,
+  fyLabel,
+  type FinancialYear,
+  type FinancialYearsResponse,
+} from '@fusion-one/core'
 
-/** The backend's resolved-FY echo (financialyear.FYContext wire shape).
- *  Every FY-scoped list/ read response carries this so the page can label
- *  what it is showing (and derive read-only mode) without a prior FY fetch. */
-export interface FYContext {
-  id: string
-  start_date: string
-  end_date: string
-  status: string
-  readOnly: boolean
-  /** True when this was the user's deliberate historical selection. */
-  explicit?: boolean
-  /** Human label e.g. "FY 2025–26". */
-  label?: string
-}
+// Stable re-exports (canonical definitions live in @fusion-one/core):
+export { fyLabel }
+export type { FYContext, PageInfo, PaginatedResponse } from '@fusion-one/core'
+export type { FinancialYear, FinancialYearStatus } from '@fusion-one/core'
 
-/** The backend's keyset pagination envelope (keyset.PageInfo wire shape). */
-export interface PageInfo {
-  next_cursor: string | null
-  has_more: boolean
-}
-
-/** The unified paginated list response shape: `{ items, page, fy }`.
- *  Every redesigned list endpoint returns this. */
-export interface PaginatedResponse<TItem> {
-  items: TItem[]
-  page: PageInfo
-  fy: FYContext
-}
-
-/** Query keys for the financial-year list. */
+/** Query keys for the financial-year list (the canonical key constant). */
 export const fyKeys = {
-  list: ['financial-years'] as const,
+  list: FINANCIAL_YEARS_KEY,
 }
 
 /**
@@ -71,19 +58,8 @@ export function useFinancialYears(enabled = true) {
     staleTime: 60 * 1000,
     enabled,
     queryFn: async ({ signal }) => {
-      const body = await apiFetch<{ financial_years: FinancialYear[] }>('/api/financial-years', { signal })
-      return (body.financial_years ?? []) as FinancialYear[]
+      const body = await apiFetch<FinancialYearsResponse>(FINANCIAL_YEARS_PATH, { signal })
+      return financialYearsFromBody(body) as FinancialYear[]
     },
   })
 }
-
-/** Format the FY label from start/end dates (matches the backend's label). */
-export function fyLabel(startDate: string, _endDate: string): string {
-  const s = new Date(startDate)
-  const sY = s.getUTCFullYear()
-  // Indian FY spans two calendar years; label as "FY 2025–26".
-  const next = (sY + 1) % 100
-  return `FY ${sY}–${String(next).padStart(2, '0')}`
-}
-
-export type { FinancialYear }

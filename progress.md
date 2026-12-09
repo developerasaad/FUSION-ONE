@@ -555,3 +555,134 @@ VERIFIED locally; remote delivery BLOCKED (B-1).
    canonical gate).
 5. Commit the migration; refresh repo.tar; request a valid GitHub credential
    from the operator to unblock push + remote CI verification (B-1).
+
+### 2026-12-10 — Sandbox recycle recovery: B-1 resolved, history reconciled
+onto the authentic remote, all four milestones pushed and CI-verified;
+Milestone 2 batch 3 (pagination + financial-year + store contracts)
+
+#### Status
+VERIFIED (remote CI green at every applicable revision)
+
+#### Starting revision
+Recovered tree = git archive of `ba93476` (the previous session's latest
+recorded checkpoint). The sandbox recycled again after the previous
+session close: the local clone, `.auth/` credentials and `.toolchain/`
+were gone; the original synthetic-history commit objects (`aeabf08`,
+`775fdf3`, `7b7ac39`, `60f70b7`, `ba93476`) were NOT recoverable — only
+the `repo.tar` tree survived.
+
+#### Changes completed (recovery and reconciliation)
+- B-1 RESOLVED: the operator supplied a new GitHub PAT (2026-12-10);
+  `.auth/` (askpass + token, chmod 700) recreated; `git ls-remote`,
+  clone, push and the Actions API all work. The remote URL stays
+  credential-free.
+- Reconciliation onto the AUTHENTIC remote history (no force-push, no
+  lost work, no overwritten remote changes): the authoritative remote
+  was cloned at `530a95e` (main == annotated tag v2.0.13 target) and the
+  four milestones were reconstructed as commits on top of it, each with
+  the recorded scope, content and commit message. Because the previous
+  session's history was a synthetic independent root (`aeabf08`), the
+  original SHAs could not be preserved as objects; the SHA mapping is
+  recorded below for provenance.
+- SHA mapping (original synthetic-history SHA → recreated authentic-history
+  SHA, same message, same content scope):
+  - `775fdf3` → `328798d` — refactor(repo): migrate the React and Tauri
+    application into the web workspace (305 paths, exactly as originally
+    recorded; bun.lock regenerated at exactly 868 packages).
+  - `7b7ac39` → `4873a44` — refactor(core): establish the shared
+    application core (packages/core).
+  - `60f70b7` → `797cb8d` — refactor(core): canonical HTTP request/error
+    contract (transport adapter split).
+  - `ba93476` → `4aa4fb7` — docs(progress): session close (the checkpoint
+    tree; the recreated commit's final tree is byte-identical to the
+    recovered repo.tar tree).
+- Reconstructed-milestone local verification re-executed at every step:
+  M1 typecheck 0 errors / Vitest 60 files 598 tests / production build /
+  ESLint exactly the pre-existing baseline (1 error + 31 warnings);
+  M2b1 typecheck web+core / core 2 files 50 tests / web 58 files 549
+  tests / build; M2b2 core 3 files 65 tests / web 58 files 549 tests /
+  build; checkpoint tree byte-identical to the recovered archive.
+- Backend diff vs `530a95e` verified EMPTY (server/ and database/
+  untouched by all four milestones).
+
+#### Remote CI verification (actual results, per revision)
+- `328798d` (M1): Web CI #1 success; Server CI #15 success — the FULL
+  canonical gate against CI's disposable LOCAL PostgreSQL, including the
+  two suites the sandbox had to exclude:
+  `internal/domain/authentication` ok 9.825s (plain) + ok 22.409s
+  (race), `internal/domain/sales` ok 0.733s (plain) + ok 1.984s (race);
+  baseline seed invariants all PASS; govulncheck v1.10.0 "No
+  vulnerabilities found"; final verdict "ALL CHECKS PASSED". The
+  previous session's documented exclusion is now superseded by real CI
+  evidence at the migrated-repository revision.
+- `4873a44` (M2b1): Web CI #2 success (the only applicable workflow —
+  no server/database/scripts paths changed).
+- `797cb8d` (M2b2): Web CI #3 success (Web CI only, same filter logic).
+- `4aa4fb7` (checkpoint): no applicable workflow (progress.md matches no
+  workflow path filter) — recorded as such, per §11.
+- Remote main advanced `530a95e → 328798d → 4873a44 → 797cb8d →
+  4aa4fb7`, all fast-forwards; tag v2.0.13 untouched.
+
+#### Changes completed (Milestone 2 batch 3 — canonical pagination +
+financial-year + store contracts)
+- packages/core/src/query/pagination.ts: the canonical pagination wire
+  contract — FYContext, PageInfo, PaginatedResponse<T> (moved verbatim
+  from web/src/features/financial-year/api.ts; the unified
+  `{ items, page, fy }` envelope every list endpoint returns).
+- packages/core/src/domains/financial-year/contracts.ts:
+  FinancialYearStatus + FinancialYear (moved from
+  web/src/features/types/common.ts), FINANCIAL_YEARS_PATH,
+  FinancialYearsResponse, fyLabel (moved verbatim from
+  financial-year/api.ts), financialYearsFromBody (the ONE canonical
+  `?? []` derivation).
+- packages/core/src/domains/store/contracts.ts: Store (moved from
+  types/common.ts), STORE_PATH, StoreResponse, storeFromBody (the ONE
+  canonical `?? null` derivation; ZERO record passes through unchanged).
+- Web consumers rewired with stable import paths (the staged-migration
+  model): features/financial-year/api.ts is now the web binding
+  (useFinancialYears via core path/derivation; canonical types
+  re-exported so the eight PaginatedResponse consumers keep their import
+  paths), features/types/common.ts re-exports FinancialYear/
+  FinancialYearStatus/Store from core, features/settings/api.ts (useStore)
+  binds STORE_PATH/storeFromBody/STORE_CURRENT_KEY from core.
+- core index exports the new modules; vitest include covers the new
+  contract tests.
+
+#### Architectural decisions
+- D-7: the per-domain extraction convention is `core/domains/<domain>/
+  contracts.ts` holding ONLY platform-neutral wire types, endpoint path
+  identities and pure response derivations; React hooks stay in each
+  application target's binding modules. Established with this batch;
+  subsequent domain batches follow it.
+- D-8: web keeps stable consumer import paths via re-export shims during
+  the staged migration (same model as the validation shim); shims are
+  deleted only after every consumer imports from core directly.
+
+#### Verification
+- typecheck:core 0 errors; typecheck:web 0 errors.
+- test:core: 5 files / 72 tests PASS (65 + 7 new contract tests:
+  financial-years path/label/derivation, store path/derivation/ZERO
+  record).
+- test:web: 58 files / 549 tests PASS (all consumer paths stable —
+  identical suite to the verified baseline).
+- build:web: production Vite build PASS (6.25s).
+
+#### Defects and blockers
+- NONE. B-1 is resolved; the pooler-hang exclusion record is superseded
+  by the green CI runs above (the sandbox-environment note itself remains
+  for future sandbox-side gates).
+
+#### Delivery
+- Milestone pushes recorded above (remote main at `4aa4fb7`).
+- The batch-3 commit is created immediately after this entry; its SHA and
+  push outcome are recorded in the next journal entry.
+
+#### Next actions
+- Milestone 2 batches 4–5: per-domain request contracts for the
+  transactional domains (sales, purchases, inventory, parties, payments,
+  accounts, proformas, exchange, users), then the platform-edge domains
+  (auth/session-lifecycle seam, dashboard, analytics, messaging,
+  documents, reports, profile/settings) with consumer rewiring off the
+  validation re-export shim.
+- Milestone 3: the Expo foundation inside /mobile (§29–30) once the core
+  domain surface is in place.
