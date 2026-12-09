@@ -485,8 +485,67 @@ VERIFIED (locally)
   batches, cross-device verification, independent review and the v2.1.0
   coordinated release.
 
+### 2026-12-10 — Session close: resulting SHAs recorded, state handed over
+
+#### Status
+COMPLETED for this session's scope; milestones 1 through 2(batch 2)
+VERIFIED locally; remote delivery BLOCKED (B-1).
+
+#### Delivery (resulting SHAs, recorded per §8)
+- Milestone 1: `775fdf3` — refactor(repo): migrate the React and Tauri
+  application into the web workspace.
+- Milestone 2 batch 1: `7b7ac39` — refactor(core): establish the shared
+  application core (packages/core).
+- Milestone 2 batch 2: `60f70b7` — refactor(core): canonical HTTP
+  request/error contract (transport adapter split).
+- Baseline: `aeabf08` (synthetic restoration of the v2.0.13 release tree —
+  to be reconciled against origin/main history before any push).
+- repo.tar refreshed at `60f70b7`; the sandbox persistence repo is
+  current.
+- Push attempts: FAILED (B-1). Reconciliation plan: once a valid PAT
+  exists, push the milestone commits one at a time
+  (`git push origin <sha>:main`), verifying remote CI at each revision.
+
+#### Verification status (consolidated)
+- Frontend: typecheck 0 errors (web + core); Vitest web 58 files / 549
+  tests + core 3 files / 65 tests PASS; production build PASS; ESLint
+  identical to the pre-existing baseline.
+- Backend: canonical gate checks 1–4 clean; 30/32 packages PASS under
+  BOTH the plain suite and the race detector; govulncheck v1.10.0 zero
+  findings; authentication + sales excluded (documented deterministic
+  sandbox pooler hang; CI re-gates both against its LOCAL postgres).
+- TEST environment: R2 credentials rotated to the operator's new pair and
+  live-verified; the deterministic TEST baseline reseeded through the
+  real application API (0 failures).
+
+#### Known defects and blockers
+- B-1 (HARD EXTERNAL BLOCKER): the operator-provided GitHub PAT is
+  invalid (HTTP 401) — push, remote CI verification and the v2.1.0 tag
+  release are BLOCKED until a valid credential is provided.
+- Environmental: authentication/sales Supabase session-pooler hang in
+  this sandbox class (documented, evidenced, unchanged backend code).
+- Pre-existing: messagingBack.test.tsx ESLint error (identical on the
+  v2.0.13 baseline).
+
 
 ## 10. Next concrete actions
+
+1. OPERATOR ACTION REQUIRED: provide a valid GitHub PAT (the current one
+   is rejected with 401 Bad credentials) so `git push origin <sha>:main`
+   can deliver `775fdf3` → `7b7ac39` → `60f70b7` with per-milestone remote
+   CI verification (web-ci on web/packages paths; server-ci on
+   server/database/scripts paths; desktop build-only dispatch optional).
+2. Milestone 2 continuation: move the per-domain request contracts
+   (features/*/api.ts) into core/domains/*, shared response types, the
+   session-lifecycle seam; rewire web consumers off the validation
+   re-export shim; request URL/body equivalence tests per §28.
+3. Milestone 3: establish the Expo application in /mobile (stable Expo
+   SDK, React Native Web, TanStack Query, react-native-svg), resolve the
+   authentication transport (§31–34), implement the approved shell and
+   representative slice (§35–43), rendered inspection at phone viewports.
+4. Then: the complete business-parity batches (§47–63), cross-device
+   verification (§77–83), independent review (§84), release v2.1.0 (§86–93),
+   final archive refresh and report (§94–96).
 
 1. Execute the /web migration (D-3) and workspace coordinator (D-1).
 2. Correct validate-release-ref.sh, desktop.yml; add web-ci.yml (D-5).
