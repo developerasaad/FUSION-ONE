@@ -40,7 +40,7 @@
  */
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { Tabs, useSegments } from 'expo-router'
+import { Redirect, Tabs, useSegments } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { AppHeader } from '@/components/AppHeader'
@@ -48,19 +48,53 @@ import { BottomNav } from '@/components/BottomNav'
 import { CreateFab } from '@/components/CreateFab'
 import { CreateSheet } from '@/components/CreateSheet'
 import { fabBottomOffset, isShellRoute } from '@/components/shell'
+import { useAccessRoute } from '@/platform/access'
 import { SURFACE_BACKGROUND } from '@/theme/tokens'
 
 export default function AppLayout() {
+  // HOOKS-FIRST DISCIPLINE (the gate contract, platform/access.ts): every
+  // hook below runs unconditionally BEFORE the access gate's early
+  // returns — the gate state can flip mid-flight (a 401 on any screen
+  // re-resolves access), and the hook order must be identical on every
+  // frame whatever the state becomes. The interrupted first attempt broke
+  // exactly this rule; this order is part of the fixed contract.
   const insets = useSafeAreaInsets()
   const segments = useSegments()
   // The shell-visibility contract (§36): a route renders the chrome IFF it
   // is a direct tab screen of this group. Editors and other pushed
   // surfaces declare themselves by route shape — one level deeper.
   const shellVisible = isShellRoute(segments)
-
+  const { state, profileComplete, destination } = useAccessRoute()
   const [createOpen, setCreateOpen] = useState(false)
   const openCreate = () => setCreateOpen(true)
   const closeCreate = () => setCreateOpen(false)
+
+  // THE ACCESS GATE (§33 — the mobile mirror of the web's RequireAppAccess,
+  // the defect fix this layout was missing): the protected group mounts
+  // ONLY for a READY, profile-complete session. Everything else routes by
+  // the one destination table — so:
+  //   - a deep link straight into ANY group route (a saved /sales, a
+  //     shared /parties/… URL) resolves the same gate — a saved profile
+  //     NEVER establishes authentication, and no protected screen mounts
+  //     for one frame without a live authorized session;
+  //   - an EXPIRED or REVOKED session (a mid-flight 401 anywhere publishes
+  //     session-expired; the provider re-resolves access, coalesced to ONE
+  //     recheck) lands at /login from wherever it died — and because the
+  //     group unmounts, the protected navigator state (the Tabs history)
+  //     is destroyed too, never resurrected for the next session;
+  //   - an authorized user missing their display_name completes their
+  //     profile FIRST (/profile-setup precedes the store wizard and every
+  //     application route — the web's post-auth gate order).
+  // LOADING renders nothing: the single session resolution must settle
+  // before any protected surface decides anything (no flash, no loop).
+  if (state === 'LOADING') return null
+  if (!(state === 'READY' && profileComplete)) {
+    // destination is never null here: LOADING already returned and the
+    // one owning state (READY + profileComplete) failed — the fallback is
+    // type-narrowing only, unreachable by the table's construction.
+    return <Redirect href={destination ?? '/login'} />
+  }
+
 
   return (
     <View style={styles.frame}>

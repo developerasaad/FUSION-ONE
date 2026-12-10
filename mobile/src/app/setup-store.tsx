@@ -11,18 +11,23 @@
  * deliberate functional-parity work of the business batches (the mandate's
  * §34 note). This screen explains exactly that, and offers Sign out.
  *
- * Access semantics (mirroring the web's RequireOwnerSetup guard, adapted
- * to this slice): an owner whose store is configured (READY) is routed to
- * the application; the unauthenticated visitor arriving from the login
- * stage-1 onboarding answer may also land here (§34's routing instruction)
- * and can reach the sign-in screen via Sign out. While the session is
- * resolving, nothing renders (no flash of the wrong surface).
+ * Access semantics (the mobile mirror of the web's RequireOwnerSetup
+ * guard, with the §34 mobile routing instruction preserved): the wizard's
+ * owner stays ONLY with a complete personal profile (OWNER_SETUP_REQUIRED
+ * + profileComplete — the profile gate precedes store onboarding exactly
+ * as on the web; an owner missing their display_name is routed to
+ * /profile-setup first), a configured store (READY) is routed to the
+ * application, and the unauthenticated visitor arriving from the login
+ * stage-1 onboarding answer may also land here (§34's routing
+ * instruction) and can reach the sign-in screen via Sign out. While the
+ * session is resolving, nothing renders (no flash of the wrong surface).
  */
 import { StyleSheet, Text, View } from 'react-native'
 import { Redirect } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Store } from 'lucide-react-native'
 
+import { useAccessRoute } from '@/platform/access'
 import { useSession } from '@/platform/session'
 import { Button } from '@/ui/Button'
 import { Card } from '@/ui/Card'
@@ -39,14 +44,22 @@ import {
 } from '@/theme/tokens'
 
 export default function SetupStoreScreen() {
-  const { state, signOut } = useSession()
+  const { state, profileComplete, destination } = useAccessRoute()
+  const { signOut } = useSession()
   const insets = useSafeAreaInsets()
 
-  // A configured store means the application: never keep the setup
-  // surface reachable for a READY session.
-  if (state === 'READY') return <Redirect href="/home" />
   // While resolving: no flash of either surface.
   if (state === 'LOADING') return null
+  // The wizard's owner stays only with a complete personal profile (the
+  // profile gate precedes store onboarding); §34's stage-1 onboarding
+  // answer may land an UNAUTHENTICATED visitor here (the honest surface).
+  const owns =
+    (state === 'OWNER_SETUP_REQUIRED' && profileComplete) || state === 'UNAUTHENTICATED'
+  if (!owns) {
+    // READY (store configured) and the profile-incomplete owner route by
+    // the one destination table (/home and /profile-setup respectively).
+    return <Redirect href={destination ?? '/home'} />
+  }
 
   return (
     <View

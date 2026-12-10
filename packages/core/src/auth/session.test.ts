@@ -25,7 +25,9 @@ import {
   SESSIONS_PATH,
   SESSION_PATH,
   SESSION_QUERY_KEY,
+  accessDestinationFor,
   createSessionRecheckGate,
+  isAuthorizedAccessState,
   profileCompleteFromPrincipal,
   resolveAccessState,
   sessionFromBody,
@@ -137,6 +139,38 @@ describe('auth session seam — the access-state truth table', () => {
     // while the machine already sees the server's answer.
     expect(state(false, OWNER_INCOMPLETE, true, true)).toBe('OWNER_SETUP_REQUIRED')
     expect(state(false, null, true, true)).toBe('UNAUTHENTICATED')
+  })
+})
+
+describe('auth session seam — the access-route destination table', () => {
+  it('LOADING stays put (null): nothing is decided yet — no surface reroutes mid-resolution', () => {
+    expect(accessDestinationFor('LOADING', true)).toBeNull()
+    expect(accessDestinationFor('LOADING', false)).toBeNull()
+  })
+
+  it('UNAUTHENTICATED routes to /login — the deep-link gate for every protected surface', () => {
+    expect(accessDestinationFor('UNAUTHENTICATED', true)).toBe('/login')
+    expect(accessDestinationFor('UNAUTHENTICATED', false)).toBe('/login')
+  })
+
+  it('the POST-AUTH profile gate precedes EVERY authorized destination (store wizard included)', () => {
+    // The order the mandate fixes: login → profile completion → store
+    // onboarding → application. An authorized user missing their
+    // display_name never reaches /home or /setup-store.
+    expect(accessDestinationFor('READY', false)).toBe('/profile-setup')
+    expect(accessDestinationFor('OWNER_SETUP_REQUIRED', false)).toBe('/profile-setup')
+  })
+
+  it('authorized + profileComplete routes by its access state', () => {
+    expect(accessDestinationFor('READY', true)).toBe('/home')
+    expect(accessDestinationFor('OWNER_SETUP_REQUIRED', true)).toBe('/setup-store')
+  })
+
+  it('isAuthorizedAccessState covers exactly READY and OWNER_SETUP_REQUIRED', () => {
+    expect(isAuthorizedAccessState('READY')).toBe(true)
+    expect(isAuthorizedAccessState('OWNER_SETUP_REQUIRED')).toBe(true)
+    expect(isAuthorizedAccessState('LOADING')).toBe(false)
+    expect(isAuthorizedAccessState('UNAUTHENTICATED')).toBe(false)
   })
 })
 

@@ -17,15 +17,17 @@
  * application (the mobile mirror of the web's RedirectIfAuthed + the
  * post-verify handover: the OTP screen publishes the freshly issued
  * principal, the session provider resolves the access state, and THIS
- * watcher navigates by it — one owner, no duplicate navigation). While
- * the session is still resolving, the neutral loading surface renders —
- * never a flash of the form.
+ * watcher navigates by the ONE destination table — an authorized user
+ * missing their display_name completes their profile FIRST, before /home
+ * and before the store wizard). While the session is still resolving, the
+ * neutral loading surface renders — never a flash of the form.
  */
 import { useEffect } from 'react'
 import { Image, StyleSheet, Text, View } from 'react-native'
 import { Stack, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { useAccessRoute } from '@/platform/access'
 import { useSession } from '@/platform/session'
 import { AUTH_CARD_MAX_WIDTH, BRAND_LOGO_SIZE } from '@/theme/layout'
 import { FONT, RADIUS, SPACE, SURFACE_BACKGROUND, TEXT_PRIMARY } from '@/theme/tokens'
@@ -38,15 +40,19 @@ const LOGO = require('../../../assets/images/logo.png')
 export default function AuthLayout() {
   const router = useRouter()
   const { state } = useSession()
+  const { destination } = useAccessRoute()
   const insets = useSafeAreaInsets()
 
-  // The post-auth handover: route by the resolved access state (mirrors
-  // the web's RouteByState destinations; the OTP screen never navigates
-  // itself — see the header comment).
+  // The post-auth handover: route by the ONE destination table (the
+  // profile-completion gate precedes every other authorized destination —
+  // the web's RedirectIfAuthed order; the OTP screen never navigates
+  // itself — see the header comment). LOADING and UNAUTHENTICATED stay on
+  // the form: nothing is decided yet, and the unauthenticated user IS
+  // this group's owner.
   useEffect(() => {
-    if (state === 'READY') router.replace('/home')
-    else if (state === 'OWNER_SETUP_REQUIRED') router.replace('/setup-store')
-  }, [state, router])
+    if (state === 'LOADING' || state === 'UNAUTHENTICATED') return
+    router.replace(destination ?? '/home')
+  }, [state, destination, router])
 
   // The neutral pre-app loading surface: no form flash while the session
   // resolves (the web guards' NeutralLoader behavior).

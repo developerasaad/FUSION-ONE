@@ -169,6 +169,52 @@ export function resolveAccessState(input: ResolveAccessStateInput): AccessState 
   return 'READY'
 }
 
+// ── The access-route mapping (the guards' single destination authority) ──────
+
+/**
+ * An AUTHORIZED application user: READY (user or owner with store), or the
+ * owner whose store setup is still pending. Both may (must) complete their
+ * personal profile first — the profile gate precedes store onboarding.
+ * (The web guards' isAuthorized, expressed once for every target.)
+ */
+export function isAuthorizedAccessState(state: AccessState): boolean {
+  return state === 'READY' || state === 'OWNER_SETUP_REQUIRED'
+}
+
+/**
+ * THE pure access-route mapping — the one destination table every
+ * application target routes protected/pre-app surfaces by (the web
+ * guards' RouteByState + destinationFor semantics, expressed once so no
+ * target re-implements the ordering):
+ *
+ *   LOADING                → null (stay: nothing is decided yet — no flash)
+ *   UNAUTHENTICATED        → '/login'
+ *   authorized + !profileComplete → '/profile-setup' (the POST-AUTH gate:
+ *                          personal profile completion precedes EVERY other
+ *                          destination, the store wizard included)
+ *   READY                  → '/home'
+ *   OWNER_SETUP_REQUIRED   → '/setup-store'
+ *
+ * Callers that render their own surface for a given state (the protected
+ * group on READY + profileComplete, the auth group on UNAUTHENTICATED)
+ * decide "stay" themselves and consult this table only for the states that
+ * must route AWAY — so the table stays the single authority for every
+ * destination while each surface owns its own stay condition.
+ */
+export function accessDestinationFor(
+  state: AccessState,
+  profileComplete: boolean,
+): '/login' | '/profile-setup' | '/setup-store' | '/home' | null {
+  if (state === 'LOADING') return null
+  if (state === 'UNAUTHENTICATED') return '/login'
+  // Profile completion precedes every other authorized destination (the
+  // documented gate order: login → profile completion → store onboarding
+  // → application).
+  if (isAuthorizedAccessState(state) && !profileComplete) return '/profile-setup'
+  if (state === 'READY') return '/home'
+  return '/setup-store'
+}
+
 // ── Pure principal derivations ───────────────────────────────────────────────
 
 /**

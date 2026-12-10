@@ -1580,3 +1580,103 @@ VERIFIED (locally; remote CI after push)
   users, profile, documents) at phone viewports.
 - Android native compilation CI (§87); the remaining §80 matrix
   scenarios; independent review (§84); release v2.1.0 preparation.
+
+### 2026-12-10 — Batch 8a: THE ACCESS GATE completed — the interrupted authentication fix, the profile-completion gate and the one destination authority
+
+#### Status
+VERIFIED (full local gate suite + the LIVE Expo-browser reproduction of
+every scenario; remote CI after push)
+
+#### The defect and the interrupted fix (recovered, completed)
+- CONFIRMED LAST SESSION (rendered inspection): an expired/revoked session
+  left protected screens MOUNTED — the Expo `(app)` route group had NO
+  access gate, and a deep link straight into any group route mounted
+  protected surfaces for an unauthenticated visitor. The interrupted
+  correction added the first gate lines to `(app)/_layout.tsx` but died
+  mid-verification after hitting a React hooks-order violation (an early
+  return placed ahead of unconditional hooks).
+- This batch completed the correction properly (all hooks unconditionally
+  before every gate return) AND closed the larger parity gap found while
+  finishing it: the mobile had NO post-auth profile-completion gate at all
+  (the web routes every authorized user missing their display_name to
+  /profile-setup BEFORE the app, the store wizard, or login can render) —
+  and no /profile-setup surface either.
+
+#### Changes completed
+- packages/core (the ONE destination authority, CI-tested):
+  - `accessDestinationFor(state, profileComplete)` + `isAuthorizedAccessState`
+    — the web guards' RouteByState/destinationFor semantics expressed once:
+    LOADING → null (never reroute), UNAUTHENTICATED → /login, authorized +
+    !profileComplete → /profile-setup (precedes EVERY authorized
+    destination), READY → /home, OWNER_SETUP_REQUIRED → /setup-store.
+  - 5 new regression tests (session.test.ts) covering the full table —
+    test:core now 23 files / 312 tests.
+- mobile/src/platform/access.ts — the ONE mobile binding: `useAccessRoute()`
+  over the ONE session provider + the core table (NO second provider, NO
+  per-surface resolution copies), with the gate contract documented
+  (hooks-first discipline; LOADING never reroutes; each surface owns its
+  states; everything else routes by the table).
+- `(app)/_layout.tsx` — THE GATE (RequireAppAccess mirrored): all hooks run
+  unconditionally BEFORE the returns; the group mounts ONLY for
+  READY + profileComplete; deep links resolve the same gate; an
+  expired/revoked session lands at /login from wherever it died (the group
+  unmounts → the protected Tabs history is destroyed); an authorized
+  profile-incomplete user is routed to /profile-setup first.
+- `(auth)/_layout.tsx` — the post-auth handover watcher now routes by the
+  one destination table (profile completion precedes /home and
+  /setup-store); LOADING/UNAUTHENTICATED stay on the form.
+- `app/index.tsx` — the root router is the pure table mirror.
+- `app/setup-store.tsx` — RequireOwnerSetup mirrored: the wizard owner
+  stays only with a COMPLETE profile (an owner missing their display_name
+  is routed to /profile-setup first); the §34 unauthenticated stage-1
+  visitor behavior deliberately preserved.
+- NEW `app/profile-setup.tsx` — the web ProfileSetupPage +
+  RequireProfileSetup mirror: standalone pre-app surface (own branding, no
+  shell), the display-name form over the SAME profile API the Profile
+  workspace uses (validateDisplayName → PUT /api/auth/profile →
+  refreshAccess), and the guard itself performs the post-completion
+  navigation (refreshed session → /home or /setup-store).
+
+#### Verification — the LIVE Expo browser reproduction (393×852, the
+export served on :8082 against the local Go server on :3001, the isolated
+TEST Supabase)
+1. DEEP-LINK GATE (the original defect): http://localhost:8082/sales with
+   NO session → the gate renders nothing while resolving, then redirects
+   to /login — the sales register never mounts. (Pre-fix: the protected
+   screen mounted and fired its queries.)
+2. FULL LOGIN LIFECYCLE: email+password → the OTP six-cell challenge
+   (resend countdown live; code read through the authenticated
+   GET /api/auth/dev/otp) → session established → the (auth) watcher →
+   /home with the shell (store name "Fusion Gadgets", Messages + the real
+   11-alerts badge, tab bar + FAB).
+3. MID-FLIGHT EXPIRY: from the mounted /home, ALL sessions revoked
+   SERVER-SIDE (logout-all fired as a raw fetch — the client still holds
+   its now-dead cookie, exactly a mid-flight revocation/expiry); tapping
+   Sales → the 401 burst publishes session-expired → exactly ONE
+   coalesced recheck (the network log shows a single /api/auth/session
+   probe for the whole burst) → the gate redirects to /login. No loop
+   (the URL settles at /login), no duplicate requests.
+4. NAVIGATION STATE CLEARED: re-login after the expiry lands on /home —
+   the dead /sales is NOT resurrected (the group unmount destroyed the
+   Tabs state). Protected caches/artifacts clear on the identity → null
+   transition per the provider contract.
+5. PROFILE GATE E2E: display_name nulled in the TEST DB (was "Test
+   Owner"; id 8c947cc1…, restored after) → page reload → the re-resolved
+   session routes /home → /profile-setup (the new surface, NO app shell)
+   → "Test Owner" submitted → PUT /api/auth/profile 200 → the guard
+   routes back to /home with the shell; DB verified restored.
+6. CONSOLE/ERRORS: zero page errors, zero React warnings through the
+   entire flow — the hooks-order violation is gone by construction.
+- Local gates: typecheck:mobile 0 errors; expo export PASS (the
+  /profile-setup route in the exported bundle); typecheck:core 0;
+  test:core 312 PASS; typecheck:web 0; test:web 58 files / 549 PASS
+  unchanged.
+
+#### Delivery
+- Commit after this entry; SHA + CI recorded next.
+
+#### Next actions
+- The rendered smoke of the 7b–8a surfaces (messaging, alerts, settings,
+  users, profile, documents) at phone viewports.
+- Android native compilation CI (§87); the remaining §80 matrix
+  scenarios; independent review (§84); release v2.1.0 preparation.
