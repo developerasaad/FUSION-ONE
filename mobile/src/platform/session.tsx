@@ -23,8 +23,32 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch, ApiError, SESSION_EXPIRED_EVENT, publishSessionEstablished } from './api/client'
 import { subscribeEvent } from './events'
 import {
+  ACCOUNT_HISTORY_KEY,
+  ACCOUNTS_PAGE_KEY,
+  ALERTS_KEY,
+  ANALYTICS_KEY,
+  BANK_ACCOUNTS_KEY,
+  INVENTORY_PAGE_KEY,
+  INVENTORY_SEARCH_KEY,
+  INVOICE_PAYMENTS_KEY,
+  OUTSTANDING_KEY,
+  PARTIES_KEY,
+  PARTIES_LEDGER_KEY,
+  PARTY_DETAIL_KEY,
+  PARTY_DOCUMENTS_KEY,
+  PARTY_PURCHASES_KEY,
+  PARTY_SALES_KEY,
+  PAYMENT_CONTEXT_KEY,
+  PAYMENT_MODES_KEY,
+  PAYMENTS_PAGE_KEY,
+  PURCHASES_PAGE_KEY,
+  PURCHASE_DETAIL_KEY,
+  PURCHASE_ELIGIBLE_KEY,
+  SALES_PAGE_KEY,
+  SALE_DETAIL_KEY,
   SESSION_PATH,
   SESSION_QUERY_KEY,
+  STORE_CURRENT_KEY,
   createSessionRecheckGate,
   profileCompleteFromPrincipal,
   resolveAccessState,
@@ -42,14 +66,58 @@ export type { AccessState, AppUser, AppUserType, SessionUser }
 // ── The one mobile cache-clearing contract (sign-out / identity change) ─────
 
 /**
- * The user-scoped cache-clearing hook for the mobile target. Every
+ * The user-scoped cache-clearing registry for the mobile target. Every
  * protected query family registered here is dropped when the signed-in
  * IDENTITY changes (sign-in as someone else, sign-out) — the mobile
- * equivalent of the web provider's clearQueryCache. Document caches join
- * this registry when the documents batch lands (they are user-scoped and
- * platform-specific in storage mechanics).
+ * equivalent of the web provider's clearQueryCache (which clears ALL cached
+ * queries on sign-out; the mobile target enumerates the families because
+ * its QueryClient also carries non-user-scoped UI state).
+ *
+ * Every business read of the application is user-scoped: the store row, the
+ * dashboard's ['analytics'] sections, alerts, the registers (sales,
+ * purchases, inventory, parties), the route-ID details (sale, purchase,
+ * party), the party-scoped lists (ledger, sales, purchases, documents), the
+ * money reads (invoice payment histories, the action-scoped payment
+ * contexts, the banking pickers) and the centralized-invalidation families
+ * the semantic map keeps fresh (payments, accounts, outstanding). Without
+ * this registry the next user to sign in within the staleTime window would
+ * be served the PREVIOUS user's cached business data.
  */
-const PROTECTED_QUERY_PREFIXES: (readonly unknown[])[] = []
+const PROTECTED_QUERY_PREFIXES: (readonly unknown[])[] = [
+  // The store row (settings/onboarding state).
+  STORE_CURRENT_KEY,
+  // The dashboard's bounded section reads + the analytics folds.
+  ANALYTICS_KEY,
+  OUTSTANDING_KEY,
+  ALERTS_KEY,
+  // The stock register + the ranked search + the purchase-eligible set.
+  INVENTORY_PAGE_KEY,
+  INVENTORY_SEARCH_KEY,
+  PURCHASE_ELIGIBLE_KEY,
+  // The sales surface.
+  SALES_PAGE_KEY,
+  SALE_DETAIL_KEY,
+  // The purchases surface.
+  PURCHASES_PAGE_KEY,
+  PURCHASE_DETAIL_KEY,
+  // The parties surface (the ['parties'] prefix covers the directory page,
+  // the ranked search and the combobox options reads).
+  PARTIES_KEY,
+  PARTY_DETAIL_KEY,
+  PARTIES_LEDGER_KEY,
+  PARTY_SALES_KEY,
+  PARTY_PURCHASES_KEY,
+  PARTY_DOCUMENTS_KEY,
+  // The money reads.
+  INVOICE_PAYMENTS_KEY,
+  PAYMENT_CONTEXT_KEY,
+  PAYMENTS_PAGE_KEY,
+  ACCOUNTS_PAGE_KEY,
+  ACCOUNT_HISTORY_KEY,
+  // The shared banking pickers.
+  BANK_ACCOUNTS_KEY,
+  PAYMENT_MODES_KEY,
+]
 
 export function clearProtectedCaches(): void {
   // The mobile QueryClient instance is exposed via the provider (below);

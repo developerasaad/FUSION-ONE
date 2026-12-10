@@ -3,41 +3,15 @@
 
 /**
  * /purchases/new — the purchase editor route (the Create sheet's "Create
- * Purchase" destination, §39). The mobile purchase editor is deliberate
- * functional-parity work of the purchases batch; this screen is the honest
- * placeholder until then — a full-bleed focused surface (no shell chrome).
+ * Purchase" destination, §39; the register's New Purchase action). The
+ * FULL-SCREEN editor (§42): a full-bleed focused surface (no shell chrome —
+ * the shell-visibility contract in components/shell.ts; the editor is a
+ * pushed route, so the bottom nav is naturally hidden). The composition
+ * lives in features/purchases/editor/PurchaseEditor; this route stays the
+ * thin shell binding.
  */
-import { StyleSheet, View } from 'react-native'
-import { Package } from 'lucide-react-native'
-
-import { ScreenHeader } from '@/components/ScreenHeader'
-import { EmptyState } from '@/ui/EmptyState'
-import { SPACE, SURFACE_BACKGROUND } from '@/theme/tokens'
+import { PurchaseEditor } from '@/features/purchases/editor/PurchaseEditor'
 
 export default function PurchasesNewScreen() {
-  return (
-    <View style={styles.screen}>
-      <ScreenHeader title="Create Purchase" fallbackHref="/more/purchases" />
-      <View style={styles.body}>
-        <EmptyState
-          icon={Package}
-          title="Create Purchase"
-          description="This workspace opens in the next implementation batch."
-        />
-      </View>
-    </View>
-  )
+  return <PurchaseEditor />
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: SURFACE_BACKGROUND,
-  },
-  body: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: SPACE.lg,
-  },
-})

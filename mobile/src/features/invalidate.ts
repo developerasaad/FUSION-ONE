@@ -24,10 +24,14 @@ import {
   INVOICE_PAYMENTS_KEY,
   OUTSTANDING_KEY,
   PARTIES_KEY,
-  PARTY_DETAIL_KEY,
-  PARTY_SALES_KEY,
   PARTIES_LEDGER_KEY,
+  PARTY_DETAIL_KEY,
+  PARTY_DOCUMENTS_KEY,
+  PARTY_PURCHASES_KEY,
+  PARTY_SALES_KEY,
   PAYMENTS_PAGE_KEY,
+  PURCHASES_PAGE_KEY,
+  PURCHASE_DETAIL_KEY,
   PURCHASE_ELIGIBLE_KEY,
   SALES_PAGE_KEY,
   SALE_DETAIL_KEY,
@@ -92,5 +96,45 @@ export function invalidateAccountMoney(qc: QueryClient): Promise<void> {
     PAYMENTS_PAGE_KEY,
     INVOICE_PAYMENTS_KEY,
     OUTSTANDING_KEY,
+  ])
+}
+
+/**
+ * A purchase was created / paid / cancelled. When the affected purchase's id
+ * is known, ONLY that bill's detail cache is invalidated (§45 — the whole
+ * detail family otherwise refetches for every cached bill); omit it for
+ * events that can affect any purchase (e.g. an FY transition). The exact
+ * web map, plus the mobile detail screen's payment-history family — the
+ * mobile purchase detail renders the history on-screen, so it refreshes
+ * with the money (the sale-side map folds that through
+ * invalidateAccountMoney there).
+ */
+export function invalidatePurchases(qc: QueryClient, purchaseId?: string): Promise<void> {
+  return invalidate(qc, [
+    PURCHASES_PAGE_KEY,
+    purchaseId ? [...PURCHASE_DETAIL_KEY, purchaseId] : PURCHASE_DETAIL_KEY,
+    PARTY_PURCHASES_KEY,
+    PARTIES_LEDGER_KEY,
+    PAYMENTS_PAGE_KEY,
+    ACCOUNTS_PAGE_KEY,
+    ACCOUNT_HISTORY_KEY,
+    ANALYTICS_KEY,
+    ALERTS_KEY,
+    OUTSTANDING_KEY,
+    PURCHASE_ELIGIBLE_KEY,
+    INVOICE_PAYMENTS_KEY,
+  ])
+}
+
+/**
+ * A party's documents changed (upload via the party form's initial-document
+ * shortcut, replace, archive). Scoped to exactly one party's document list
+ * when the id is known — the same scoping rule as the web map.
+ */
+export function invalidatePartyDocuments(qc: QueryClient, partyId?: string): Promise<void> {
+  return invalidate(qc, [
+    partyId === undefined
+      ? PARTY_DOCUMENTS_KEY
+      : ([...PARTY_DOCUMENTS_KEY, partyId] as const),
   ])
 }

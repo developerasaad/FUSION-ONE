@@ -13,6 +13,12 @@
  * The promise resolves true only when the user confirms; cancel/dismiss
  * resolves false. Every destructive or loss-risk flow (the editors'
  * unsaved-changes intercept) composes THIS function — never a bare Alert.
+ *
+ * alertDialog — the informational sibling (one OK acknowledgment, no
+ * choice): the platform's notice dialog for outcomes that must surface
+ * clearly AFTER a flow has already committed (e.g. a party created while
+ * its optional document upload failed — the party exists and stays
+ * usable, so the notice must not block or rewind the flow).
  */
 import { Alert, Platform } from 'react-native'
 
@@ -40,4 +46,24 @@ export function confirmDialog(options: ConfirmDialogOptions): Promise<boolean> {
       { text: confirmLabel, style: destructive ? 'destructive' : 'default', onPress: () => resolve(true) },
     ])
   })
+}
+
+export interface AlertDialogOptions {
+  title: string
+  message: string
+  /** The single acknowledgment button's label. */
+  dismissLabel?: string
+}
+
+/** The informational notice dialog (one acknowledgment, no choice). */
+export function alertDialog(options: AlertDialogOptions): void {
+  const { title, message, dismissLabel = 'OK' } = options
+  if (Platform.OS === 'web') {
+    // react-native-web's Alert.alert is a no-op — the browser dialog is the
+    // honest notice surface on the Expo web verification target (the same
+    // surface confirmDialog uses there).
+    window.alert(`${title}\n\n${message}`)
+    return
+  }
+  Alert.alert(title, message, [{ text: dismissLabel }])
 }

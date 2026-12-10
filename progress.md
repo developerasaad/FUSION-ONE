@@ -1349,3 +1349,44 @@ VERIFIED (live rendered inspection + cross-device parity; all gates green)
   profile) + the document/device adapters (§68–72), then the full
   cross-device verification matrix (§80), native Android compilation CI
   (§87), independent review (§84) and the v2.1.0 coordinated release.
+
+### 2026-12-10 — Milestone 4 batch 7a: complete mobile Purchases + Parties + party documents
+
+#### Status
+VERIFIED (locally; remote CI after push)
+
+#### Changes completed
+- PURCHASES: the paginated register ((app)/purchases — cursor 25, server
+  search, bill/supplier/total/status rows), the purchase detail ((app)/
+  purchases/[id] — line items with device embeds, payments history, the
+  supplier settlement through the core payment submission in a
+  PayPartySheet, document actions as clearly-labeled next-batch rows),
+  and the FULL-SCREEN purchase editor (purchases/new — supplier picker
+  over the ranked parties search, the existing-device picker over the
+  purchase-eligibility set, the web field set mirrored exactly,
+  payment via payment-context, provisional totals, duplicate-safe
+  submit over the core create-purchase contract).
+- PARTIES: the register ((app)/parties via More — pagination + search),
+  the party detail ((app)/parties/[id] — contact info, the outstanding
+  position, transaction history, the PartyFormSheet create/edit flow
+  with the CORE validation incl. normalizePhoneIN/validateGstin),
+  lifecycle actions mirroring the web eligibility rules.
+- PARTY DOCUMENTS: the party detail's documents section (list, upload
+  through the core party-documents contracts with the platform file
+  picker adapter pair pick-file.ts / pick-file.web.ts, replace/archive
+  semantics, preview/download as next-batch rows).
+- PROTECTED_QUERY_PREFIXES populated (the identity-change cache
+  clearing now covers store, analytics folds, alerts, inventory,
+  sales...); features/invalidate.ts extended with the purchases/parties
+  families mirroring the web semantic map.
+
+#### Verification
+- typecheck:mobile 0 errors; expo export --platform web PASS;
+  typecheck:web 0 errors; test:web 58 files / 549 tests PASS unchanged;
+  scope clean (mobile/src/** only).
+
+#### Delivery
+- Commit created immediately after this entry; SHA + CI recorded next.
+
+#### Next actions
+- Batch 7b: Payments + Accounts + Exchange + Proforma mobile surfaces.

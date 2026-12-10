@@ -84,12 +84,19 @@ export default function AppLayout() {
         {/* Hidden routes — real, URL-addressable surfaces of the group
             that own no bar slot and no chrome (full-bleed, own headers).
             The sale-detail route joined the representative slice's batch
-            (the register rows + the dashboard activity rows push here). */}
+            (the register rows + the dashboard activity rows push here);
+            the purchases/parties batch adds their registers, details and
+            the purchase editor (reached from More → Purchases /
+            More → Parties and the Create sheet's Create Purchase). */}
         <Tabs.Screen name="more/[slug]" />
         <Tabs.Screen name="inventory/new" />
         <Tabs.Screen name="sales/new" />
         <Tabs.Screen name="sales/[id]" />
+        <Tabs.Screen name="purchases" />
         <Tabs.Screen name="purchases/new" />
+        <Tabs.Screen name="purchases/[id]" />
+        <Tabs.Screen name="parties" />
+        <Tabs.Screen name="parties/[id]" />
         <Tabs.Screen name="messages" />
         <Tabs.Screen name="alerts" />
       </Tabs>

@@ -45,11 +45,17 @@ interface WorkspaceRow {
   icon: LucideIcon
   /** The workspace slug under /more/. */
   slug: string
+  /**
+   * The REAL surface route when the workspace's business batch has landed
+   * (e.g. /purchases, /parties); omitted rows keep their honest
+   * /more/<slug> placeholder until their batch.
+   */
+  href?: string
 }
 
 const BUSINESS: readonly WorkspaceRow[] = [
-  { key: 'purchases', label: 'Purchases', icon: Package, slug: 'purchases' },
-  { key: 'parties', label: 'Parties', icon: Users, slug: 'parties' },
+  { key: 'purchases', label: 'Purchases', icon: Package, slug: 'purchases', href: '/purchases' },
+  { key: 'parties', label: 'Parties', icon: Users, slug: 'parties', href: '/parties' },
   { key: 'payments', label: 'Payments', icon: Wallet, slug: 'payments' },
   { key: 'exchange', label: 'Exchange', icon: RefreshCcw, slug: 'exchange' },
   { key: 'accounts', label: 'Accounts', icon: Landmark, slug: 'accounts' },
@@ -67,7 +73,11 @@ export default function MoreScreen() {
   const { signOut } = useSession()
   const contentInsets = useShellContentInsets()
 
-  const openWorkspace = (slug: string) => router.push(`/more/${slug}`)
+  const openWorkspace = (row: WorkspaceRow) => {
+    // The rows whose business batch has landed navigate to their REAL
+    // surface route; the rest keep the honest /more/<slug> placeholder.
+    router.push(row.href ?? `/more/${row.slug}`)
+  }
 
   return (
     <ScrollView
@@ -84,7 +94,7 @@ export default function MoreScreen() {
             key={row.key}
             title={row.label}
             icon={row.icon}
-            onPress={() => openWorkspace(row.slug)}
+            onPress={() => openWorkspace(row)}
           />
         ))}
       </View>
@@ -96,7 +106,7 @@ export default function MoreScreen() {
             key={row.key}
             title={row.label}
             icon={row.icon}
-            onPress={() => openWorkspace(row.slug)}
+            onPress={() => openWorkspace(row)}
           />
         ))}
       </View>
@@ -106,7 +116,7 @@ export default function MoreScreen() {
         <ListRow
           title="Profile"
           icon={UserCircle}
-          onPress={() => openWorkspace('profile')}
+          onPress={() => openWorkspace({ key: 'profile', label: 'Profile', icon: UserCircle, slug: 'profile' })}
         />
         <ListRow
           title="Sign out"
