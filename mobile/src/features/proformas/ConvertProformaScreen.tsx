@@ -40,7 +40,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useQueryClient } from '@tanstack/react-query'
 import { Plus, ShoppingCart, Trash2 } from 'lucide-react-native'
 
-import type { ProformaDetail } from '@fusion-one/core'
+import type { ProformaEditable } from '@fusion-one/core'
 import { formatMoney, validateTradeInDeviceFields } from '@fusion-one/core'
 import { BORDER, DANGER, FONT, RADIUS, SPACE, SUCCESS, SURFACE_BACKGROUND, SURFACE_CARD, TEXT_DISABLED, TEXT_PRIMARY, TEXT_SECONDARY, WARNING } from '@/theme/tokens'
 import { ICON_SIZE } from '@/theme/layout'
@@ -64,7 +64,7 @@ import { useBankAccounts, usePaymentModes } from '@/features/accounts/api'
 import { convertProforma } from '@/features/sales/mutations'
 import { DevicePickerSheet } from '@/features/sales/editor/DevicePickerSheet'
 import { TradeInSheet, type TradeInItem } from '@/features/sales/editor/TradeInSheet'
-import { useProformaDetail } from './api'
+import { useProformaEditView } from './api'
 
 /** The conversion editor's discard copy. */
 const CANCEL_COPY = {
@@ -79,7 +79,11 @@ export function ConvertProformaScreen() {
   const params = useLocalSearchParams<{ id: string }>()
   const id = typeof params.id === 'string' ? params.id : ''
 
-  const detailQuery = useProformaDetail(id)
+  // The conversion consumes the EDITABLE representation (GET
+  // /api/proformas/{id}/edit — the one view that carries the recorded
+  // lines and proposed trade-ins; the compact detail view carries only
+  // counts + actions and can never drive a conversion).
+  const detailQuery = useProformaEditView(id)
   const detail = detailQuery.data
 
   if (detailQuery.isError) {
@@ -97,7 +101,7 @@ export function ConvertProformaScreen() {
     )
   }
 
-  if (detail == null || detail.proforma == null) {
+  if (detail == null) {
     return (
       <View style={styles.screen}>
         <ScreenHeader title="Convert to Sale" fallbackHref={`/proformas/${id}`} />
@@ -141,10 +145,10 @@ interface Fulfillment {
   inventoryItemId: string | null
 }
 
-function ConvertProformaForm({ proformaId, detail }: { proformaId: string; detail: ProformaDetail }) {
+function ConvertProformaForm({ proformaId, detail }: { proformaId: string; detail: ProformaEditable }) {
   const router = useRouter()
   const queryClient = useQueryClient()
-  const proforma = detail.proforma!
+  const proforma = detail.proforma
 
   // Action-scoped reference data: the screen itself is the gate (it only
   // mounts when the conversion actually starts — the same contract the web

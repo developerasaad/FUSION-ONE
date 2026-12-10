@@ -22,12 +22,14 @@ import {
   PROFORMAS_PAGE_KEY,
   proformaDetailFromBody,
   proformaDetailPath,
+  proformaEditViewFromBody,
   proformaEditViewPath,
   proformasListPath,
   type PaginatedResponse,
   type ProformaDetail,
   type ProformaDetailResponse,
-  type ProformaEditView,
+  type ProformaEditable,
+  type ProformaEditViewResponse,
   type ProformaRow,
 } from '@fusion-one/core'
 
@@ -71,8 +73,10 @@ export function useProformasPage(fy: string | null, search: string) {
 
 // ── The detail (route-ID-first — no FY discovery, no prerequisite list) ──────
 
-/** One quotation detail read — the server's detail body normalized through
- *  the core's ONE canonical derivation. */
+/** One quotation detail read — the COMPACT read-only view (the Go
+ *  sales.ProformaView wire shape: counts + the authoritative actions —
+ *  no per-line rows) normalized through the core's ONE canonical
+ *  derivation. */
 export async function fetchProformaDetail(
   proformaId: string,
   signal?: AbortSignal,
@@ -93,21 +97,24 @@ export function useProformaDetail(proformaId: string | null, enabled = true) {
 
 // ── The edit view (the editor's editable representation) ────────────────────
 
-/**
- * Cached editable representation for the proforma editor — fetched from the
- * route ID (the quotation's own row owns its FY; no FY discovery gate). The
- * canonical `ProformaEditView` body (byte-identical wire shape to the
- * detail view) normalized to the same `ProformaDetail` shape, but a separate
- * cache key so the editor never serves a stale detail payload (and vice
- * versa) — the same contract as the web binding.
+/** Cached editable representation for the proforma editor and the
+ * conversion flow — fetched from the route ID (the quotation's own row
+ * owns its FY; no FY discovery gate) over GET /api/proformas/{id}/edit
+ * (the Go sales.ProformaEditView wire shape: `{proforma, items,
+ * trade_ins, fy}` — the one view that carries the full quoted lines and
+ * proposed trade-ins). A separate cache key so the editor never serves a
+ * stale detail payload (and vice versa); the editor's save gate holds
+ * submission until this representation has LOADED — a compact detail
+ * alone can never initialize a draft. The same contract as the web
+ * binding.
  */
 export function useProformaEditView(proformaId: string | null, enabled = true) {
   return useQuery({
     queryKey: proformasKeys.edit(proformaId ?? ''),
     enabled: !!proformaId && enabled,
     queryFn: async ({ signal }) => {
-      const body = await apiFetch<ProformaEditView>(proformaEditViewPath(proformaId!), { signal })
-      return proformaDetailFromBody(body)
+      const body = await apiFetch<ProformaEditViewResponse>(proformaEditViewPath(proformaId!), { signal })
+      return proformaEditViewFromBody(body)
     },
   })
 }

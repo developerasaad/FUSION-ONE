@@ -64,7 +64,7 @@ const SALE_DETAIL = {
   tradeIns: [],
 }
 
-const PROFORMA_DETAIL = {
+const PROFORMA_EDIT_VIEW = {
   proforma: {
     id: 'pro-1',
     bill_number: 'PRO-2026-27-0001',
@@ -78,8 +78,32 @@ const PROFORMA_DETAIL = {
     final_total: 49500,
     trade_in_credit: 0,
   },
-  items: [],
-  tradeIns: [],
+  items: [
+    {
+      id: 'pi-1',
+      description: null,
+      qty: 1,
+      rate: 50000,
+      discount: 0,
+      value: 50000,
+      inventory_item_id: 'inv-1',
+      inventory_items: { id: 'inv-1', brand: 'Apple', model: 'iPhone 15', imei: '123456789012345', ram_rom: '8/256', color: 'Black', base_selling_price: 50000, status: 'in_stock' },
+    },
+    {
+      id: 'pi-2',
+      description: 'Screen guard',
+      qty: 1,
+      rate: 1200,
+      discount: 0,
+      value: 1200,
+      inventory_item_id: null,
+      inventory_items: null,
+    },
+  ],
+  tradeIns: [
+    { id: 'pti-1', description: 'Old Samsung', qty: 1, rate: 5000, value: 5000 },
+  ],
+  fy: FY,
 }
 
 // ── Shared mocks ─────────────────────────────────────────────────────────────
@@ -91,7 +115,7 @@ const saleDetailState = vi.hoisted(() => ({
   isError: false as boolean,
   refetch: vi.fn(),
 }))
-const proformaDetailState = vi.hoisted(() => ({
+const proformaEditState = vi.hoisted(() => ({
   data: undefined as unknown,
   isLoading: true as boolean,
   isError: false as boolean,
@@ -117,7 +141,11 @@ vi.mock('@/features/invalidate', () => ({
 }))
 vi.mock('@/features/sales/api', () => ({ useSaleDetail: () => saleDetailState, useSaleEditView: () => saleDetailState }))
 vi.mock('@/features/sales/mutations', () => ({ updateSale: vi.fn(), createSale: vi.fn() }))
-vi.mock('@/features/proformas/api', () => ({ useProformaDetail: () => proformaDetailState }))
+// The proforma api mock deliberately exposes ONLY the edit-view hook: the
+// editor page must consume the EDITABLE representation — if it ever
+// regressed to seeding from the compact detail (which carries no
+// per-line rows), this import would fail loudly.
+vi.mock('@/features/proformas/api', () => ({ useProformaEditView: () => proformaEditState }))
 vi.mock('@/features/proformas/mutations', () => ({ updateProforma: vi.fn(), createProforma: vi.fn() }))
 vi.mock('@/features/accounts/api', () => ({
   useBankAccounts: () => accountsState.banks,
@@ -158,9 +186,9 @@ beforeEach(() => {
   saleDetailState.data = undefined
   saleDetailState.isLoading = true
   saleDetailState.isError = false
-  proformaDetailState.data = undefined
-  proformaDetailState.isLoading = true
-  proformaDetailState.isError = false
+  proformaEditState.data = undefined
+  proformaEditState.isLoading = true
+  proformaEditState.isError = false
   accountsState.banks = { data: [], isLoading: true }
   accountsState.modes = { data: [], isLoading: true }
 })
@@ -284,8 +312,8 @@ describe('NewSalePage — payment metadata pending', () => {
 
 // ── EditProformaPage — the real editor, read-only until the row lands ───────
 
-describe('EditProformaPage — pending detail query', () => {
-  it('renders the real editor read-only (fieldset) with Save unavailable while the row pends', async () => {
+describe('EditProformaPage — pending editable view', () => {
+  it('renders the real editor read-only (fieldset) with Save unavailable while the representation pends', async () => {
     const { default: EditProformaPage } = await import('@/pages/proformas/EditProformaPage')
     const { container } = renderPage('/proformas/pro-1/edit', <EditProformaPage />)
 
@@ -304,13 +332,13 @@ describe('EditProformaPage — pending detail query', () => {
     expect(screen.getByText('Loading the quotation…')).toBeTruthy()
   })
 
-  it('re-seeds via the remount key when the row arrives (values fill, editor re-enabled)', async () => {
+  it('re-seeds via the remount key when the EDITABLE view arrives — every recorded line and trade-in survives (the data-loss regression)', async () => {
     const { default: EditProformaPage } = await import('@/pages/proformas/EditProformaPage')
     const utils = renderPage('/proformas/pro-1/edit', <EditProformaPage />)
     expect(document.querySelector('fieldset[disabled]')).toBeTruthy()
 
-    proformaDetailState.data = PROFORMA_DETAIL
-    proformaDetailState.isLoading = false
+    proformaEditState.data = PROFORMA_EDIT_VIEW
+    proformaEditState.isLoading = false
     utils.rerender(
       <QueryClientProvider client={freshClient()}>
         <MemoryRouter initialEntries={['/proformas/pro-1/edit']}>
@@ -327,8 +355,35 @@ describe('EditProformaPage — pending detail query', () => {
     expect(screen.getByDisplayValue('2026-06-15')).toBeTruthy()
     expect(screen.getByDisplayValue('party-1')).toBeTruthy()
 
+    // THE DATA-LOSS REGRESSION: the editor seeds from the EDITABLE
+    // representation — BOTH recorded lines (the inventory-backed device
+    // AND the legacy free-text line) and the proposed trade-in survive.
+    // A page that seeded from the compact detail would render an empty
+    // item list and silently clear these on save.
+    expect(screen.getByText(/Apple iPhone 15/)).toBeTruthy()
+    // The legacy free-text line keeps its recorded description (the editor
+    // requires an explicit device mapping before saving — it never drops it).
+    expect(screen.getByText(/Screen guard/)).toBeTruthy()
+    expect(screen.getByDisplayValue('Old Samsung')).toBeTruthy()
+
     // The editor is interactive again and Save follows its loaded rule.
     expect(document.querySelector('fieldset[disabled]')).toBeNull()
     expect(screen.getByRole('button', { name: 'Save Changes' }).hasAttribute('disabled')).toBe(false)
+  })
+
+  it('never fabricates item rows while the editable representation pends (the draft stays unseeded and unactionable)', async () => {
+    const { default: EditProformaPage } = await import('@/pages/proformas/EditProformaPage')
+    renderPage('/proformas/pro-1/edit', <EditProformaPage />)
+
+    // Gated: read-only fieldset + the loading reason — no fabricated rows.
+    // The editor's own empty-geometry note may render inside the DISABLED
+    // fieldset (the documented pending contract: inputs render with their
+    // empty/pending values), but no line can be added and Save stays
+    // unavailable until the editable representation lands and seeds the
+    // real recorded lines.
+    expect(document.querySelector('fieldset[disabled]')).toBeTruthy()
+    expect(screen.getByText('Loading the quotation…')).toBeTruthy()
+    expect(screen.queryByText(/Apple iPhone 15/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save Changes' }).hasAttribute('disabled')).toBe(true)
   })
 })

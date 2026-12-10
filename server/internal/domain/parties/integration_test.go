@@ -252,6 +252,37 @@ func TestPartyCrudAndSearch(t *testing.T) {
 		t.Fatalf("update mismatch: %+v", updated)
 	}
 
+	// 6b. Address patch semantics (the explicit-clear regression):
+	//     nil (or absent) address = UNCHANGED — the step-6 patch above
+	//     sent no address, so the created record's "12 Test Lane" must
+	//     have survived it; an explicit EMPTY address clears to NULL
+	//     (the phone's semantics — previously a blank address was
+	//     silently ignored and the old value stayed forever).
+	if updated.Address == nil || *updated.Address != "12 Test Lane" {
+		t.Fatalf("nil address patch must keep the stored address, got %v", updated.Address)
+	}
+	cleared, err := service.Update(ctx, ownerID, party.ID, UpdateInput{Address: &empty})
+	if err != nil {
+		t.Fatalf("address clear: %v", err)
+	}
+	if cleared.Address != nil {
+		t.Fatalf("empty address patch must clear the stored address to NULL, got %q", *cleared.Address)
+	}
+	setAddress, err := service.Update(ctx, ownerID, party.ID, UpdateInput{Address: stringPtr("  45 New Road  ")})
+	if err != nil {
+		t.Fatalf("address set: %v", err)
+	}
+	if setAddress.Address == nil || *setAddress.Address != "45 New Road" {
+		t.Fatalf("address patch must store the trimmed value, got %v", setAddress.Address)
+	}
+	kept, err := service.Update(ctx, ownerID, party.ID, UpdateInput{})
+	if err != nil {
+		t.Fatalf("no-op update: %v", err)
+	}
+	if kept.Address == nil || *kept.Address != "45 New Road" {
+		t.Fatalf("absent address must stay unchanged, got %v", kept.Address)
+	}
+
 	// 7. Update unknown party → 404.
 	if _, err := service.Update(ctx, ownerID, "00000000-0000-0000-0000-000000000000", UpdateInput{}); !apperrors.Is(err, "PARTY_NOT_FOUND") {
 		t.Fatalf("unknown party update must be PARTY_NOT_FOUND, got %v", err)

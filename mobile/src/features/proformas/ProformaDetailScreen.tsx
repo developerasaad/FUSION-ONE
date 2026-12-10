@@ -27,16 +27,15 @@
  * ladder in features/documents), plus the backend-owned WhatsApp send; no
  * next-batch placeholders remain there.
  */
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import type { Href } from 'expo-router'
 import { Ban, FileText, Pencil, RefreshCw, ShoppingCart } from 'lucide-react-native'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useQueryClient } from '@tanstack/react-query'
 
-import type { ProformaDetail, ProformaItemRow } from '@fusion-one/core'
-import { formatMoney } from '@fusion-one/core'
-import { BORDER, DANGER, FONT, RADIUS, SPACE, SUCCESS, SURFACE_BACKGROUND, SURFACE_CARD, TEXT_DISABLED, TEXT_PRIMARY, TEXT_SECONDARY, WARNING } from '@/theme/tokens'
+import type { ProformaDetail } from '@fusion-one/core'
+import { BORDER, DANGER, FONT, RADIUS, SPACE, SUCCESS, SURFACE_BACKGROUND, SURFACE_CARD, TEXT_DISABLED, TEXT_PRIMARY, TEXT_SECONDARY } from '@/theme/tokens'
 import { ICON_SIZE } from '@/theme/layout'
 import { ScreenHeader } from '@/components/ScreenHeader'
 import { Button } from '@/ui/Button'
@@ -82,8 +81,11 @@ export function ProformaDetailScreen() {
   const detail: ProformaDetail | undefined = detailQuery.data
   const proforma = detail?.proforma ?? null
   const convertedSale = detail?.convertedSale ?? null
-  const items = detail?.items ?? []
-  const tradeIns = detail?.tradeIns ?? []
+  // The compact view's honest COUNTS + the AUTHORITATIVE action surface (the
+  // per-line device rows deliberately never travel on this view — the
+  // quotation PDF and the editable representation carry them).
+  const counts = detail?.counts ?? null
+  const actions = detail?.actions ?? null
   const document = detail?.document ?? null
 
   // The quotation row is unresolved until the detail query delivers it. The
@@ -93,18 +95,14 @@ export function ProformaDetailScreen() {
   const unresolved = !proforma && !detailQuery.isError
   const isActive = proforma?.status === 'active'
 
-  // A quoted device is no longer available when its inventory embed is
-  // missing or reports sold (the same rule the web conversion applies —
-  // the backend re-validates authoritatively at conversion time).
-  const missingAvailability = useMemo(
-    () =>
-      items.filter((item) => {
-        if (!item.inventory_item_id) return false
-        const inv = item.inventory_items
-        return !inv || inv.status !== 'in_stock'
-      }),
-    [items],
-  )
+  // The AUTHORITATIVE capability surface gates the lifecycle actions (the
+  // server computes convert/edit/void from the status + the record's own
+  // financial-year state; the client never second-guesses) — the web
+  // sidebar's discipline, mirrored. Each write endpoint revalidates
+  // authoritatively regardless.
+  const canConvert = actions?.convert ?? false
+  const canEdit = actions?.edit ?? false
+  const canVoid = actions?.void ?? false
 
   // ── Lifecycle state ───────────────────────────────────────────────────
   const [voiding, setVoiding] = useState(false)
@@ -210,31 +208,8 @@ export function ProformaDetailScreen() {
           </View>
         </View>
 
-        {/* A quoted device no longer in stock — the same banner the web
-            conversion surfaces (the backend re-validates at conversion). */}
-        {missingAvailability.length > 0 ? (
-          <View style={styles.availabilityBanner}>
-            <Ban size={ICON_SIZE.sm} color={DANGER} />
-            <Text style={styles.availabilityText}>
-              {missingAvailability
-                .map((i) => `${i.inventory_items?.brand ?? ''} ${i.inventory_items?.model ?? ''}`.trim())
-                .join(', ')}{' '}
-              was sold or removed after this quotation. Edit or void the quotation to proceed.
-            </Text>
-          </View>
-        ) : null}
-
-        {/* The lifecycle action errors (the void RPC's deterministic
-            domain errors — surfaced, never swallowed). */}
-        {actionError != null ? (
-          <View style={styles.errorBanner}>
-            <Text accessibilityRole="alert" style={styles.errorBannerText}>
-              {actionError}
-            </Text>
-          </View>
-        ) : null}
-
-        {/* ── Lifecycle — status-dependent, exactly like the web sidebar ── */}
+        {/* ── Lifecycle — the AUTHORITATIVE action surface, status-dependent
+            exactly like the web sidebar ── */}
         <View style={styles.card}>
           <SectionHeading title="Quotation" />
           {unresolved ? (
@@ -249,6 +224,7 @@ export function ProformaDetailScreen() {
                 onPress={() =>
                   router.push({ pathname: '/proformas/[id]/convert', params: { id } } as Href)
                 }
+                disabled={!canConvert}
                 accessibilityHint="Opens the conversion editor"
               />
               <Button
@@ -258,14 +234,14 @@ export function ProformaDetailScreen() {
                 onPress={() =>
                   router.push({ pathname: '/proformas/[id]/edit', params: { id } } as Href)
                 }
-                disabled={voiding}
+                disabled={!canEdit || voiding}
               />
               <Button
                 title={voiding ? 'Voiding…' : 'Void Quotation'}
                 variant="destructive"
                 icon={Ban}
                 onPress={() => void handleVoid()}
-                disabled={voiding}
+                disabled={!canVoid || voiding}
                 accessibilityHint="Marks the quotation void"
               />
             </View>
@@ -298,47 +274,40 @@ export function ProformaDetailScreen() {
           )}
         </View>
 
-        {/* The quoted items card — each line with its inventory embed,
-            availability and quoted value. */}
-        <View style={styles.card}>
-          <SectionHeading title={`Quoted Items${items.length > 0 ? ` · ${items.length}` : ''}`} />
-          {unresolved ? (
-            <View style={styles.itemRowsSkeleton}>
-              <Skeleton width="100%" height={44} />
-              <Skeleton width="80%" height={44} />
-            </View>
-          ) : items.length === 0 ? (
-            <Text style={styles.emptyNote}>No items quoted.</Text>
-          ) : (
-            <View style={styles.itemList}>
-              {items.map((item) => (
-                <QuotedItemRow key={item.id} item={item} />
-              ))}
-            </View>
-          )}
-        </View>
-
-        {/* The proposed trade-ins card (only when the quotation has any). */}
-        {tradeIns.length > 0 ? (
-          <View style={styles.card}>
-            <SectionHeading title={`Proposed Trade-ins · ${tradeIns.length}`} description="Received at conversion" />
-            <View style={styles.itemList}>
-              {tradeIns.map((ti) => (
-                <View key={ti.id} style={styles.tradeInRow}>
-                  <View style={styles.itemTextBlock}>
-                    <Text numberOfLines={1} style={styles.itemTitle}>
-                      {ti.description}
-                    </Text>
-                    <Text numberOfLines={1} style={styles.itemSpec}>
-                      {ti.qty != null ? `Qty ${ti.qty} · ` : ''}Est. credit ₹{formatMoney(ti.rate)}
-                    </Text>
-                  </View>
-                  <MoneyText value={ti.value} size="sm" tone="success" />
-                </View>
-              ))}
-            </View>
+        {/* The lifecycle action errors (the void RPC's deterministic
+            domain errors — surfaced, never swallowed). */}
+        {actionError != null ? (
+          <View style={styles.errorBanner}>
+            <Text accessibilityRole="alert" style={styles.errorBannerText}>
+              {actionError}
+            </Text>
           </View>
         ) : null}
+
+        {/* The recorded-lines card — the compact view's honest COUNTS (the
+            per-line device rows live on the quotation PDF and in the
+            editable representation, never on this view). */}
+        <View style={styles.card}>
+          <SectionHeading
+            title="Quoted Items"
+            description={
+              counts != null
+                ? `${counts.items} quoted item${counts.items === 1 ? '' : 's'}${
+                    counts.trade_ins > 0
+                      ? ` · ${counts.trade_ins} proposed trade-in${counts.trade_ins === 1 ? '' : 's'}`
+                      : ''
+                  }`
+                : undefined
+            }
+          />
+          {unresolved ? (
+            <Skeleton width="60%" height={16} />
+          ) : (
+            <Text style={styles.emptyNote}>
+              The quotation PDF carries the recorded lines. Open the document below to view them.
+            </Text>
+          )}
+        </View>
 
         {/* The document card — the version presence + the clearly-disabled
             next-batch document actions (the invoice-artifact pipeline —
@@ -365,38 +334,6 @@ export function ProformaDetailScreen() {
           />
         </View>
       </ScrollView>
-    </View>
-  )
-}
-
-/** One quoted line — the device identity + availability on the left, the
- *  quoted value on the right. Legacy free-text lines show their
- *  description. */
-function QuotedItemRow({ item }: { item: ProformaItemRow }) {
-  const device = item.inventory_items
-  const locked = item.inventory_item_id != null
-  const unavailable = locked && (!device || device.status !== 'in_stock')
-
-  return (
-    <View style={[styles.quotedRow, unavailable && styles.quotedRowUnavailable]}>
-      <View style={styles.itemTextBlock}>
-        <Text numberOfLines={1} style={styles.itemTitle}>
-          {locked ? `${device?.brand ?? '—'} ${device?.model ?? ''}`.trim() : item.description ?? 'Legacy line'}
-        </Text>
-        <Text numberOfLines={1} style={styles.itemSpec}>
-          {locked
-            ? `${device?.imei ?? '—'}${device?.ram_rom != null ? ` • ${device.ram_rom}` : ''}${device?.color != null ? ` • ${device.color}` : ''}`
-            : 'Legacy free-text line — mapped at conversion'}
-        </Text>
-      </View>
-      <View style={styles.quotedRight}>
-        <MoneyText value={item.value} size="sm" />
-        {locked ? (
-          <StatusBadge tone={unavailable ? 'warn' : 'ok'}>
-            {unavailable ? 'Sold' : 'In Stock'}
-          </StatusBadge>
-        ) : null}
-      </View>
     </View>
   )
 }
@@ -466,22 +403,6 @@ const styles = StyleSheet.create({
   detailValue: {
     alignItems: 'flex-end',
   },
-  availabilityBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACE.sm,
-    borderWidth: 1,
-    borderColor: DANGER,
-    backgroundColor: SURFACE_CARD,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: SPACE.md,
-    paddingVertical: SPACE.sm,
-  },
-  availabilityText: {
-    flexShrink: 1,
-    fontSize: FONT.caption,
-    color: DANGER,
-  },
   errorBanner: {
     borderWidth: 1,
     borderColor: DANGER,
@@ -529,55 +450,6 @@ const styles = StyleSheet.create({
     fontSize: FONT.body,
     fontWeight: '700',
     color: DANGER,
-  },
-  itemRowsSkeleton: {
-    gap: SPACE.sm,
-  },
-  itemList: {
-    gap: SPACE.sm,
-  },
-  quotedRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACE.md,
-    borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: SURFACE_BACKGROUND,
-    borderRadius: RADIUS.sm,
-    paddingHorizontal: SPACE.md,
-    paddingVertical: SPACE.md,
-  },
-  quotedRowUnavailable: {
-    borderColor: WARNING,
-  },
-  quotedRight: {
-    alignItems: 'flex-end',
-    gap: SPACE.xs,
-    flexShrink: 0,
-  },
-  tradeInRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACE.md,
-    borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: SURFACE_BACKGROUND,
-    borderRadius: RADIUS.sm,
-    paddingHorizontal: SPACE.md,
-    paddingVertical: SPACE.md,
-  },
-  itemTextBlock: {
-    flex: 1,
-    gap: 2,
-  },
-  itemTitle: {
-    fontSize: FONT.body,
-    fontWeight: '500',
-    color: TEXT_PRIMARY,
-  },
-  itemSpec: {
-    fontSize: FONT.caption,
-    color: TEXT_DISABLED,
   },
   emptyNote: {
     fontSize: FONT.caption,

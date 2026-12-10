@@ -92,7 +92,12 @@ export interface PartySaveResponse {
 /**
  * The POST /api/parties and PUT /api/parties/{id} request body — the SAME
  * field set for create and edit (the Go API's single party save input): the
- * canonical +91XXXXXXXXXX phone form and a null address for "no address".
+ * canonical +91XXXXXXXXXX phone form and the trimmed address string. An
+ * EMPTY address is the explicit clear: the update sets the stored address
+ * to NULL, exactly like the empty phone (the server distinguishes
+ * "unchanged" from "clear to NULL" per field; the forms send the field
+ * set always, never null — a null/omitted field means "unchanged" on
+ * update).
  */
 export interface PartyInput {
   name: string

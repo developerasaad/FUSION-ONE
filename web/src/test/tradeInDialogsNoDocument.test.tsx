@@ -15,7 +15,7 @@ import { MemoryRouter } from 'react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import NewSalePage from '@/pages/sales/NewSalePage'
 import { ConvertProformaDialog } from '@/components/proformas/ConvertProformaDialog'
-import type { ProformaDetail } from '@/features/proformas/api'
+import type { ProformaDetail, ProformaEditable } from '@/features/proformas/api'
 
 // ── Shared mocks ─────────────────────────────────────────────────────────────
 
@@ -46,6 +46,20 @@ vi.mock('@/components/parties/PartyCombobox', () => ({
   PartyCombobox: ({ onChange }: { onChange: (v: string) => void }) => (
     <button type="button" onClick={() => onChange('party-1')}>New Party</button>
   ),
+}))
+
+// The conversion dialog's EDITABLE representation (the compact/edit-view
+// split): the dialog receives the COMPACT detail (counts + actions) and
+// loads the recorded lines from the separate edit-view endpoint — mocked
+// here with the one editable fixture the dialog consumes.
+const proformaEditState = vi.hoisted(() => ({
+  data: undefined as unknown as ProformaEditable | undefined,
+  isLoading: false as boolean,
+  isError: false as boolean,
+  refetch: vi.fn(),
+}))
+vi.mock('@/features/proformas/api', () => ({
+  useProformaEditView: () => proformaEditState,
 }))
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -89,6 +103,9 @@ describe('New Sale — Trade-In dialog has no document field', () => {
 })
 
 describe('Proforma Conversion — trade-in rows have no document field', () => {
+  // The COMPACT detail view the detail page hands the dialog: the
+  // quotation row + the honest COUNTS + the authoritative actions (the
+  // per-line rows deliberately never travel on this view).
   const detail = {
     proforma: {
       id: 'proforma-1',
@@ -103,6 +120,17 @@ describe('Proforma Conversion — trade-in rows have no document field', () => {
       final_total: 45000,
       status: 'active',
     },
+    counts: { items: 1, trade_ins: 1 },
+    actions: { convert: true, edit: true, void: true },
+    convertedSale: null,
+    fy,
+    document: null,
+  } as unknown as ProformaDetail
+
+  // The EDITABLE representation the dialog fetches when it opens (the
+  // recorded lines + proposed trade-ins).
+  const editable = {
+    proforma: detail.proforma,
     items: [
       {
         id: 'pi-1', description: 'iPhone 15', qty: 1, rate: 50000, discount: 0, value: 50000,
@@ -113,8 +141,14 @@ describe('Proforma Conversion — trade-in rows have no document field', () => {
     tradeIns: [
       { id: 'pti-1', description: 'Old Samsung', qty: 1, rate: 5000, value: 5000 },
     ],
-    store: null,
-  } as unknown as ProformaDetail
+    fy,
+  } as ProformaEditable
+
+  beforeEach(() => {
+    proformaEditState.data = editable
+    proformaEditState.isLoading = false
+    proformaEditState.isError = false
+  })
 
   it('received trade-in rows show only device/transaction fields', () => {
     render(wrap(<ConvertProformaDialog open onClose={vi.fn()} detail={detail} />))

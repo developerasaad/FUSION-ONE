@@ -151,7 +151,11 @@ export function PartyFormSheet({ visible, onClose, onSuccess, initialData }: Par
     // Persist the canonical +91XXXXXXXXXX form (the DB trigger
     // canonicalizes too — belt and braces).
     const canonicalNumber = normalizePhoneIN(number.trim()) ?? number.trim()
-    const body: PartyInput = { name: trimmedName, number: canonicalNumber, address: trimmedAddress || null }
+    // The trimmed address string travels ALWAYS — an empty string is the
+    // explicit clear (the server's per-field semantics: '' → NULL on
+    // update, NULL on create; null/absent would mean "unchanged" and a
+    // blank field could never remove a stored address).
+    const body: PartyInput = { name: trimmedName, number: canonicalNumber, address: trimmedAddress }
 
     // Duplicate-submission protection: the submitting state locks the save.
     if (isSubmitting) return

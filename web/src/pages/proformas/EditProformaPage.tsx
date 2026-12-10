@@ -17,14 +17,17 @@ import { PageContainer } from '@/components/ui/PageContainer';
 import { PartyFormModal } from '@/components/parties/PartyFormModal';
 import { ProformaEditor } from '@/components/proformas/ProformaEditor';
 import type { QuotedItemDraft, ProposedTradeInDraft } from '@/components/proformas/ProformaEditor';
-import { useProformaDetail } from '@/features/proformas/api';
+import { useProformaEditView } from '@/features/proformas/api';
 import type { ProformaItemRow } from '@/features/proformas/api';
 import { updateProforma } from '@/features/proformas/mutations';
 import { invalidateProformas, invalidateParties } from '@/features/invalidate';
 
-/** Map the cached detail rows to editor drafts. Inventory-backed lines
+/** Map the cached EDITABLE rows to editor drafts. Inventory-backed lines
  *  load their quoted price; legacy free-text lines load unmapped (the
- *  editor requires an explicit device selection before saving). */
+ *  editor requires an explicit device selection before saving). Seeded
+ *  ONLY from the editable representation (GET /api/proformas/{id}/edit) —
+ *  the compact detail carries no per-line rows, so it can never
+ *  initialize (or silently empty) a draft. */
 function toDrafts(items: ProformaItemRow[] | undefined): {
   items: QuotedItemDraft[];
 } {
@@ -56,9 +59,14 @@ export default function EditProformaPage() {
   const { isHistorical } = useHistoricalFY();
   const { error, success } = useToast();
 
-  const detailQuery = useProformaDetail(id);
-  const detail = detailQuery.data;
-  const proforma = detail?.proforma ?? null;
+  // The EDITABLE representation (GET /api/proformas/{id}/edit) — the one
+  // view that carries the quoted lines and proposed trade-ins. The editor
+  // seeds its drafts from THIS and only this; the save gate holds
+  // submission until it has loaded (the compact detail view can never
+  // initialize a draft — the data-loss guard this page enforces).
+  const editQuery = useProformaEditView(id);
+  const editable = editQuery.data;
+  const proforma = editable?.proforma ?? null;
 
   const [isSaving, setIsSaving] = useState(false);
   const [isPartyModalOpen, setIsPartyModalOpen] = useState(false);
@@ -71,20 +79,20 @@ export default function EditProformaPage() {
     setPartyInitialized(true);
   }
 
-  const drafts = useMemo(() => toDrafts(detail?.items), [detail?.items]);
+  const drafts = useMemo(() => toDrafts(editable?.items), [editable?.items]);
   const tradeInDrafts = useMemo<ProposedTradeInDraft[]>(
     () =>
-      (detail?.tradeIns ?? []).map((ti) => ({
+      (editable?.tradeIns ?? []).map((ti) => ({
         key: ti.id,
         description: ti.description,
         qty: ti.qty === null ? '' : String(ti.qty),
         rate: String(ti.rate ?? ''),
       })),
-    [detail?.tradeIns],
+    [editable?.tradeIns],
   );
 
   // Guards: only an ACTIVE quotation can be edited.
-  if (detailQuery.isSuccess && proforma && proforma.status !== 'active') {
+  if (editQuery.isSuccess && proforma && proforma.status !== 'active') {
     error('Cannot Edit', `This quotation is ${proforma.status} and can no longer be edited.`);
     navigate(`/proformas/${id}`, { replace: true });
   }
@@ -95,14 +103,16 @@ export default function EditProformaPage() {
   const isReadOnly = isHistorical;
 
   // Loading contract: the REAL editor renders from the first frame — the
-  // whole form is held read-only while the quotation row resolves (a
-  // <fieldset disabled> over the editor: inputs render with their empty/
-  // pending values, every control disabled). The editor seeds its values
-  // from `initial` at mount, so the remount key re-runs that exact
-  // mechanism the moment the row arrives (a later refetch of the same id
-  // never remounts — in-progress edits are never clobbered). Save stays
-  // unavailable while any prerequisite pends.
-  const editorPending = detailQuery.isLoading || !proforma;
+  // whole form is held read-only while the EDITABLE representation
+  // resolves (a <fieldset disabled> over the editor: inputs render with
+  // their empty/pending values, every control disabled). The editor seeds
+  // its values from `initial` at mount, so the remount key re-runs that
+  // exact mechanism the moment the editable view arrives (a later refetch
+  // of the same id never remounts — in-progress edits are never
+  // clobbered). Save stays unavailable until the editable representation
+  // has loaded — an editor seeded from anything less would silently
+  // wholesale-replace the recorded lines with an empty draft.
+  const editorPending = editQuery.isLoading || !editable;
 
   const handleSave = async (value: {
     partyId: string;
@@ -111,7 +121,10 @@ export default function EditProformaPage() {
     items: Array<{ inventory_item_id: string; rate: number }>;
     tradeIns: Array<{ description: string; qty: number | null; rate: number }>;
   }) => {
-    if (!proforma || isHistorical) return; // read-only historical browse — no writes
+    // THE data-loss gate: saving requires the loaded EDITABLE
+    // representation (the drafts' seed). Without it the PUT would
+    // wholesale-replace the recorded lines with an unseeded draft.
+    if (!editable || !proforma || isHistorical) return; // read-only historical browse — no writes
     setIsSaving(true);
     try {
       await updateProforma({

@@ -2090,3 +2090,163 @@ on mobile. Implemented to completion at the proper boundaries:
 
 #### Delivery
 - Commit after this entry; SHAs + remote CI recorded next.
+
+### 2026-12-10 — Session boundary: sandbox recycle LOST the local repository; remote verified green; state rebuilt (B-2 recorded)
+
+#### Status
+IN PROGRESS — state recovery complete; the interrupted corrections
+re-implemented on a fresh clone of origin/main (e31bb2d).
+
+#### What actually happened (evidence, not assumption)
+- This session began in ANOTHER recycled sandbox. The local repository at
+  `/home/z/my-project/fusion-one` was GONE (the directory exists but is
+  empty; the boot-time pfs-topup restored only the 750 sandbox-manifest
+  files — repo.tar survived as the flat git-archive snapshot of `8307f2f`,
+  and the persistence-root tree copies are STALE at earlier states).
+  NOTHING with .git survived.
+- Remote reconciliation (the authoritative source): origin/main HEAD =
+  `e31bb2d` (the inventory detail/edit batch), ALL prior milestone commits
+  present and pushed; CI at e31bb2d: Web CI #22 SUCCESS, Android CI #5
+  SUCCESS, Server CI green; zero queued/running runs at session start.
+- CONSEQUENCE (recorded honestly): the previous session's COMPLETED but
+  UNPUSHED work — the Proforma shared-contract correction, the party
+  address-clearing fix, their live-verification evidence and their
+  journal entries — was LOST with the local clone. Only fragments
+  survived in sandbox tool-results and the two TEST-DB cleanup scripts
+  (proforma E2E records PI-2026-27-0002/0003 + SAL-2026-27-0004 prove the
+  mobile create/void/convert flows ran live before the loss). This
+  session RE-IMPLEMENTED both corrections from code-level analysis of
+  the pushed tree; nothing is claimed from the lost session that this
+  tree cannot prove.
+
+#### B-2 (BLOCKER, external, NEW): the TEST Supabase project is GONE
+- `egdrnhtmclvhsfjv.supabase.co` (the isolated TEST project) returns
+  NXDOMAIN from public DNS (8.8.8.8), and the session pooler answers
+  "tenant/user postgres.egdrnhtmclvhsfjv not found" (FATAL XX000).
+- The old LIVE-VM project `hahrncmeccjaxekydpsn` (us-west-2) is ALSO
+  NXDOMAIN; the production-reference Mumbai project still resolves.
+  The LIVE VM backend origin `one-backend.fusiongadgets.in` is DOWN
+  (Cloudflare 530, error 1033 — tunnel offline), while the production
+  backend `fusionone-backend.fusiongadgets.in` is ALIVE (401 without a
+  session, as expected).
+- CONSEQUENCE: every DB-backed verification path (the Go integration
+  suites against TEST, the live E2E scenarios, the TEST baseline
+  fixtures) is BLOCKED from this sandbox. Local Go verification ran the
+  DB-free gates (gofmt/build/vet); the DB-backed suites re-gate through
+  server-ci's disposable LOCAL postgres on push. OPERATOR ACTION
+  REQUIRED: restore or re-provision the isolated TEST Supabase project
+  (and update DEV_CREDENTIALS.md verbatim blocks) — no synthetic
+  substitute will be invented.
+
+#### Environment rebuilt
+- Fresh clone at `/home/z/my-project/fusion-one` (identity
+  developerasaad <developer.asaad@gmail.com>); askpass PAT re-verified
+  (HTTP 200 on api.github.com; repo reachable).
+- `server/.env` + `database/tools/.env` recreated verbatim from
+  DEV_CREDENTIALS.md (R2 pair = the 2026-12-10 rotated keys; the
+  2026-11-07 pair is recorded DEAD). Go 1.27.4 reinstalled to
+  `.toolchain/` (sha256-verified). `bun install` 1815 packages.
+- The TEST DB baseline invariants could NOT be re-verified (B-2); the
+  last verified state remains the restored-seed documented in the
+  cleanup scripts (ledger 24, Cash 48,400 / HDFC 9,61,394, open-FY
+  counters 3/3/1).
+
+### 2026-12-10 — The Proforma compact/edit-view contract correction RE-IMPLEMENTED (the interrupted fix, rebuilt from the pushed tree)
+
+#### The defect (re-derived from code, matching the interrupted session's finding)
+The shared proformas contract declared ONE shape for BOTH backend views:
+`ProformaDetailResponse` claimed full `items`/`trade_ins` arrays plus a
+`store` row, and `ProformaEditView` aliased it ("byte-identical wire
+shape"). The ACTUAL backend (server/internal/domain/sales/proformas.go,
+routes in http.go): GET /api/proformas/{id} = `ProformaView`
+`{proforma, counts:{items,trade_ins}, actions:{convert,edit,void},
+converted_sale, fy, document}` (counts + authoritative capabilities — NO
+per-line rows, NO store); GET /api/proformas/{id}/edit =
+`ProformaEditView` `{proforma, items, trade_ins, fy}` (the editable
+representation — no counts/actions/document). Consequences in the pushed
+tree: the web detail page CRASHED mounting ConvertProformaDialog
+(`detail.items.map` on undefined), the mobile detail showed a FALSE
+"No items quoted.", the mobile convert screen crashed the same way, and
+the WEB EDITOR SEEDED FROM THE COMPACT DETAIL (`useProformaDetail`) —
+`toDrafts(undefined)` → an EMPTY draft that wholesale-replaced the
+recorded lines on save (the data-loss path).
+
+#### Changes completed (core → web → mobile, mirroring the verified
+sales 46c3364 / purchases ef0e915 discipline)
+- packages/core proformas contracts: `ProformaDetail`/`ProformaDetailResponse`
+  now the COMPACT view (counts + actions + convertedSale + fy + document);
+  NEW REAL `ProformaEditViewResponse` + normalized `ProformaEditable`
+  (items + tradeIns + fy); NEW `proformaEditViewFromBody`;
+  `proformaDetailFromBody` compact-only; `ProformaActions`
+  (convert/edit/void) + `ProformaCounts` + `ProformaConvertedSaleLink`
+  + `ProformaTradeInRow`; the store field REMOVED (the backend never
+  sends it on either view); contracts.test.ts fixtures rebuilt to the
+  REAL wire shapes with type-level split guards (@ts-expect-error both
+  directions) + the data-loss regression (every quoted line and
+  proposed trade-in survives the editable normalization).
+- web: proformas/api.ts re-bound (detail = compact; useProformaEditView =
+  the editable representation); EditProformaPage seeds and saves ONLY
+  from the edit view (editorPending gate + handleSave guard — the empty-
+  draft PUT is impossible); ProformaDetailPage gates Convert/Edit/Void on
+  the AUTHORITATIVE actions (per-action) + renders the honest recorded-
+  line counts; ConvertProformaDialog loads the editable representation
+  when it OPENS (action-scoped), renders loading/error states, and its
+  form seeds from the loaded lines.
+- mobile: api.ts re-bound identically; ProformaDetailScreen renders the
+  honest counts + actions-gated lifecycle (per-action disabled); the
+  conversion screen consumes useProformaEditView (its outer gate keeps
+  the active-status guard); the edit route already consumed the edit
+  view and now benefits from the corrected types.
+- web tests: editorPendingStates (the mock exposes ONLY the edit-view
+  hook — a regression to the compact detail fails the import loudly) +
+  the re-seed test now proves BOTH recorded lines and the trade-in
+  survive; tradeInDialogsNoDocument re-fixtureed for the split; the
+  pending-state test asserts the gated, unactionable draft.
+
+#### Verification (local, this sandbox)
+- typecheck: core 0 / web 0 / mobile 0 errors.
+- tests: core 23 files / 315 PASS (312 → 315: the new proforma
+  contract regressions); web 58 files / 550 PASS (549 → 550).
+- build:web PASS (6.45s); Expo web export PASS (all routes, incl.
+  /proformas/[id]/edit + convert).
+- web ESLint: exactly the documented pre-existing baseline (1 error +
+  31 warnings) — no new issues.
+- Go (DB-free local gates): gofmt clean, go build OK, go vet OK. The
+  DB-backed suites are BLOCKED locally (B-2) and re-gate through
+  server-ci's disposable local postgres on push — one run, no
+  duplicates.
+
+### 2026-12-10 — The party address explicit-clear fix (the interrupted fix, rebuilt) + the §80 note
+
+#### The defect (re-derived from code)
+The Go parties.Update gave the PHONE explicit-clear semantics (an empty
+string clears to NULL) but NOT the address: `trimToNil` collapsed an
+explicit blank to nil, and nil meant "unchanged" — so the edit form's
+blank address field (the web/mobile forms sent `address: null`) could
+NEVER remove a stored address; the clear silently failed while the form
+reported success. The asymmetry contradicted the contract's own
+"null address for 'no address'" documentation.
+
+#### Changes completed
+- server/internal/domain/parties/service.go: the address patch gained
+  the phone's exact three-state semantics (nil → unchanged; empty →
+  clear to NULL; value → trimmed set), with an explicit
+  `address = NULL` SET branch (a COALESCE patch cannot express a clear).
+- Go regression: TestPartyCrudAndSearch step 6b — nil keeps "12 Test
+  Lane", empty clears to NULL, "  45 New Road  " trims to "45 New Road",
+  and the absent field stays unchanged.
+- web PartyFormModal + mobile PartyFormSheet: the trimmed address
+  string now travels ALWAYS (empty = the explicit clear; create keeps
+  trimToNil → NULL). The core PartyInput contract comment documents the
+  semantics.
+- The §80 party scenario (party create/edit + outstanding position)
+  was live-verified by the interrupted session on the then-working TEST
+  DB; with B-2 the re-verification is deferred and the fix is gated by
+  the Go regression + server-ci.
+
+#### Delivery
+- Commit immediately after these entries; SHA + the single remote
+  verification run recorded next. CI queue inspected BEFORE push: zero
+  queued/running runs — one push, one run per workflow (web-ci on
+  web/packages paths; android-ci on mobile/packages paths; server-ci on
+  the server path), no duplicates.

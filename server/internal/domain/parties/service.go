@@ -117,9 +117,9 @@ func (s *Service) Get(ctx context.Context, partyID string) (Record, error) {
 	}
 	var p Record
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, name, number, address, created_at
-		  FROM public.parties
-		 WHERE id = $1`, partyID).
+                SELECT id, name, number, address, created_at
+                  FROM public.parties
+                 WHERE id = $1`, partyID).
 		Scan(&p.ID, &p.Name, &p.Number, &p.Address, &p.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Record{}, notFound()
@@ -406,7 +406,11 @@ func (s *Service) Create(ctx context.Context, actorID string, input CreateInput)
 }
 
 // UpdateInput patches a party. nil fields are unchanged; an empty number
-// clears the phone (nullable); name must be non-empty when provided.
+// clears the phone (nullable); an empty address clears the address
+// (nullable) — the SAME explicit-clear semantics as the phone, so the
+// edit form's blank field can actually remove a stored value (the
+// previous behavior silently kept it). name must be non-empty when
+// provided.
 type UpdateInput struct {
 	Name    *string `json:"name"`
 	Number  *string `json:"number"`
@@ -438,8 +442,15 @@ func (s *Service) Update(ctx context.Context, actorID, partyID string, input Upd
 		number = canonical
 	}
 	var address *string
-	if input.Address != nil {
-		address = trimToNil(input.Address)
+	var clearAddress bool
+	switch {
+	case input.Address == nil:
+		// unchanged
+	case strings.TrimSpace(*input.Address) == "":
+		clearAddress = true // explicit clear → NULL (the phone's semantics)
+	default:
+		trimmed := strings.TrimSpace(*input.Address)
+		address = &trimmed
 	}
 
 	var record Record
@@ -462,7 +473,9 @@ func (s *Service) Update(ctx context.Context, actorID, partyID string, input Upd
 			args = append(args, *number)
 			sets = append(sets, fmt.Sprintf("number = $%d", len(args)))
 		}
-		if address != nil {
+		if clearAddress {
+			sets = append(sets, "address = NULL")
+		} else if address != nil {
 			args = append(args, *address)
 			sets = append(sets, fmt.Sprintf("address = $%d", len(args)))
 		}

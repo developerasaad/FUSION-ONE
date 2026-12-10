@@ -25,12 +25,13 @@ import {
   PROFORMAS_PAGE_KEY,
   proformaDetailFromBody,
   proformaDetailPath,
+  proformaEditViewFromBody,
   proformaEditViewPath,
   proformasListPath,
   type PaginatedResponse,
   type ProformaDetail,
   type ProformaDetailResponse,
-  type ProformaEditView,
+  type ProformaEditViewResponse,
   type ProformaRow,
 } from '@fusion-one/core'
 
@@ -46,18 +47,24 @@ export {
   PROFORMAS_PATH,
   proformaDetailFromBody,
   proformaDetailPath,
+  proformaEditViewFromBody,
   proformaEditViewPath,
   proformasListPath,
 } from '@fusion-one/core'
 export type {
+  ProformaActions,
+  ProformaCounts,
+  ProformaConvertedSaleLink,
   ProformaDetail,
   ProformaDetailResponse,
-  ProformaEditView,
+  ProformaEditable,
+  ProformaEditViewResponse,
   ProformaItemRow,
   ProformaProposedTradeIn,
   ProformaQuoteItem,
   ProformaRow,
   ProformaStatus,
+  ProformaTradeInRow,
 } from '@fusion-one/core'
 
 // ── Query keys ──────────────────────────────────────────────────────────────
@@ -93,10 +100,15 @@ export function useProformasPage(fy: string | null, search: string) {
 
 // ── Proforma detail (route-ID-first — no FY discovery, no prerequisite list) ─
 
+/**
+ * fetchProformaDetail — the COMPACT read-only quotation view over
+ * GET /api/proformas/{id} (the Go sales.ProformaView wire shape:
+ * `{proforma, counts, actions, converted_sale, fy, document}`). The
+ * per-line device rows deliberately never travel on this view — the
+ * editor/conversion surfaces consume the SEPARATE editable
+ * representation (useProformaEditView), never this one.
+ */
 export async function fetchProformaDetail(id: string, signal?: AbortSignal): Promise<ProformaDetail> {
-  // One request: the quotation with its party embed, the quoted lines with
-  // their inventory embeds, the proposed trade-ins, and the raw store row
-  // (the old page's four parallel fetches, collapsed server-side).
   const body = await apiFetch<ProformaDetailResponse>(proformaDetailPath(id), { signal })
   return proformaDetailFromBody(body)
 }
@@ -112,19 +124,23 @@ export function useProformaDetail(id: string | null) {
 // ── Proforma edit view (route-ID-first — the editable representation) ────────
 
 /**
- * Cached editable representation for the proforma editor — fetched from the
- * route ID (the quotation's own row owns its FY; no FY discovery gate). The
- * canonical `ProformaEditView` body (byte-identical wire shape to the detail
- * view) normalized to the same `ProformaDetail` shape, but a separate cache
- * key so the editor never serves a stale detail payload (and vice versa).
+ * Cached editable representation for the proforma editor and the
+ * conversion flow — fetched from the route ID (the quotation's own row
+ * owns its FY; no FY discovery gate) over GET /api/proformas/{id}/edit
+ * (the Go sales.ProformaEditView wire shape: `{proforma, items,
+ * trade_ins, fy}` — the one view that carries the full quoted lines and
+ * proposed trade-ins). A separate cache key so the editor never serves a
+ * stale detail payload (and vice versa); the editor's save gate holds
+ * submission until this representation has LOADED — a compact detail
+ * alone can never initialize a draft.
  */
 export function useProformaEditView(proformaId: string | null, enabled = true) {
   return useQuery({
     queryKey: ['proforma-edit', proformaId ?? ''],
     enabled: !!proformaId && enabled,
     queryFn: async ({ signal }) => {
-      const body = await apiFetch<ProformaEditView>(proformaEditViewPath(proformaId!), { signal })
-      return proformaDetailFromBody(body)
+      const body = await apiFetch<ProformaEditViewResponse>(proformaEditViewPath(proformaId!), { signal })
+      return proformaEditViewFromBody(body)
     },
   })
 }

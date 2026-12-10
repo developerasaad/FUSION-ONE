@@ -44,6 +44,10 @@ export default function ProformaViewPage() {
   // The converted-sale link comes with the detail response itself (§43) —
   // no separate full-FY sales scan.
   const convertedSale = detailQuery.data?.convertedSale ?? null;
+  // The AUTHORITATIVE action capabilities + the honest recorded-line counts
+  // (the compact view's contract: counts + actions, never per-line rows).
+  const actions = detailQuery.data?.actions ?? null;
+  const counts = detailQuery.data?.counts ?? null;
   // The quotation row is unresolved until the detail query delivers it. The
   // REAL page always renders: only the header's title/badge and the
   // sidebar's metadata VALUES are placeholder bars while `!pData`, and the
@@ -103,10 +107,25 @@ export default function ProformaViewPage() {
   // read-only. In normal mode the quotation's own FY is the operating (open)
   // year; the backend re-validates every write authoritatively regardless.
   const isReadOnly = isHistorical;
-  // Active + not in historical browse — the lifecycle actions (convert /
-  // edit / void) are reachable. The backend authorizes each write against
-  // the quotation's own FY.
-  const canManage = isActive && !isReadOnly;
+  // The AUTHORITATIVE capability surface gates the actions (the server
+  // computes convert/edit/void from the status + the record's own FY
+  // state; the client never second-guesses) — the sales/purchases detail
+  // surfaces' discipline, mirrored. The historical-browse hint stays a
+  // presentation guard on top.
+  const canConvert = (actions?.convert ?? false) && !isReadOnly;
+  const canEdit = (actions?.edit ?? false) && !isReadOnly;
+  const canVoid = (actions?.void ?? false) && !isReadOnly;
+  // Any authoritative action available at all (an ACTIVE quotation in an
+  // OPEN year) — drives the "year not open" notice when it is not.
+  const canManage = canConvert || canEdit || canVoid;
+  // The compact view's honest recorded-line summary (the per-line rows
+  // live on the quotation PDF and in the editable representation).
+  const recordedSummary =
+    counts == null
+      ? null
+      : `${counts.items} quoted item${counts.items === 1 ? '' : 's'}${
+          counts.trade_ins > 0 ? ` · ${counts.trade_ins} proposed trade-in${counts.trade_ins === 1 ? '' : 's'}` : ''
+        }`;
 
   if (detailQuery.isError) {
     return (
@@ -178,6 +197,16 @@ export default function ProformaViewPage() {
           isPrintLoading={documentActions.isPrinting}
           isPrintDisabled={!documentTarget}
         >
+          {/* The recorded-line summary — the compact view's honest COUNTS
+              (the per-line device rows live on the quotation PDF and in
+              the editable representation, never on this view). */}
+          {!isRowUnresolved && recordedSummary != null && (
+            <div className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium rounded-md bg-slate-50 text-slate-600 border border-slate-200">
+              <FileText className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{recordedSummary}</span>
+            </div>
+          )}
+
           {/* The Quotation section's shape is status-dependent (active /
               converted / voided) — while the row is unresolved the REAL
               active-state buttons render disabled; the true state appears
@@ -203,9 +232,20 @@ export default function ProformaViewPage() {
                   label="Convert to Sale"
                   onClick={() => setIsConvertOpen(true)}
                   variant="primary"
+                  disabled={!canConvert}
                 />
-                <SidebarButton icon={Pencil} label="Edit Quotation" onClick={() => navigate(`/proformas/${id}/edit`)} />
-                <SidebarButton icon={Ban} label="Void Quotation" onClick={() => setShowVoidDialog(true)} />
+                <SidebarButton
+                  icon={Pencil}
+                  label="Edit Quotation"
+                  onClick={() => navigate(`/proformas/${id}/edit`)}
+                  disabled={!canEdit}
+                />
+                <SidebarButton
+                  icon={Ban}
+                  label="Void Quotation"
+                  onClick={() => setShowVoidDialog(true)}
+                  disabled={!canVoid}
+                />
               </>
             ) : (
               <div className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold rounded-md bg-slate-50 text-slate-500 border border-slate-200">
@@ -251,8 +291,10 @@ export default function ProformaViewPage() {
         onRegenerate={pdf.refresh}
       />
 
-      {/* ── Conversion (atomic, dialog-driven) ── */}
-      {detailQuery.data && (
+      {/* ── Conversion (atomic, dialog-driven) — the dialog gates on the
+          AUTHORITATIVE actions.convert and loads the editable
+          representation (the recorded lines) when it opens. */}
+      {detailQuery.data && (canConvert || isConvertOpen) && (
         <ConvertProformaDialog
           open={isConvertOpen}
           onClose={() => setIsConvertOpen(false)}

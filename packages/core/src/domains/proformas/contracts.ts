@@ -33,7 +33,7 @@
 
 import type { DocumentVersionRef } from '../../documents/contracts'
 import type { FinancialYear } from '../financial-year/contracts'
-import type { PaginatedResponse } from '../../query/pagination'
+import type { FYContext, PaginatedResponse } from '../../query/pagination'
 
 // ── Wire types ──────────────────────────────────────────────────────────────
 
@@ -88,48 +88,112 @@ export interface ProformaItemRow {
   } | null
 }
 
-/** The application's quotation detail shape (server `trade_ins` normalized
- *  to the established `tradeIns`). */
-export interface ProformaDetail {
-  proforma: (ProformaRow & { parties?: { id?: string; name: string | null; number: string | null; address: string | null } | null }) | null
-  document: DocumentVersionRef | null
-  convertedSale: { id: string; bill_number: string; status: string } | null
-  items: ProformaItemRow[]
-  tradeIns: Array<{
-    id: string
-    description: string
-    qty: number | null
-    rate: number
-    value: number
-  }>
-  store: Record<string, unknown> | null
+/** The proposed trade-in line shape shared by the edit view's `trade_ins`
+ *  array and the normalized `tradeIns`. */
+export interface ProformaTradeInRow {
+  id: string
+  description: string
+  qty: number | null
+  rate: number
+  value: number
+}
+
+/** The sale a quotation was converted into — the narrow server-side
+ * lifecycle link (the detail body's `converted_sale`; null while
+ * unconverted). */
+export interface ProformaConvertedSaleLink {
+  id: string
+  bill_number: string
+  status: string
+}
+
+/** The compact view's quoted-line / proposed-trade-in COUNTS — the
+ * read-only surface's honest presentation data (the per-line rows
+ * deliberately do NOT travel on the compact view). */
+export interface ProformaCounts {
+  items: number
+  trade_ins: number
+}
+
+/** ProformaActions — the AUTHORITATIVE quotation action surface the server
+ * computes from the quotation's status, its financial-year state and the
+ * business invariants (presentation only — every action endpoint
+ * independently revalidates; never client-side eligibility reasoning).
+ * Corrected against the live Go contract (sales.ProformaActions). */
+export interface ProformaActions {
+  convert: boolean
+  edit: boolean
+  void: boolean
 }
 
 /**
- * The GET /api/proformas/{id} response body — the server names the proposed
- * trade-in array `trade_ins` and the lifecycle link `converted_sale`;
- * `proformaDetailFromBody` normalizes them to `ProformaDetail`.
+ * The application's normalized quotation detail — the COMPACT read-only
+ * view (the Go sales.ProformaView wire shape, verified against the live
+ * API 2026-12-10): the quotation row, the quoted-line / proposed-trade-in
+ * COUNTS, the AUTHORITATIVE action capabilities, the converted-sale
+ * lifecycle link, the record's own FY context and the document-version
+ * presence. The per-line device rows deliberately NEVER travel on this
+ * view — the editable representation (GET /api/proformas/{id}/edit) is
+ * the one view that carries them.
+ */
+export interface ProformaDetail {
+  proforma: (ProformaRow & { parties?: { id?: string; name: string | null; number: string | null; address: string | null } | null }) | null
+  counts: ProformaCounts
+  actions: ProformaActions
+  convertedSale: ProformaConvertedSaleLink | null
+  fy: FYContext
+  document: DocumentVersionRef | null
+}
+
+/**
+ * The GET /api/proformas/{id} response body — the compact read-only
+ * quotation detail view (the Go sales.ProformaView wire shape, verified
+ * against the live API 2026-12-10: `{proforma, counts, actions,
+ * converted_sale, fy, document}` and NOTHING else — no items array, no
+ * trade_ins array, no store row).
  */
 export interface ProformaDetailResponse {
   proforma: ProformaDetail['proforma']
-  items: ProformaDetail['items']
-  trade_ins: ProformaDetail['tradeIns']
+  counts: ProformaCounts
+  actions: ProformaActions
   /** The sale this quotation was converted into (null while unconverted) —
    *  the narrow server-side lifecycle link (§43; replaces the client-side
    *  full-FY sales scan). */
-  converted_sale: ProformaDetail['convertedSale']
-  store: Record<string, unknown> | null
+  converted_sale: ProformaConvertedSaleLink | null
+  fy: FYContext
   document: DocumentVersionRef | null
 }
 
 /**
- * The GET /api/proformas/{id}/edit response body — the editable
- * representation the proforma editor consumes (the backend derives the FY
- * from the quotation row, so no `?fy=` and no FY discovery gate).
- * Byte-identical wire shape to the detail body, so it is the SAME contract
- * under its established name — a type alias, not a second declaration.
+ * The GET /api/proformas/{id}/edit response body — the COMPLETE editable
+ * quotation representation (the Go sales.ProformaEditView wire shape,
+ * verified against the live API 2026-12-10: `{proforma, items, trade_ins,
+ * fy}` and NOTHING else — no counts, no actions, no converted_sale, no
+ * document, no store row). The editor and the conversion flow consume
+ * THIS view; the backend derives the FY from the quotation row, so no
+ * `?fy=` and no FY discovery gate.
  */
-export type ProformaEditView = ProformaDetailResponse
+export interface ProformaEditViewResponse {
+  proforma: ProformaDetail['proforma']
+  items: ProformaItemRow[]
+  trade_ins: ProformaEditable['tradeIns']
+  fy: FYContext
+}
+
+/**
+ * The application's normalized EDITABLE quotation representation — the
+ * one view that carries the full quoted lines (with their device embeds)
+ * and the proposed trade-ins. The editor seeds its drafts from this and
+ * the conversion flow builds its fulfillment mapping from it; the save
+ * gate holds submission until this representation has LOADED (a compact
+ * detail alone can never initialize a draft — the data-loss guard).
+ */
+export interface ProformaEditable {
+  proforma: NonNullable<ProformaDetail['proforma']>
+  items: ProformaItemRow[]
+  tradeIns: ProformaTradeInRow[]
+  fy: FYContext
+}
 
 // ── Create a quotation (counter + invoice + lines + proposed trade-ins) ─────
 
@@ -260,19 +324,38 @@ export function proformaVoidPath(proformaId: string): string {
 // ── Pure response derivations ───────────────────────────────────────────────
 
 /**
- * Normalize a quotation detail/edit response body to the application's
- * `ProformaDetail` — the ONE canonical derivation (server `trade_ins` →
- * `tradeIns`, `converted_sale` → `convertedSale`; a missing lifecycle link
- * or document settles to null), so no application target re-implements it.
+ * Normalize the COMPACT quotation detail response to the application's
+ * `ProformaDetail` — the ONE canonical derivation (server `converted_sale`
+ * → `convertedSale`; a missing lifecycle link or document settles to
+ * null), so no application target re-implements it. The counts and the
+ * authoritative actions pass through as the read-only surface's data; the
+ * per-line device rows are NOT on this view (the edit view carries them).
  */
 export function proformaDetailFromBody(body: ProformaDetailResponse): ProformaDetail {
   return {
     proforma: body.proforma,
+    counts: body.counts,
+    actions: body.actions,
+    convertedSale: body.converted_sale ?? null,
+    fy: body.fy,
+    document: body.document ?? null,
+  }
+}
+
+/**
+ * Normalize the EDITABLE quotation representation to the application's
+ * `ProformaEditable` — the one view that carries the full quoted lines
+ * and the proposed trade-ins (server `trade_ins` → `tradeIns`). The editor
+ * and the conversion flow consume ONLY this representation; a compact
+ * detail body is not accepted here by construction (the wire types carry
+ * the split — a detail body has no `items` array to seed a draft from).
+ */
+export function proformaEditViewFromBody(body: ProformaEditViewResponse): ProformaEditable {
+  return {
+    proforma: body.proforma!,
     items: body.items,
     tradeIns: body.trade_ins,
-    convertedSale: body.converted_sale ?? null,
-    store: body.store,
-    document: body.document ?? null,
+    fy: body.fy,
   }
 }
 

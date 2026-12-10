@@ -22,14 +22,15 @@ import { RamRomInput } from '@/components/ui/RamRomInput';
 import { Field, SummaryLine } from '@/components/ui/form';
 import { Select } from '@/components/ui/Select';
 import { cn } from '@/components/ui/utils';
-import { ShoppingCart, Plus, Trash2, AlertTriangle } from 'lucide-react';
+import { ShoppingCart, Plus, Trash2, AlertTriangle, RefreshCw } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
 import { useBankAccounts, usePaymentModes } from '@/features/accounts/api';
 import { StockSearchField } from '@/components/inventory/StockSearchField';
 import type { InventorySearchRow } from '@/features/inventory/search';
 import { validateTradeInDeviceFields, imeiProgress, type TradeInDeviceErrors } from '@fusion-one/core';
 import { useFieldErrors, focusFirstInvalid } from '@/features/validation/use-field-errors';
-import type { ProformaDetail } from '@/features/proformas/api';
+import type { ProformaDetail, ProformaEditable } from '@/features/proformas/api';
+import { useProformaEditView } from '@/features/proformas/api';
 import { convertProforma } from '@/features/sales/mutations';
 import type { CreateTradeIn } from '@/features/sales/mutations';
 import { invalidateSales, invalidateProformas, invalidateInventory } from '@/features/invalidate';
@@ -45,6 +46,17 @@ interface Fulfillment {
 
 type ActualTradeIn = CreateTradeIn;
 
+/**
+ * The conversion dialog's data contract (the compact/edit-view split):
+ * `detail` is the COMPACT read-only view (the quotation row + the
+ * AUTHORITATIVE actions — the detail page gates the Convert button on
+ * `actions.convert`); the recorded LINES the conversion maps come from
+ * the SEPARATE editable representation (GET /api/proformas/{id}/edit),
+ * fetched when the dialog opens (action-scoped — no request while it is
+ * closed). Until that representation has loaded the dialog renders its
+ * loading state and offers NO conversion — it can never operate on a
+ * fabricated or empty line list.
+ */
 export function ConvertProformaDialog({
   open,
   onClose,
@@ -54,14 +66,46 @@ export function ConvertProformaDialog({
   onClose: () => void;
   detail: ProformaDetail;
 }) {
+  const editQuery = useProformaEditView(detail.proforma?.id ?? null, open);
+
+  if (!open) return null;
+
+  const billNumber = detail.proforma?.bill_number ?? 'Quotation';
+  if (editQuery.isError) {
+    return (
+      <Modal isOpen onClose={onClose} title={`Convert ${billNumber} to Sale`}>
+        <div className="py-8 flex flex-col items-center gap-3">
+          <AlertTriangle className="h-5 w-5 text-rose-500" />
+          <p className="text-xs font-semibold text-slate-700">The quotation's recorded lines could not be loaded.</p>
+          <Button variant="outline" size="sm" onClick={() => void editQuery.refetch()}>
+            Retry
+          </Button>
+        </div>
+      </Modal>
+    );
+  }
+  if (editQuery.data == null) {
+    return (
+      <Modal isOpen onClose={onClose} title={`Convert ${billNumber} to Sale`}>
+        <div className="py-10 flex flex-col items-center gap-3 text-slate-400">
+          <RefreshCw className="h-5 w-5 animate-spin" />
+          <p className="text-xs">Loading the quotation's recorded lines…</p>
+        </div>
+      </Modal>
+    );
+  }
+  return <ConvertProformaForm editable={editQuery.data} onClose={onClose} />;
+}
+
+function ConvertProformaForm({ editable, onClose }: { editable: ProformaEditable; onClose: () => void }) {
   const navigate = useNavigate();
   const { error, success } = useToast();
-  const proforma = detail.proforma!;
+  const proforma = editable.proforma;
 
   // Action-scoped reference data (Phase 1): same contract as the payment
   // dialog — no banking requests while the convert dialog is closed.
-  const bankQuery = useBankAccounts(open);
-  const modeQuery = usePaymentModes(open);
+  const bankQuery = useBankAccounts(true);
+  const modeQuery = usePaymentModes(true);
   const bankAccounts = bankQuery.data ?? [];
   const paymentModes = modeQuery.data ?? [];
 
@@ -73,7 +117,7 @@ export function ConvertProformaDialog({
 
   // Line fulfillments — inventory-backed lines pre-locked to their device.
   const [fulfillments, setFulfillments] = useState<Fulfillment[]>(() =>
-    detail.items.map((item) => ({
+    editable.items.map((item) => ({
       proformaItemId: item.id,
       inventoryItemId: item.inventory_item_id ?? null,
     })),
@@ -83,7 +127,7 @@ export function ConvertProformaDialog({
   // PROPOSED trade-ins (credit = proposed rate); the user confirms the
   // real device details. A proposed trade-in is not a received device.
   const [tradeIns, setTradeIns] = useState<ActualTradeIn[]>(() =>
-    detail.tradeIns.map((ti) => ({
+    editable.tradeIns.map((ti) => ({
       id: Math.random().toString(),
       brand: '',
       model: ti.description,
@@ -106,18 +150,18 @@ export function ConvertProformaDialog({
     setBankAccountId(bankAccounts[0].id);
   }
 
-  const unmappedLines = detail.items.filter(
+  const unmappedLines = editable.items.filter(
     (item) => !item.inventory_item_id && !fulfillments.find((f) => f.proformaItemId === item.id)?.inventoryItemId,
   );
-  const missingAvailability = detail.items.filter((item) => {
+  const missingAvailability = editable.items.filter((item) => {
     if (!item.inventory_item_id) return false;
     const inv = item.inventory_items;
     return !inv || inv.status !== 'in_stock';
   });
 
   const subtotal = useMemo(
-    () => detail.items.reduce((acc, item) => acc + (Number(item.value) || 0), 0),
-    [detail.items],
+    () => editable.items.reduce((acc, item) => acc + (Number(item.value) || 0), 0),
+    [editable.items],
   );
   const totalTradeInCredit = useMemo(
     () => tradeIns.reduce((acc, ti) => acc + (Number(ti.credit_value) || 0), 0),
@@ -222,11 +266,9 @@ export function ConvertProformaDialog({
 
   const f = (n: number) => `${Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2 })} Rs.`;
 
-  if (!open) return null;
-
   return (
     <Modal
-      isOpen={open}
+      isOpen
       onClose={onClose}
       title={`Convert ${proforma.bill_number} to Sale`}
       footer={
@@ -261,7 +303,7 @@ export function ConvertProformaDialog({
           <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
             Quotation terms (locked)
           </p>
-          {detail.items.map((item) => {
+          {editable.items.map((item) => {
             const fulfillment = fulfillments.find((f) => f.proformaItemId === item.id);
             const locked = !!item.inventory_item_id;
             const device = item.inventory_items;
@@ -307,7 +349,7 @@ export function ConvertProformaDialog({
                     <StockSearchField
                       onSelect={(row) => pickFulfillment(item.id, row)}
                       excludeIds={[
-                        ...detail.items.flatMap((i) => (i.inventory_item_id ? [i.inventory_item_id] : [])),
+                        ...editable.items.flatMap((i) => (i.inventory_item_id ? [i.inventory_item_id] : [])),
                         ...fulfillments
                           .filter((fm) => fm.proformaItemId !== item.id && fm.inventoryItemId)
                           .map((fm) => fm.inventoryItemId!),
