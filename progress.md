@@ -1390,3 +1390,42 @@ VERIFIED (locally; remote CI after push)
 
 #### Next actions
 - Batch 7b: Payments + Accounts + Exchange + Proforma mobile surfaces.
+
+### 2026-12-10 — Milestone 4 batch 7b: complete mobile Payments, Accounts, Exchange and Proforma
+
+#### Status
+VERIFIED (locally; remote CI after push)
+
+#### Changes completed
+- PAYMENTS: the register with Incoming/Outgoing direction tabs (the core
+  paymentsRegisterPath construction), server search + pagination; the
+  invoice-context payment flow stays on the sale/purchase details (no
+  duplicated creation paths).
+- ACCOUNTS: the balances overview (accountSummaryPath), the per-account
+  history screen (filters + keyset pagination), add-funds/transfer-funds
+  ModalSheets over the core bodies, the owner-only bank-account +
+  payment-mode management (role-gated, the web eligibility rules).
+- EXCHANGE: the trade-in register (tradeInsListPath; the virtual-
+  acquisition semantics preserved).
+- PROFORMA: the register, the full-screen quotation editor (party,
+  quoted items, PROPOSED trade-ins preserved), the detail with VOID
+  where eligible and CONVERT TO SALE via the core conversion operation
+  (the canonical sale path — never a parallel creation).
+- PROTECTED_QUERY_PREFIXES + features/invalidate.ts extended (payments
+  → accounts/ledger/outstanding; proforma conversion →
+  sales+inventory+proformas; the web semantic map mirrored).
+- More.tsx routes the real screens (Payments/Exchange/Accounts/Proforma);
+  the honest placeholders remain only for the not-yet-implemented
+  surfaces (Analytics, Financial Year, Settings, Profile, Messages,
+  Alerts).
+
+#### Verification
+- typecheck:mobile 0 errors; typecheck:web 0 errors; expo export PASS;
+  test:web 58 files / 549 tests PASS unchanged; scope clean.
+
+#### Delivery
+- Commit after this entry; SHA + CI recorded next.
+
+#### Next actions
+- Batch 7c: Analytics + Reports + Financial Year (+ the fy-read-only
+  wiring) mobile surfaces.

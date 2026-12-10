@@ -18,6 +18,7 @@ import {
   ACCOUNTS_PAGE_KEY,
   ALERTS_KEY,
   ANALYTICS_KEY,
+  BANK_ACCOUNTS_KEY,
   EXCHANGE_PAGE_KEY,
   INVENTORY_PAGE_KEY,
   INVENTORY_SEARCH_KEY,
@@ -29,7 +30,10 @@ import {
   PARTY_DOCUMENTS_KEY,
   PARTY_PURCHASES_KEY,
   PARTY_SALES_KEY,
+  PAYMENT_MODES_KEY,
   PAYMENTS_PAGE_KEY,
+  PROFORMA_DETAIL_KEY,
+  PROFORMAS_PAGE_KEY,
   PURCHASES_PAGE_KEY,
   PURCHASE_DETAIL_KEY,
   PURCHASE_ELIGIBLE_KEY,
@@ -78,6 +82,38 @@ export function invalidateSales(qc: QueryClient, saleId?: string): Promise<void>
 /** Party directory changed (a party created from a picker, an edit). */
 export function invalidateParties(qc: QueryClient): Promise<void> {
   return invalidate(qc, [PARTIES_KEY, PARTY_DETAIL_KEY, ANALYTICS_KEY, ALERTS_KEY])
+}
+
+/**
+ * A quotation was created / edited / voided / converted. When the affected
+ * quotation's id is known, ONLY that quotation's detail cache is
+ * invalidated (§45 — the whole detail family otherwise refetches for every
+ * cached quotation); omit it for events that can affect any quotation (e.g.
+ * an FY transition). The exact web map.
+ */
+export function invalidateProformas(qc: QueryClient, proformaId?: string): Promise<void> {
+  return invalidate(qc, [
+    PROFORMAS_PAGE_KEY,
+    proformaId ? [...PROFORMA_DETAIL_KEY, proformaId] : PROFORMA_DETAIL_KEY,
+    ANALYTICS_KEY,
+    ALERTS_KEY,
+  ])
+}
+
+/** Banking setup changed (accounts CRUD, payment modes). */
+export function invalidateBanking(qc: QueryClient): Promise<void> {
+  // Account/mode names surface in analytics payment breakdowns.
+  return invalidate(qc, [BANK_ACCOUNTS_KEY, PAYMENT_MODES_KEY, ANALYTICS_KEY])
+}
+
+/**
+ * Account FUNDS movement (add funds / transfers between accounts) — moves
+ * balances and account history only: it posts no payment-register row and
+ * touches no party's dues or the outstanding set (§45 split). The exact
+ * web map.
+ */
+export function invalidateAccountFunds(qc: QueryClient): Promise<void> {
+  return invalidate(qc, [ACCOUNTS_PAGE_KEY, ACCOUNT_HISTORY_KEY, ANALYTICS_KEY])
 }
 
 /**

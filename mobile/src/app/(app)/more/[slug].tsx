@@ -3,17 +3,16 @@
 
 /**
  * /more/[slug] — the pushed placeholder surface of the More workspace rows
- * (§41). The real workspaces (payments, exchange, accounts, proforma,
- * analytics, financial year, settings, profile) are deliberate
- * functional-parity work of their business batches; until then each renders
- * the honest placeholder — never fabricated functionality.
+ * (§41). The real workspaces (analytics, financial year, settings, profile)
+ * are deliberate functional-parity work of their business batches; until
+ * then each renders the honest placeholder — never fabricated
+ * functionality.
  *
- * The purchases and parties workspaces have REAL surface routes since their
- * batch landed (/purchases, /parties — the More rows navigate there
- * directly); a stale deep link to their old /more/<slug> addresses
- * redirects to the real surface instead of rendering a duplicate
- * placeholder. The slug registry below is the ONE map of the placeholder
- * slugs that remain.
+ * The workspaces whose business batches landed (purchases, parties,
+ * payments, exchange, accounts, proforma) have REAL surface routes; stale
+ * deep links to their old /more/<slug> addresses redirect there instead
+ * of rendering a duplicate placeholder. The slug registry below is the ONE
+ * map of the placeholder slugs that remain.
  */
 import { useEffect } from 'react'
 import { StyleSheet, View } from 'react-native'
@@ -25,10 +24,6 @@ import { SPACE, SURFACE_BACKGROUND } from '@/theme/tokens'
 
 /** The workspace slugs that still route to their honest placeholder. */
 const WORKSPACE_TITLES: Record<string, string> = {
-  payments: 'Payments',
-  exchange: 'Exchange',
-  accounts: 'Accounts',
-  proforma: 'Proforma',
   analytics: 'Analytics',
   'financial-year': 'Financial Year',
   settings: 'Settings',
@@ -40,6 +35,10 @@ const WORKSPACE_TITLES: Record<string, string> = {
 const REAL_SURFACE_ROUTES: Record<string, string> = {
   purchases: '/purchases',
   parties: '/parties',
+  payments: '/payments',
+  exchange: '/exchange',
+  accounts: '/accounts',
+  proforma: '/proformas',
 }
 
 const UNKNOWN_TITLE = 'Workspace'
@@ -53,8 +52,8 @@ export default function MoreWorkspaceScreen() {
   const realRoute = REAL_SURFACE_ROUTES[slug]
 
   useEffect(() => {
-    // A stale /more/purchases or /more/parties deep link lands on the REAL
-    // surface (replace — the placeholder never enters the history).
+    // A stale /more/<landed-slug> deep link lands on the REAL surface
+    // (replace — the placeholder never enters the history).
     if (realRoute != null) router.replace(realRoute)
   }, [realRoute, router])
 

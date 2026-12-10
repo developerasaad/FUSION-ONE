@@ -87,7 +87,11 @@ export default function AppLayout() {
             (the register rows + the dashboard activity rows push here);
             the purchases/parties batch adds their registers, details and
             the purchase editor (reached from More → Purchases /
-            More → Parties and the Create sheet's Create Purchase). */}
+            More → Parties and the Create sheet's Create Purchase); the
+            payments/accounts/exchange/proformas batch adds the money
+            register, the balances workspace + its per-account ledger, the
+            trade-in register, and the quotation register/detail/editors/
+            conversion (reached from More → their rows). */}
         <Tabs.Screen name="more/[slug]" />
         <Tabs.Screen name="inventory/new" />
         <Tabs.Screen name="sales/new" />
@@ -97,6 +101,15 @@ export default function AppLayout() {
         <Tabs.Screen name="purchases/[id]" />
         <Tabs.Screen name="parties" />
         <Tabs.Screen name="parties/[id]" />
+        <Tabs.Screen name="payments" />
+        <Tabs.Screen name="exchange" />
+        <Tabs.Screen name="accounts" />
+        <Tabs.Screen name="accounts/[id]" />
+        <Tabs.Screen name="proformas" />
+        <Tabs.Screen name="proformas/new" />
+        <Tabs.Screen name="proformas/[id]/index" />
+        <Tabs.Screen name="proformas/[id]/edit" />
+        <Tabs.Screen name="proformas/[id]/convert" />
         <Tabs.Screen name="messages" />
         <Tabs.Screen name="alerts" />
       </Tabs>

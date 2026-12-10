@@ -28,6 +28,7 @@ import {
   ALERTS_KEY,
   ANALYTICS_KEY,
   BANK_ACCOUNTS_KEY,
+  EXCHANGE_PAGE_KEY,
   INVENTORY_PAGE_KEY,
   INVENTORY_SEARCH_KEY,
   INVOICE_PAYMENTS_KEY,
@@ -41,6 +42,8 @@ import {
   PAYMENT_CONTEXT_KEY,
   PAYMENT_MODES_KEY,
   PAYMENTS_PAGE_KEY,
+  PROFORMA_DETAIL_KEY,
+  PROFORMAS_PAGE_KEY,
   PURCHASES_PAGE_KEY,
   PURCHASE_DETAIL_KEY,
   PURCHASE_ELIGIBLE_KEY,
@@ -117,6 +120,15 @@ const PROTECTED_QUERY_PREFIXES: (readonly unknown[])[] = [
   // The shared banking pickers.
   BANK_ACCOUNTS_KEY,
   PAYMENT_MODES_KEY,
+  // The exchange register (the trade-in register over the received
+  // devices — user-scoped with the sales/inventory state it reads).
+  EXCHANGE_PAGE_KEY,
+  // The proformas surface (the register, the route-ID detail and the
+  // editor's editable representation — the same wire shape as the detail,
+  // a separate cache key per the web binding's contract).
+  PROFORMAS_PAGE_KEY,
+  PROFORMA_DETAIL_KEY,
+  ['proforma-edit'] as const,
 ]
 
 export function clearProtectedCaches(): void {

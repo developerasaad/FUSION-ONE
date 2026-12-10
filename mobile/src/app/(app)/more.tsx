@@ -9,11 +9,12 @@
  *   Management — Analytics, Financial Year, Settings
  *   Account    — Profile, Sign out
  *
- * The workspace rows navigate to their placeholder surfaces
- * (/more/<workspace>) until their batch lands — each of those states
- * honestly what it is. The icons mirror the web sidebar's lucide set.
- * Sign out is the session sign-out contract (logout-all + routing to
- * /login — the same product contract as the web sidebar's sign out).
+ * The business rows navigate to their REAL surface routes (the registers,
+ * editors and detail screens their batches landed); the management and
+ * profile rows keep their honest /more/<workspace> placeholders until their
+ * batches. The icons mirror the web sidebar's lucide set. Sign out is the
+ * session sign-out contract (logout-all + routing to /login — the same
+ * product contract as the web sidebar's sign out).
  */
 import { StyleSheet, ScrollView, View } from 'react-native'
 import { useRouter } from 'expo-router'
@@ -47,7 +48,7 @@ interface WorkspaceRow {
   slug: string
   /**
    * The REAL surface route when the workspace's business batch has landed
-   * (e.g. /purchases, /parties); omitted rows keep their honest
+   * (e.g. /purchases, /payments); omitted rows keep their honest
    * /more/<slug> placeholder until their batch.
    */
   href?: string
@@ -56,10 +57,10 @@ interface WorkspaceRow {
 const BUSINESS: readonly WorkspaceRow[] = [
   { key: 'purchases', label: 'Purchases', icon: Package, slug: 'purchases', href: '/purchases' },
   { key: 'parties', label: 'Parties', icon: Users, slug: 'parties', href: '/parties' },
-  { key: 'payments', label: 'Payments', icon: Wallet, slug: 'payments' },
-  { key: 'exchange', label: 'Exchange', icon: RefreshCcw, slug: 'exchange' },
-  { key: 'accounts', label: 'Accounts', icon: Landmark, slug: 'accounts' },
-  { key: 'proforma', label: 'Proforma', icon: FileText, slug: 'proforma' },
+  { key: 'payments', label: 'Payments', icon: Wallet, slug: 'payments', href: '/payments' },
+  { key: 'exchange', label: 'Exchange', icon: RefreshCcw, slug: 'exchange', href: '/exchange' },
+  { key: 'accounts', label: 'Accounts', icon: Landmark, slug: 'accounts', href: '/accounts' },
+  { key: 'proforma', label: 'Proforma', icon: FileText, slug: 'proforma', href: '/proformas' },
 ] as const
 
 const MANAGEMENT: readonly WorkspaceRow[] = [
