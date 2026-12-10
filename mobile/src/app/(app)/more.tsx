@@ -1,0 +1,136 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
+/**
+ * /more — the More workspace tab (§41): the grouped navigation of every
+ * non-tab workspace of the application.
+ *
+ *   Business   — Purchases, Parties, Payments, Exchange, Accounts, Proforma
+ *   Management — Analytics, Financial Year, Settings
+ *   Account    — Profile, Sign out
+ *
+ * The workspace rows navigate to their placeholder surfaces
+ * (/more/<workspace>) until their batch lands — each of those states
+ * honestly what it is. The icons mirror the web sidebar's lucide set.
+ * Sign out is the session sign-out contract (logout-all + routing to
+ * /login — the same product contract as the web sidebar's sign out).
+ */
+import { StyleSheet, ScrollView, View } from 'react-native'
+import { useRouter } from 'expo-router'
+import type { LucideIcon } from 'lucide-react-native'
+import {
+  BarChart3,
+  Calendar,
+  FileText,
+  Landmark,
+  LogOut,
+  Package,
+  RefreshCcw,
+  Settings,
+  UserCircle,
+  Users,
+  Wallet,
+} from 'lucide-react-native'
+
+import { useSession } from '@/platform/session'
+import { useShellContentInsets } from '@/components/shell'
+import { ListRow } from '@/ui/ListRow'
+import { SectionHeading } from '@/ui/SectionHeading'
+import { SPACE, SURFACE_BACKGROUND } from '@/theme/tokens'
+
+/** One navigable workspace row. */
+interface WorkspaceRow {
+  key: string
+  label: string
+  icon: LucideIcon
+  /** The workspace slug under /more/. */
+  slug: string
+}
+
+const BUSINESS: readonly WorkspaceRow[] = [
+  { key: 'purchases', label: 'Purchases', icon: Package, slug: 'purchases' },
+  { key: 'parties', label: 'Parties', icon: Users, slug: 'parties' },
+  { key: 'payments', label: 'Payments', icon: Wallet, slug: 'payments' },
+  { key: 'exchange', label: 'Exchange', icon: RefreshCcw, slug: 'exchange' },
+  { key: 'accounts', label: 'Accounts', icon: Landmark, slug: 'accounts' },
+  { key: 'proforma', label: 'Proforma', icon: FileText, slug: 'proforma' },
+] as const
+
+const MANAGEMENT: readonly WorkspaceRow[] = [
+  { key: 'analytics', label: 'Analytics', icon: BarChart3, slug: 'analytics' },
+  { key: 'financial-year', label: 'Financial Year', icon: Calendar, slug: 'financial-year' },
+  { key: 'settings', label: 'Settings', icon: Settings, slug: 'settings' },
+] as const
+
+export default function MoreScreen() {
+  const router = useRouter()
+  const { signOut } = useSession()
+  const contentInsets = useShellContentInsets()
+
+  const openWorkspace = (slug: string) => router.push(`/more/${slug}`)
+
+  return (
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={[
+        styles.content,
+        { paddingTop: contentInsets.top + SPACE.lg, paddingBottom: contentInsets.bottom + SPACE.xl },
+      ]}
+    >
+      <SectionHeading title="Business" />
+      <View style={styles.group}>
+        {BUSINESS.map((row) => (
+          <ListRow
+            key={row.key}
+            title={row.label}
+            icon={row.icon}
+            onPress={() => openWorkspace(row.slug)}
+          />
+        ))}
+      </View>
+
+      <SectionHeading title="Management" />
+      <View style={styles.group}>
+        {MANAGEMENT.map((row) => (
+          <ListRow
+            key={row.key}
+            title={row.label}
+            icon={row.icon}
+            onPress={() => openWorkspace(row.slug)}
+          />
+        ))}
+      </View>
+
+      <SectionHeading title="Account" />
+      <View style={styles.group}>
+        <ListRow
+          title="Profile"
+          icon={UserCircle}
+          onPress={() => openWorkspace('profile')}
+        />
+        <ListRow
+          title="Sign out"
+          icon={LogOut}
+          danger
+          hideChevron
+          accessibilityHint="Signs out of every device"
+          onPress={() => void signOut()}
+        />
+      </View>
+    </ScrollView>
+  )
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: SURFACE_BACKGROUND,
+  },
+  content: {
+    paddingHorizontal: SPACE.lg,
+    gap: SPACE.md,
+  },
+  group: {
+    gap: SPACE.sm,
+  },
+})

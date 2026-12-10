@@ -1102,3 +1102,73 @@ VERIFIED (locally; remote CI after push below)
   the raised central FAB + creation bottom sheet, login/OTP screens,
   Dashboard, Sales register, Create Sale, Add Item — rendered
   inspection at phone viewports (§79) through the Expo web target.
+
+### 2026-12-10 — Milestone 3 batch 1: the approved shell + authentication screens; foundation delivery
+
+#### Status
+VERIFIED (locally; remote CI after push below)
+
+#### Delivery (SHAs and remote CI, recorded per §8)
+- `1422cf6` — feat(app): establish the Expo application foundation inside
+  mobile (shared transport + session seam) + the FUSION ONE launcher
+  assets — Web CI #11 success (including the NEW CI steps: mobile
+  typecheck + the production Expo web export, both green remotely).
+
+#### Changes completed (batch 1 — shell + auth)
+- mobile/src/ui/: the native primitive kit — Button (primary/outline/
+  destructive, ≥44dp, loading state), Card, Field (label + TextInput +
+  reserved error line, keyboardType), SectionHeading, ListRow, MoneyText
+  (₹ via the core formatMoney), EmptyState, LoadingIndicator,
+  StatusBadge, KeyboardAvoid (.web override), all a11y-labeled.
+- The approved shell (§36–42): AppHeader — the CONFIGURED store name
+  (['store','current'] + storeFromBody, fallback 'FUSION ONE'), icon-only
+  Messages (no invented badge) + Alerts with the REAL count badge
+  anchored upper-right (99+ cap), fixed 56dp row, single-line ellipsis +
+  full-name accessibility label for long names; BottomNav — Home | Sales
+  | FAB-slot | Inventory | More with the middle slot pointer-dead (the
+  FAB is never a navigation destination); CreateFab — 56dp circular
+  indigo, Plus 24, 16dp protrusion; CreateSheet — the modal bottom
+  sheet ("Create" / "What would you like to do?") with Create Sale /
+  Create Purchase / Add Item (Add Item → /inventory/new directly) and
+  the documented role/FY enablement seam.
+- Navigation architecture: ONE expo-router <Tabs backBehavior="history">
+  owns the (app) group — the BottomNav is its custom tab bar; pushed
+  surfaces (sales/new, purchases/new, inventory/new, messages, alerts,
+  more/[slug]) are hidden navigator routes (URL-addressable, no bar
+  slot, full-bleed); AppHeader + FAB render only on tab routes.
+- Authentication (§31–34, complete email-only lifecycle for this batch):
+  features/auth/api.ts over the CORE endpoint identities (LOGIN_PATH /
+  MFA_VERIFY_PATH / MFA_SEND_PATH — web stages mirrored exactly),
+  error-copy parity with web errorCopy; (auth)/login.tsx (email +
+  password → OTP stage → /otp; session established → handover event →
+  /home), (auth)/otp.tsx (six-cell control, expiry + resend-cooldown
+  countdowns, auto-verify), setup-store.tsx (the honest
+  OWNER_SETUP_REQUIRED surface: initial store setup is desktop-first
+  this milestone; Sign out wired).
+- features/store/use-store.ts + features/alerts/use-alerts.ts — the
+  first mobile business-query bindings over the canonical contracts.
+
+#### Verification
+- typecheck:mobile 0 errors; expo export --platform web PASS (22 web
+  bundles + routes.json); typecheck:web + typecheck:core 0 errors;
+  test:web 58 files / 549 tests PASS unchanged.
+- Runtime smoke (expo serve over the export, 390×844): / → /login by
+  access state; /home renders the Tabs shell; tab switch + browser back
+  work; /more/purchases and /messages render full-bleed with working
+  Back; the FAB opens the Create sheet; /otp and /setup-store render;
+  zero console/page errors.
+
+#### Seams documented for the next batches
+- Per-tab Stack nesting when the real editors land (visited-state
+  semantics); fyReadOnly wiring in CreateSheet (sales batch); the
+  Messages badge awaits a genuine unread-count query; PROTECTED_QUERY_
+  PREFIXES fills as business queries land.
+
+#### Next actions
+- Batch 2 (representative slice, §43): Dashboard (five sections,
+  permanent geometry, visibility-aware loading), Sales register +
+  detail, the Create Sale editor, the Add Item form — rendered
+  inspection at the §79 phone viewports.
+- Dev environment for rendered inspection + the cross-device financial
+  verification: Go toolchain reinstall, server/.env +
+  database/tools/.env recreation, TEST baseline reseed.
