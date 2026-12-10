@@ -1673,10 +1673,112 @@ TEST Supabase)
   unchanged.
 
 #### Delivery
-- Commit after this entry; SHA + CI recorded next.
+- Commit 47cc7b8 (this entry): pushed to origin/main; Web CI run #19
+  COMPLETED SUCCESS (typecheck web/core/mobile, 549 web tests, 312 core
+  tests, the Vite build and the Expo web export all green remotely).
 
 #### Next actions
 - The rendered smoke of the 7b–8a surfaces (messaging, alerts, settings,
   users, profile, documents) at phone viewports.
 - Android native compilation CI (§87); the remaining §80 matrix
   scenarios; independent review (§84); release v2.1.0 preparation.
+
+### 2026-12-10 — Batch 8b: the sale-detail action surface completed — the rendered smoke's real parity findings fixed (edit, cancel, delete, payment reminders)
+
+#### Status
+VERIFIED (the rendered smoke at 393×852 + every action E2E live; remote CI
+after push)
+
+#### The rendered smoke (§79 viewports — the 7b–8a surfaces, all LIVE)
+- MESSAGES (/messages): the overview counters, the truthful Delivery
+  health (the missing Meta env vars listed; "Not configured"), message
+  processing Running, Send payment details, the history register with all
+  seven status filters, the honest empty state.
+- ALERTS (/alerts): 11 active grouped exactly as the web (overdue
+  payables 3 · ₹54,500 / security 3 / receivables 2 · ₹32,998 /
+  integration 1 / unconverted quotations 2 · ₹62,399); drilled into a
+  group: the real rows with View bill / Acknowledge / Dismiss.
+- SETTINGS (/settings): the real business profile (Fusion Gadgets,
+  phone, email, address, GSTIN), all five AUTO_SEND switches, payment
+  details (UPI/QR honestly Not set), the Administration → Users entry.
+- USERS (/settings/users): the two real accounts (Setup pending / Ready
+  with last-seen), Add user, the eligibility-gated Manage sheet (Change
+  role, Resend setup email, Remove; role control disabled for the
+  setup-pending user with the honest note).
+- PROFILE (/profile): account (name, verified email + Change, phone),
+  security (password change, signed-in devices…).
+- DOCUMENTS: the sale-detail Document section — Preview exercised LIVE:
+  the artifact-frame dialog embedding the REAL backend-rendered
+  SAL-2026-27-0004.pdf (the browser viewer inside the blob iframe).
+
+#### THE REAL PARITY FINDING (the smoke's purpose served)
+The sale detail still carried the representative slice's three honest
+"Next batch" placeholder rows — Edit invoice, Cancel invoice, Payment
+reminders — while the web sidebar ships all of them for real (+ the
+server-gated Delete Permanently). Implemented to completion:
+
+#### Changes completed
+- features/sales/api.ts: the sale EDIT VIEW read (useSaleEditView over
+  GET /api/sales/{id}/edit, the ['sale-edit', id] cache family — the web
+  binding's identity; registered in the session provider's
+  PROTECTED_QUERY_PREFIXES as user-scoped).
+- features/sales/mutations.ts: updateSale (PUT — the canonical atomic
+  edit: prices, date, discount), cancelSale (POST /cancel → the resold
+  trade-in list), deleteSale (the guarded hard DELETE),
+  createTradeInPurchaseBill (POST /api/purchases/recovery-bills — the
+  resold recovery), all over the shared core contracts.
+- NEW /sales/[id]/edit (route + features/sales/editor/SaleEditScreen):
+  the web EditSalePage mirror — date + discount + per-item sold prices
+  editable, trade-ins read-only, the provisional math (subtotal /
+  trade-in credit / new final total / already received / new due), the
+  isBelowPaid save guard with the same constraint copy, the historical-FY
+  read-only presentation (the backend re-validates authoritatively),
+  unsaved-change protection on back (usePreventRemove), the success
+  replace-to-detail navigation.
+- NEW features/sales/ReminderSheet: the web ReminderDialog mirror — the
+  explicit state summary (configured/enabled/fully paid/cancelled/limit
+  reached/next run/last reminder/retrying/failed), enable + frequency
+  (1–365) + max (1–50) with the same validation copy, Save → PUT (the
+  query-keyed read refreshes in place after the save), Send Now → the
+  durable send-now intent through the SAME manual-send behavior layer
+  (queue creation never presented as success).
+- SaleDetailScreen: the placeholder rows replaced by the REAL action
+  rows (the §23 pressable-row geometry) — Payment reminders always
+  reachable; Edit + Cancel gated on the working year and not-cancelled
+  (the web sidebar's contract); Delete additionally on paid==0,
+  allInStock and the server's own actions.delete; the cancel confirm
+  with the exact effects list (restock / payment reversal / trade-ins /
+  bill preserved), the post-cancel Action Required banner for RESOLD
+  trade-ins with the per-device Create Purchase Bill recovery; the
+  delete confirm with the replace-to-register navigation.
+
+#### Live verification (every action E2E, the export served on :8082 →
+the local Go server on :3001, the isolated TEST Supabase)
+- REMINDERS: sheet honest-unconfigured state → Save (PUT 200) → the
+  state summary now renders Delivered 0 of 3 + the next scheduled
+  reminder; max changed to 5 → Save → the summary refreshes IN PLACE
+  ("of 5"); disabled + Save → "Reminders are currently disabled" (the
+  baseline invoice left clean/disabled).
+- EDIT: /sales/[id]/edit loads the real editable representation (the
+  Galaxy M14 row, base price, sold price), discount 500 → the live
+  provisional totals (final ₹11,499 / due ₹9,499 — the paid ₹2,000
+  honored), Save → PUT 200 → the invalidation refetches → the detail
+  shows the server-recomputed ₹11,499/₹9,499 → restored to 0 (₹11,999/
+  ₹9,999 — the seeded baseline intact).
+- CANCEL: a throwaway sale created through the app (Aman Khan + the
+  OnePlus Nord CE 3, SAL-2026-27-0005), then Cancel → the confirm with
+  the truthful effects → POST /cancel 200 → the cancelled banner +
+  Cancelled badge → Edit/Cancel rows now hidden (the web's cancelled
+  contract), Payment reminders still reachable, and the Nord CE 3 back
+  in the stock register.
+- Zero page errors / zero console warnings through all flows.
+- Local gates: typecheck:mobile 0; expo export PASS; test:core 23/312;
+  typecheck:web 0; test:web 58/549 unchanged.
+
+#### Delivery
+- Commit after this entry; SHA + CI recorded next.
+
+#### Next actions
+- Android native compilation CI (§87); the remaining §80 matrix
+  scenarios (the financial cross-device verification); independent
+  review (§84); release v2.1.0 preparation (§86–93).

@@ -104,6 +104,9 @@ const PROTECTED_QUERY_PREFIXES: (readonly unknown[])[] = [
   // The sales surface.
   SALES_PAGE_KEY,
   SALE_DETAIL_KEY,
+  // The editor's editable representation (GET /api/sales/{id}/edit) — the
+  // same user-scoped discipline as the detail it mirrors.
+  ['sale-edit'] as const,
   // The purchases surface.
   PURCHASES_PAGE_KEY,
   PURCHASE_DETAIL_KEY,

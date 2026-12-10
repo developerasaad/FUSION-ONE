@@ -132,6 +132,9 @@ export default function AppLayout() {
         <Tabs.Screen name="inventory/new" />
         <Tabs.Screen name="sales/new" />
         <Tabs.Screen name="sales/[id]" />
+        {/* The invoice detail's Edit action target (the canonical atomic
+            edit — prices, date, discount over the sale edit view). */}
+        <Tabs.Screen name="sales/[id]/edit" />
         <Tabs.Screen name="purchases" />
         <Tabs.Screen name="purchases/new" />
         <Tabs.Screen name="purchases/[id]" />

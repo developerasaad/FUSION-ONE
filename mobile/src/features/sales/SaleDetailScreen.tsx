@@ -29,13 +29,14 @@
  * Retry over the intact structure.
  */
 import { useState } from 'react'
-import { useLocalSearchParams } from 'expo-router'
-import { Ban, BellRing, Pencil, RefreshCw, Wallet } from 'lucide-react-native'
-import { ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useLocalSearchParams, useRouter } from 'expo-router'
+import type { Href } from 'expo-router'
+import { AlertTriangle, Ban, BellRing, Pencil, RefreshCw, Trash2, Wallet, X } from 'lucide-react-native'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useQueryClient } from '@tanstack/react-query'
 import type { LucideIcon } from 'lucide-react-native'
 
-import type { SaleDetail } from '@fusion-one/core'
+import type { ResoldTradeIn, SaleDetail } from '@fusion-one/core'
 import { BORDER, DANGER, FONT, RADIUS, SPACE, SURFACE_BACKGROUND, SURFACE_CARD, TEXT_DISABLED, TEXT_PRIMARY, TEXT_SECONDARY } from '@/theme/tokens'
 import { Button } from '@/ui/Button'
 import { MoneyText } from '@/ui/MoneyText'
@@ -44,11 +45,21 @@ import { Skeleton } from '@/ui/Skeleton'
 import { StatusBadge, type BadgeTone } from '@/ui/StatusBadge'
 import { SectionHeading } from '@/ui/SectionHeading'
 import { formatMoney } from '@fusion-one/core'
+import { alertDialog, confirmDialog } from '@/platform/confirm'
+import { ApiError } from '@/platform/api/client'
+import { useFyReadOnly } from '@/features/fy-read-only'
+import {
+  invalidateInventory,
+  invalidatePurchases,
+  invalidateSales,
+} from '@/features/invalidate'
 import { ReceivePaymentSheet } from '@/features/payments/ReceivePaymentSheet'
 import { useInvoicePayments } from '@/features/payments/api'
 import { ReceiptSendButton, useReceiptSend, useStatementSend } from '@/features/payments/receipt-send'
 import { DocumentActionsSection } from '@/features/documents/DocumentActionsSection'
 import { salesKeys, useSaleDetail } from './api'
+import { cancelSale, createTradeInPurchaseBill, deleteSale } from './mutations'
+import { ReminderSheet } from './ReminderSheet'
 import { INVOICE_STATUS_PRESENTATION, deriveInvoiceStatus } from './invoice-status'
 
 // ── The permanent-region row vocabulary ─────────────────────────────────────
@@ -70,27 +81,51 @@ function DetailRow({
   )
 }
 
-/** One clearly-disabled next-batch row — a real indication of future
- *  functionality, never a fake button: no press behavior, the muted
- *  "Next batch" badge beside the honest label. */
-function NextBatchRow({ label, icon: Icon }: { label: string; icon: LucideIcon }) {
+/** One invoice action row — the §23 stable-geometry pressable row: the
+ *  icon + label + the full-row hit target, never a bare text link. */
+function ActionRow({
+  label,
+  icon: Icon,
+  onPress,
+  disabled = false,
+  destructive = false,
+  accessibilityHint,
+}: {
+  label: string
+  icon: LucideIcon
+  onPress: () => void
+  disabled?: boolean
+  destructive?: boolean
+  accessibilityHint?: string
+}) {
   return (
-    <View style={styles.nextBatchRow} accessibilityLabel={`${label} — arrives in the next implementation batch`}>
-      <Icon size={18} color={TEXT_DISABLED} />
-      <Text numberOfLines={1} style={styles.nextBatchLabel}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={accessibilityHint}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.nextBatchRow, pressed && { opacity: 0.6 }]}
+    >
+      <Icon size={18} color={destructive ? DANGER : TEXT_PRIMARY} />
+      <Text
+        numberOfLines={1}
+        style={[styles.nextBatchLabel, destructive && { color: DANGER }]}
+      >
         {label}
       </Text>
-      <StatusBadge tone="neutral">Next batch</StatusBadge>
-    </View>
+    </Pressable>
   )
 }
 
 // ── The screen ───────────────────────────────────────────────────────────────
 
 export function SaleDetailScreen() {
+  const router = useRouter()
   const queryClient = useQueryClient()
   const params = useLocalSearchParams<{ id: string }>()
   const id = typeof params.id === 'string' ? params.id : ''
+  const fyReadOnly = useFyReadOnly()
 
   const detailQuery = useSaleDetail(id)
   const detail: SaleDetail | undefined = detailQuery.data
@@ -121,6 +156,16 @@ export function SaleDetailScreen() {
   // second-guesses).
   const canReceivePayment = !!sale && !cancelled && (actions?.receive_payment ?? false)
 
+  // Document writes stay gated on the working year (the web sidebar's
+  // contract): the explicit historical-FY context hides the edit/cancel
+  // writes, exactly like the web's isReadOnly. The server re-validates
+  // every write authoritatively regardless.
+  const canWrite = !!sale && !cancelled && !fyReadOnly
+  // Delete's additional eligibility (the web's canDelete): unpaid, every
+  // trade-in back in stock, and the server's own delete action allowance.
+  const allInStock = tradeInCount === 0 || (counts?.trade_ins_in_stock ?? 0) === tradeInCount
+  const canDelete = !!sale && Number(sale.paid) === 0 && allInStock && (actions?.delete ?? false)
+
   const [paySheetOpen, setPaySheetOpen] = useState(false)
   const openReceivePayment = () => {
     if (!sale) return
@@ -128,6 +173,139 @@ export function SaleDetailScreen() {
   }
   const handleRecorded = () => {
     void queryClient.invalidateQueries({ queryKey: salesKeys.detail(id) })
+  }
+
+  // ── Payment reminders (the per-invoice configuration sheet) ───────────
+  const [reminderOpen, setReminderOpen] = useState(false)
+
+  // ── Cancel invoice (one atomic RPC; the resold list drives the Action
+  //    Required banner) ──────────────────────────────────────────────────
+  const [resoldTradeIns, setResoldTradeIns] = useState<ResoldTradeIn[]>([])
+  const [cancelling, setCancelling] = useState(false)
+  const [creatingBillFor, setCreatingBillFor] = useState<string | null>(null)
+
+  const openCancelInvoice = () => {
+    if (!sale) return
+    void confirmDialog({
+      title: `Cancel Invoice ${sale.bill_number}?`,
+      message:
+        'This will mark the invoice as cancelled. The following will happen immediately:\n\n' +
+        (itemCount > 0
+          ? `• ${itemCount} phone${itemCount > 1 ? 's' : ''} returned to stock\n` : '') +
+        (Number(sale.paid) > 0
+          ? `• ${formatMoney(Number(sale.paid))} in received payments reversed in ledger\n`
+          : '') +
+        (tradeInCount > 0
+          ? `• ${tradeInCount} trade-in device${tradeInCount > 1 ? 's' : ''} handled\n`
+          : '') +
+        `• Bill number ${sale.bill_number} preserved as cancellation record`,
+      confirmLabel: 'Cancel Invoice',
+      cancelLabel: 'Keep Invoice',
+      destructive: true,
+    }).then((confirmed) => {
+      if (confirmed) void handleCancelInvoice()
+    })
+  }
+
+  const handleCancelInvoice = async () => {
+    if (!sale || cancelling) return
+    setCancelling(true)
+    try {
+      // One atomic RPC (restock + payment reversal + trade-in handling),
+      // returning the resold list for the Action Required banner.
+      const result = await cancelSale(id)
+      setResoldTradeIns(result.resold)
+      await Promise.all([
+        invalidateSales(queryClient, id),
+        invalidateInventory(queryClient),
+      ])
+      alertDialog({
+        title: 'Cancelled',
+        message: `${sale.bill_number} has been cancelled.`,
+      })
+    } catch (err) {
+      alertDialog({
+        title: 'Could not cancel',
+        message:
+          err instanceof ApiError || err instanceof Error
+            ? err.message
+            : 'Failed to cancel the invoice. Please try again.',
+      })
+    } finally {
+      setCancelling(false)
+    }
+  }
+
+  // The resold recovery: create the proper purchase record for one
+  // already-resold trade-in (the web's Create Purchase Bill action).
+  const handleCreatePurchaseBill = async (tradeIn: ResoldTradeIn) => {
+    if (creatingBillFor != null) return
+    setCreatingBillFor(tradeIn.id)
+    try {
+      const billNumber = await createTradeInPurchaseBill(id, tradeIn.id)
+      setResoldTradeIns((prev) => prev.filter((r) => r.id !== tradeIn.id))
+      await invalidatePurchases(queryClient)
+      alertDialog({
+        title: 'Created',
+        message: `Purchase bill ${billNumber} created.`,
+      })
+    } catch (err) {
+      alertDialog({
+        title: 'Could not create the bill',
+        message:
+          err instanceof ApiError || err instanceof Error
+            ? err.message
+            : 'Failed to create the purchase bill. Please try again.',
+      })
+    } finally {
+      setCreatingBillFor(null)
+    }
+  }
+
+  // ── Delete permanently (the guarded hard delete; the server's own
+  //    eligibility travels on actions.delete) ────────────────────────────
+  const [deleting, setDeleting] = useState(false)
+
+  const openDeleteInvoice = () => {
+    if (!sale || !canDelete) return
+    void confirmDialog({
+      title: `Delete Invoice ${sale.bill_number}?`,
+      message:
+        'This permanently removes the invoice and its payment records. This cannot be undone.',
+      confirmLabel: 'Delete Permanently',
+      cancelLabel: 'Keep Invoice',
+      destructive: true,
+    }).then((confirmed) => {
+      if (confirmed) void handleDeleteInvoice()
+    })
+  }
+
+  const handleDeleteInvoice = async () => {
+    if (!sale || deleting) return
+    setDeleting(true)
+    try {
+      await deleteSale(id)
+      await Promise.all([
+        invalidateSales(queryClient, id),
+        invalidateInventory(queryClient),
+      ])
+      alertDialog({
+        title: 'Deleted',
+        message: `${sale.bill_number} has been permanently deleted.`,
+      })
+      // The invoice is gone — the register is the only destination.
+      router.replace('/sales' as Href)
+    } catch (err) {
+      alertDialog({
+        title: 'Could not delete',
+        message:
+          err instanceof ApiError || err instanceof Error
+            ? err.message
+            : 'Failed to delete the invoice. Please try again.',
+      })
+    } finally {
+      setDeleting(false)
+    }
   }
 
   // The per-payment receipt sends + the whole-history payment statement
@@ -168,6 +346,53 @@ export function SaleDetailScreen() {
                 All sold items returned to stock. Cash payments reversed in ledger.
               </Text>
             </View>
+          </View>
+        ) : null}
+
+        {/* Action Required — the cancel flow's resold trade-ins (the web
+            banner): devices already resold whose auto-purchase bills were
+            cancelled; each row offers the recovery purchase record. */}
+        {resoldTradeIns.length > 0 ? (
+          <View style={styles.resoldBanner}>
+            <View style={styles.resoldHead}>
+              <AlertTriangle size={16} color="#B45309" />
+              <View style={styles.cancelledTextBlock}>
+                <Text style={styles.resoldTitle}>
+                  Action Required — Trade-In Device Already Sold
+                </Text>
+                <Text style={styles.resoldBody}>
+                  These trade-in devices were already resold. Their auto-purchase bills have
+                  been cancelled. Create proper purchase records.
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss resold warning"
+                onPress={() => setResoldTradeIns([])}
+                hitSlop={8}
+              >
+                <X size={16} color={TEXT_SECONDARY} />
+              </Pressable>
+            </View>
+            {resoldTradeIns.map((ti) => (
+              <View key={ti.id} style={styles.resoldRow}>
+                <View style={styles.itemIdentityCol}>
+                  <Text style={styles.resoldItemTitle}>
+                    {ti.brand} {ti.model}
+                  </Text>
+                  <Text style={styles.itemNote}>
+                    {ti.imei} · Credit: {formatMoney(ti.credit_value)}
+                  </Text>
+                </View>
+                <Button
+                  title="Create Purchase Bill"
+                  onPress={() => void handleCreatePurchaseBill(ti)}
+                  loading={creatingBillFor === ti.id}
+                  disabled={creatingBillFor != null}
+                  accessibilityHint="Creates the supplier bill documenting this device's acquisition"
+                />
+              </View>
+            ))}
           </View>
         ) : null}
 
@@ -345,14 +570,47 @@ export function SaleDetailScreen() {
           />
         </View>
 
-        {/* The remaining invoice actions of the web sidebar — honest
-            next-batch rows (the edit/cancel/delete + reminders flows are
-            later batches' work). */}
+        {/* The remaining invoice actions — the web sidebar's real action
+            set (reminders always reachable; edit/cancel/delete gated on the
+            working year and the server's eligibility). */}
         <View style={styles.card}>
           <SectionHeading title="Invoice actions" />
-          <NextBatchRow label="Edit invoice" icon={Pencil} />
-          <NextBatchRow label="Cancel invoice" icon={Ban} />
-          <NextBatchRow label="Payment reminders" icon={BellRing} />
+          <ActionRow
+            label="Payment reminders"
+            icon={BellRing}
+            onPress={() => setReminderOpen(true)}
+            accessibilityHint="Configures the WhatsApp payment reminders for this invoice"
+          />
+          {canWrite ? (
+            <>
+              <ActionRow
+                label="Edit invoice"
+                icon={Pencil}
+                onPress={() =>
+                  router.push({ pathname: '/sales/[id]/edit', params: { id } } as Href)
+                }
+                disabled={unresolved}
+                accessibilityHint="Edits the sold prices, the date and the discount"
+              />
+              <ActionRow
+                label="Cancel invoice"
+                icon={Ban}
+                onPress={openCancelInvoice}
+                disabled={unresolved || cancelling}
+                accessibilityHint="Cancels the invoice and returns the devices to stock"
+              />
+              {canDelete ? (
+                <ActionRow
+                  label="Delete permanently"
+                  icon={Trash2}
+                  onPress={openDeleteInvoice}
+                  disabled={unresolved || deleting}
+                  destructive
+                  accessibilityHint="Permanently removes the unpaid invoice"
+                />
+              ) : null}
+            </>
+          ) : null}
         </View>
       </ScrollView>
 
@@ -373,6 +631,17 @@ export function SaleDetailScreen() {
           }}
         />
       ) : null}
+
+      {/* Payment reminders — the per-invoice configuration sheet (the
+          web ReminderDialog's mobile mirror; the dialog handles a null
+          sale itself, so it mounts with the route id alone). */}
+      <ReminderSheet
+        visible={reminderOpen}
+        onClose={() => setReminderOpen(false)}
+        saleId={id}
+        billNumber={sale?.bill_number ?? null}
+        sale={sale != null ? { status: sale.status, due: sale.due } : null}
+      />
     </View>
   )
 }
@@ -537,11 +806,59 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACE.md,
     minHeight: 44,
-    opacity: 0.6,
   },
   nextBatchLabel: {
     flexShrink: 1,
     fontSize: FONT.body,
-    color: TEXT_DISABLED,
+    color: TEXT_PRIMARY,
+  },
+  resoldBanner: {
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: RADIUS.md,
+    backgroundColor: '#FFFBEB',
+    paddingHorizontal: SPACE.lg,
+    paddingVertical: SPACE.md,
+    gap: SPACE.md,
+  },
+  resoldHead: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACE.md,
+  },
+  resoldTitle: {
+    fontSize: FONT.caption,
+    fontWeight: '700',
+    color: '#92400E',
+  },
+  resoldBody: {
+    fontSize: FONT.caption,
+    color: '#B45309',
+    marginTop: 2,
+  },
+  resoldRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACE.md,
+    backgroundColor: SURFACE_CARD,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: RADIUS.md,
+    paddingHorizontal: SPACE.md,
+    paddingVertical: SPACE.sm,
+  },
+  itemIdentityCol: {
+    flexShrink: 1,
+    gap: 2,
+  },
+  resoldItemTitle: {
+    fontSize: FONT.caption,
+    fontWeight: '600',
+    color: TEXT_PRIMARY,
+  },
+  itemNote: {
+    fontSize: FONT.caption,
+    color: TEXT_SECONDARY,
   },
 })

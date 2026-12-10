@@ -21,10 +21,14 @@ import {
   SALES_PAGE_KEY,
   saleDetailFromBody,
   saleDetailPath,
+  saleEditViewFromBody,
+  saleEditViewPath,
   salesListPath,
   type PaginatedResponse,
   type SaleDetail,
   type SaleDetailResponse,
+  type SaleEditDetail,
+  type SaleEditViewResponse,
   type SaleRow,
 } from '@fusion-one/core'
 
@@ -37,6 +41,11 @@ export const salesKeys = {
    *  query. */
   page: (fy: string | null, search: string) => [...SALES_PAGE_KEY, { fy, search }] as const,
   detail: (saleId: string) => [...SALE_DETAIL_KEY, saleId] as const,
+  /** The EDITABLE representation (GET /api/sales/{id}/edit) — the same
+   *  wire shape as the detail but a SEPARATE cache family (the web
+   *  binding's ['sale-edit'] identity): the editor never serves a stale
+   *  detail payload and vice versa. User-scoped like every business read. */
+  edit: (saleId: string) => ['sale-edit', saleId] as const,
 }
 
 // ── Register (server-paginated, no FY discovery gate) ───────────────────────
@@ -75,5 +84,27 @@ export function useSaleDetail(saleId: string | null, enabled = true) {
     queryKey: salesKeys.detail(saleId ?? ''),
     enabled: !!saleId && enabled,
     queryFn: ({ signal }) => fetchSaleDetail(saleId!, signal),
+  })
+}
+
+// ── Sale edit view (the editor's editable representation) ──────────────────
+
+/** One sale edit-view read — the dedicated editable representation
+ *  (items with prices + trade-in credits), normalized through the core's
+ *  ONE canonical derivation (the web binding's useSaleEditView mirror). */
+export async function fetchSaleEditView(
+  saleId: string,
+  signal?: AbortSignal,
+): Promise<SaleEditDetail> {
+  const body = await apiFetch<SaleEditViewResponse>(saleEditViewPath(saleId), { signal })
+  return saleEditViewFromBody(body)
+}
+
+/** Cached sale edit view — consumed by the edit screen. */
+export function useSaleEditView(saleId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: salesKeys.edit(saleId ?? ''),
+    enabled: !!saleId && enabled,
+    queryFn: ({ signal }) => fetchSaleEditView(saleId!, signal),
   })
 }
