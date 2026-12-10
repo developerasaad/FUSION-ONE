@@ -3679,3 +3679,100 @@ retrieved, no accounts touched by this session)
 - Commit: the native document batch (dependencies + the seven modules +
   the three shared-surface cleanups). Pushed as developerasaad
   <developer.asaad@gmail.com>. The push triggers nothing by construction.
+
+### 2026-12-11 — THE SHELL CORRECTIONS + THE MOBILE-NATIVE CHART GEOMETRY + THE SIMPLIFIED DASHBOARD (batches 2–3 of the native-integration mandate), verified and pushed at `2d28f9d`
+
+#### The stationary-backdrop sheet architecture (§6.3 — the architectural fix)
+- ModalSheet rebuilt as THE canonical reusable bottom-sheet primitive: the RN
+  Modal mounts instantly+transparently (animationType="none"); the scrim
+  covers the ENTIRE viewport (statusBarTranslucent + navigationBarTranslucent)
+  and stays SPATIALLY STATIONARY — only its OPACITY animates (0→40% in
+  240ms; 40%→0 in 200ms); ONLY the sheet surface translates
+  (windowHeight→0), native-driven (useNativeDriver — the JS thread never
+  runs the animation math). Interruption-safe: every transition stops
+  in-flight animations and continues from the CURRENT position; the sheet
+  stays mounted through the closing animation. Android Back + outside-press
+  dismissal, accessibilityViewIsModal, reduce-motion collapse, the exact
+  reported bottom inset as the sheet's clear (zero respected).
+- All ~28 business sheets migrate automatically — the primitive is the one
+  shared frame (the mandate's "do not fix only the Create sheet").
+- CreateSheet: the FOURTH action added — Create Proforma opens the existing
+  quotation editor DIRECTLY (/proformas/new); the compact professional
+  composition (simple Create heading + explicit close; the redundant
+  "What would you like to do?" removed); the FY read-only gate and
+  auth semantics preserved.
+
+#### The correct Android system-inset contract (§5)
+- navBarBottomPad returns EXACTLY the reported inset — the SPACE.xs fallback
+  when the inset is zero is REMOVED (zero is respected: the web target, the
+  already-excluded gesture areas). The ONE derivation propagates to the
+  BottomNav bar, useShellContentInsets (the tab content insets) and the FAB
+  offset — the app bar and the Android system navigation area remain
+  independent layout regions; the white bar extends visually into the
+  system area (edge-to-edge) with its interactive row above the controls.
+- The audit confirmed the single-application policy already holds across
+  the shell (chrome owns its insets; full-bleed screens own theirs; sheets
+  own the bottom inset inside the frame).
+
+#### The mobile-native chart geometry (§10 — the desktop-scale correction)
+- TrendChart NO LONGER scales a 640×220 desktop viewBox by aspect ratio
+  (88dp usable plot on a 360dp screen). The geometry derives from the
+  MEASURED dimensions: full content width + a deliberate 244dp plot band,
+  every coordinate (paddings, bars, labels) in dp at 1:1.
+- Dense daily timelines (≤31 buckets) keep usable bar widths through a
+  24dp minimum group width with HORIZONTAL SCROLLING — never squeezed;
+  monthly timelines fit naturally.
+- NATIVE TAP INSPECTION: per-bucket touch targets; a tap recedes the
+  other groups and anchors a small in-plot tooltip with the EXACT
+  authoritative values (full en-IN money) — an absolute overlay that never
+  reflows the chart; the selected bucket's axis label emphasizes.
+- The Payment Overview semicircle scales to the measured width (200–340dp)
+  — the percentage and its values immediately readable (§10.5).
+- The Analytics trend tabs (Sales/Money/Purchase) re-export TrendChart —
+  the corrected primitive serves them all.
+
+#### The simplified dashboard cards (§9 — BOTH targets)
+- Sales/Purchases: the period caption repetition REMOVED (the global
+  selector establishes the period); the phone-count row and Today stay
+  clearly separated; Today OMITS entirely in historical-FY contexts
+  (mobile now wires the historical flag).
+- Receivables/Payables: "Outstanding now · Across financial years" → the
+  concise "All FYs · Outstanding now"; closing/synthesized/unavailable
+  distinctions preserved.
+- The partially-paid inclusion explanation moved into ACCESSIBLE CONTEXTUAL
+  HELP (title/aria on web; accessibilityLabel/Hint on mobile) — no printed
+  footnote.
+- The one web test that encoded the OLD copy updated to the corrected
+  contract (dashboardSections: 2× Financial Year — selector + context row;
+  2× "All FYs · Outstanding now"; the printed inclusion note asserted
+  absent). Full suites re-run: web 550/550 PASS, core 319/319 PASS.
+
+#### Rendered verification (the §13 Expo web export — the honest scope)
+- The production web export rebuilt against the authorized TEST origin
+  (fusionone-backend.fusiongadgets.in — the same non-secret origin CI
+  inlines) and served from dist; the unauthenticated entry resolves to the
+  login surface at ALL mandated viewports (320×720, 360×800, 393×852,
+  412×915, 432×960, landscape 852×393, tablet 768×1024, text-scaled
+  393×852) with ZERO page errors, no horizontal overflow, and no clipped
+  elements (programmatic geometry audit). Re-run after every batch.
+- The honest limitation (§13.4): no legitimate authenticated TEST session
+  exists in this environment and authentication is operator-owned — the
+  authenticated surfaces (dashboard, registers, the Create sheet, the
+  document actions) are browser-verified only to the extent the login
+  surface + the login-driven layout permit; the native Android behaviors
+  (share panel, print window, SAF, the PDF renderer, the system inset
+  modes, the physical refresh rate) belong to the android workflow's
+  emulator smoke + the operator's device acceptance.
+
+#### Delivery (batches 2–3)
+- Two commits pushed as developerasaad <developer.asaad@gmail.com>:
+  07fcc40 (the sheet architecture + the inset contract + the Create sheet)
+  and 2d28f9d (the chart geometry + the dashboard simplification). The
+  archive refreshed at 2d28f9d after each push.
+- The CI verification dispatches at the integrated head (no queued or
+  running duplicates — inspected first): Android #48631263042 and
+  Desktop #48631270555, test=true / publish=false / ref=main. Server NOT
+  dispatched (no backend change — the batch is mobile+web only). The
+  Android run is the CRITICAL native gate: it compiles the five new native
+  modules through prebuild+gradle and runs the KVM emulator startup smoke.
+  Results recorded below.
