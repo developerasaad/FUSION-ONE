@@ -1974,3 +1974,77 @@ across every consumer:
   real Gradle assembleDebug in progress at check time).
 - Continue the §80 cross-device verification matrix (account-funds scenario
   next), then the independent review (§84) and the v2.1.0 release track.
+
+### 2026-12-10 — Remote CI green on the purchase batch (Server + Web); the §80 account-funds scenario verified LIVE cross-device
+
+#### Remote CI (actual results)
+- `ef0e915`: **Server CI success** — the full canonical gate against CI's
+  disposable LOCAL postgres, INCLUDING the new
+  TestPurchasesCreateResolvedFYPaymentSplit regression (the defect path +
+  the wire-shape assertions) and the corrected service.go.
+- `ef0e915`: **Web CI success** — web typecheck + 549 tests, core 312
+  tests, the Vite build, the mobile typecheck and the Expo web export
+  under the CORRECTED static output mode — all green remotely.
+- Android CI on `ef0e915` and the `92e6287` run: both still in progress
+  (the first real Gradle assembleDebug — first-time dependency download
+  on fresh runners; recorded when they complete).
+
+#### §80 scenario: ACCOUNT FUNDS (add / transfer / balances / history) — LIVE
+- MOBILE ADD FUNDS: ₹5,000 → Cash → POST /api/accounts/add-funds **201** →
+  the FY balance card updates live (₹24,200 → ₹29,200); the DB ledger
+  gains exactly one add_funds credit row.
+- MOBILE TRANSFER: ₹2,000 Cash → HDFC Current Account → POST
+  /api/accounts/transfer-funds **201** → BOTH legs recorded (transfer
+  debit on Cash, credit on HDFC); the summary refetch fires after the
+  mutation (network-verified) — Cash ₹29,200 → ₹27,200, HDFC
+  ₹4,94,896 → ₹4,96,896 after reload.
+- MOBILE HISTORY: the Cash history lists every effect with the correct
+  direction — Funds Added +₹5,000 CR, Transfer Out −₹2,000 DR, the
+  pre-existing rows below.
+- WEB PARITY (the production web build served on :8083 against the same
+  backend, operator viewport): the accounts page shows the SAME FY
+  balances (Cash 27,200.00 / HDFC 4,96,896.00) and the SAME history rows
+  (Sale Payment +2,000 CR / Transfer Out 2,000 DR / Funds Added 5,000 CR
+  / Purchase Payment 3,000 DR) — cell-for-cell parity.
+- CLEANUP: the three E2E ledger rows removed through the maintenance
+  path; the seeded balances restored exactly (Cash 48,400 all-time,
+  HDFC 9,61,394, 27 ledger rows); all four authoritative invariants
+  re-verified ZERO afterwards.
+
+#### Next actions
+- Continue the §80 matrix: inventory edit/stock ops, party create/edit +
+  outstanding position, proforma create → convert, exchange/trade-in
+  virtual acquisition, historical-FY read-only semantics, document
+  version continuity — each mobile E2E → SQL → web parity.
+- Watch the Android Gradle runs to completion; iterate any failure.
+
+### 2026-12-10 — Android CI run #2: root cause = runner disk exhaustion mid-native-compile; the workflow hardened (disk headroom + the device ABI)
+
+#### Actual failure evidence (run 48492313904, job 148965958017)
+- The v4 SDK fix WORKED: Set up Android SDK ✓, Cache Gradle ✓, and — for the
+  first time — "Generate the android project (prebuild)" ✓ and the real
+  Gradle assembleDebug RAN: Gradle 9.4.1, the AGP auto-install of NDK
+  27.1.12297006 + CMake 3.22.1 (licenses accepted), ~35 minutes of REAL
+  native compilation (expo-modules-core, RN 0.88, reanimated 4.8.1 +
+  worklets — expo-router's drawer-layout dependency, gesture-handler,
+  screens, safe-area-context, svg), the CXX ninja builds at [7/76]…
+- ROOT CAUSE of the failure: `java.io.IOException: No space left on
+  device` — the runner disk exhausted during the LibraryJniLibs copy and
+  the four-ABI native compile. Both logged failures share this one cause.
+
+#### Correction (android-ci.yml)
+- NEW "Free runner disk space" step before prebuild: removes the
+  preinstalled emulator system images, the preinstalled emulator binary,
+  the preinstalled NDK/CMake (the build auto-installs its own exact
+  pinned versions — proven in run #2), and the runner's unused language
+  toolchains (.NET, GHC, boost) — the standard headroom recovery for a
+  native-compile gate; verification unchanged.
+- The debug gate now scopes `reactNativeArchitectures=arm64-v8a` (the
+  ABI class of every physical Android device the app targets; the
+  template default compiled all four ABIs — 4× the C++ work that helped
+  exhaust the disk). Every native module still compiles for real; the
+  SIGNED release pipeline (§86–93) builds the full ABI set for the AAB.
+
+#### Next actions
+- Push; the next android-ci run exercises the fix (the in-progress
+  ef0e915 run predates it and is expected to hit the same disk wall).
