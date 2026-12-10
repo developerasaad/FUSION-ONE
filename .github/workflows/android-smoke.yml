@@ -126,10 +126,14 @@ jobs:
           df -h /
 
       # HARD ACCELERATION IS MANDATORY — never a silent software-emu crawl:
-      # the emulator must run with KVM. A missing/inaccessible /dev/kvm
-      # fails THIS step loudly (with `auto` acceleration the emulator
-      # would instead fall back to TCG, boot for 30+ minutes and waste the
-      # run — the opposite of fail-fast).
+      # the emulator must run with KVM. /dev/kvm exists on ubuntu-latest but
+      # the runner user is NOT in the kvm group (the known
+      # actions/runner-images#8542 gap; run-4's assert caught it in seconds)
+      # — the standard ephemeral-runner KVM permission step (single-tenant
+      # disposable VM) makes the device usable, then the assert re-verifies.
+      # A still-unusable KVM fails THIS step loudly (with `auto` acceleration
+      # the emulator would instead fall back to TCG, boot for 30+ minutes
+      # and waste the run — the opposite of fail-fast).
       - name: Assert KVM hardware acceleration
         run: |
           if [ ! -e /dev/kvm ]; then
@@ -137,11 +141,17 @@ jobs:
             exit 1
           fi
           if [ ! -w /dev/kvm ]; then
-            echo "FATAL: /dev/kvm exists but is not writable — KVM unusable"
+            echo "/dev/kvm exists but is not writable by $(whoami) — applying the standard ephemeral-runner KVM permission step"
+            echo "before: $(ls -l /dev/kvm)"
+            sudo gpasswd -a "$USER" kvm 2>/dev/null || true
+            sudo chmod 666 /dev/kvm 2>/dev/null || true
+            echo "after: $(ls -l /dev/kvm)"
+          fi
+          if [ ! -w /dev/kvm ]; then
+            echo "FATAL: /dev/kvm remains unusable — the Android emulator cannot run hardware-accelerated"
             exit 1
           fi
           echo "KVM available: $(ls -l /dev/kvm)"
-          kvm-ok 2>/dev/null || true
 
       - name: Generate the android project (prebuild)
         working-directory: mobile

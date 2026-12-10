@@ -2565,3 +2565,31 @@ recommendations — ALL applied this entry:
   Android Startup Smoke (the only workflow whose path filter includes
   .github/workflows/android-smoke.yml). Runtime evidence recorded in
   the next entry.
+
+### 2026-12-10 — Smoke run #4: the KVM assert caught the next environmental gap in 17 seconds (fail-fast worked); the standard ephemeral-runner KVM permission step applied
+
+#### The actual evidence (run 48556717456, job 149187831768)
+- The ubuntu retarget itself worked: dependencies, caches, disk
+  headroom, prebuild, the wrapper replacement, the x86_64 keystore
+  override and `assembleRelease` ALL SUCCEEDED — the run died at the
+  NEW "Assert KVM hardware acceleration" step, 17 seconds in, exactly
+  as designed: `/dev/kvm exists but is not writable`.
+- Root cause: the runner user is NOT in the kvm group on GitHub's
+  ubuntu-latest images (the known actions/runner-images#8542 gap;
+  ReactiveCircus/android-emulator-runner#46 and the community's KVM
+  permission step document the same) — the device node exists but the
+  job shell cannot open it.
+
+#### The correction (targeted, no unchanged retry)
+- The assert step now applies the standard ephemeral-runner KVM
+  permission fix on the disposable single-tenant CI VM
+  (`gpasswd -a $USER kvm` + `chmod 666 /dev/kvm`), re-verifies
+  writability, and STILL fails loudly if KVM remains unusable — the
+  fail-fast contract is unchanged; only the known environmental gap
+  is bridged. Every subsequent emulator launch keeps `-accel on`
+  (a KVM-less runner still cannot crawl into a silent TCG boot).
+
+#### Delivery
+- Commit immediately after this entry; the push again auto-triggers
+  EXACTLY ONE workflow (the smoke — the only path filter match).
+  Runtime evidence recorded next.
