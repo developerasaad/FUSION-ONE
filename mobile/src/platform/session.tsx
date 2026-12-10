@@ -172,6 +172,15 @@ interface SessionContextType {
   isOwner: boolean
   /** Whether the authorized user has completed their personal profile. */
   profileComplete: boolean
+  /**
+   * The session probe's TRANSPORT failure (null unless the probe itself
+   * errored on the network path — DNS/connect/timeout/5xx). A 401 is NOT
+   * an error here (it is the expected unauthenticated outcome, resolved
+   * to a null session); the root startup gate renders the recoverable
+   * error surface from this value so an unreachable backend can never
+   * strand the application on a dead startup screen.
+   */
+  probeError: string | null
   signOut: () => Promise<void>
   /** Re-run access resolution (e.g. after the profile save). */
   refreshAccess: () => Promise<void>
@@ -310,6 +319,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const profileComplete = profileCompleteFromPrincipal(resolved ?? null)
 
+  // The session probe's transport failure, classified canonically (a 401
+  // never reaches here — it resolves to the unauthenticated state above).
+  // The gate renders the recoverable error surface from this value.
+  const probeError =
+    sessionQuery.error == null
+      ? null
+      : sessionQuery.error instanceof ApiError
+        ? sessionQuery.error.message
+        : 'The FUSION ONE server could not be reached. Check your connection and try again.'
+
   // NOTE on signOut scope: same product contract as the web — logout-all
   // (one operator account per device; a sign-out revokes the user's OTHER
   // device sessions too).
@@ -340,11 +359,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       isLoading: state === 'LOADING',
       isOwner: appUser?.userType === 'owner',
       profileComplete,
+      probeError,
       signOut,
       refreshAccess,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sessionUser, appUser, state, profileComplete, queryClient],
+    [sessionUser, appUser, state, profileComplete, probeError, queryClient],
   )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

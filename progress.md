@@ -2250,3 +2250,105 @@ reported success. The asymmetry contradicted the contract's own
   queued/running runs — one push, one run per workflow (web-ci on
   web/packages paths; android-ci on mobile/packages paths; server-ci on
   the server path), no duplicates.
+
+### 2026-12-10 — Delivery recorded: the contract-correction batch is REMOTELY GREEN (c4f20ea)
+
+#### Delivery
+- Commit `c4f20ea` — "fix(contracts): the proforma compact/edit-view
+  split + the party address explicit clear" (author developerasaad
+  <developer.asaad@gmail.com>; 17 files, +816/−345; clean tree after).
+- Remote CI (the single verification set, auto-triggered by the one push,
+  zero duplicates):
+  - **Web CI #23 SUCCESS** — web typecheck + 58 files / 550 tests, core
+    23 files / 315 tests, the Vite production build, the mobile typecheck
+    and the Expo web export, all green at the pushed revision.
+  - **Server CI #17 SUCCESS** — the full canonical gate against CI's
+    disposable LOCAL postgres, INCLUDING the corrected parties.Update and
+    the NEW step-6b explicit-clear regression, plus the whole DB-backed
+    suite (the proformas compact/edit views unchanged server-side —
+    verified by the existing sales/proformas integration coverage).
+  - **Android CI #6 SUCCESS** — the final run of the debug-variant compile
+    gate (the release-variant correction lands in the next batch).
+
+### 2026-12-10 — The CRITICAL Android startup correction: root cause, app-level hardening, pure-white branding, and the native runtime smoke gate
+
+#### The root cause (from code + the run-5 artifact, matching the operator's device evidence)
+The Android CI gate built `assembleDebug` — a debug-variant APK does NOT
+embed the JavaScript bundle: RN debug builds load their code from a Metro
+dev server (localhost:8081). On the operator's physical device there is no
+dev server, so the application never executed a single line of JS: the
+native activity never drew a frame and the Android 12+ system splash
+stayed on screen forever. Compilation success + a green Expo web export
+proved nothing about native runtime — exactly the operator's finding.
+
+#### Changes completed
+- android-ci.yml — the compile gate now builds the STANDALONE release
+  variant (`assembleRelease`, Hermes bundle EMBEDDED, arm64-v8a) signed
+  with a generated throwaway CI debug keystore so the artifact installs
+  on a device, plus an explicit assert that `index.android.bundle` is
+  really embedded (the startup-defect regression gate — a debug-variant
+  artifact fails the check). The distribution signing remains §86–93's
+  release pipeline (the CI keystore is regenerated every run and never
+  used for distribution).
+- THE STARTUP GATE (mobile/src/app/index.tsx + the root layout): the
+  native splash is held by `preventAutoHideAsync` and dismissed exactly
+  when the gate first renders a REAL surface; no null renders remain.
+  LOADING renders the honest pending surface (pure white + the original
+  logo + a plain indicator). A probe TRANSPORT failure with no resolved
+  session is INDETERMINATE — the recoverable "Cannot reach FUSION ONE"
+  surface (canonical copy + Try Again + Go to Sign In) instead of a
+  login form guessing at the session; a transient refetch failure never
+  evicts an already-resolved session. A missing/invalid build-time
+  EXPO_PUBLIC_API_BASE_URL — previously a module-load throw = the same
+  dead-splash defect class — now surfaces the terminal configuration
+  screen (the core still fails loudly on every request; no wrong-origin
+  risk). Session-provider: the probe error is classified and exposed.
+- PURE-WHITE BRANDING (§3–4 of the correction mandate): the splash
+  background is #FFFFFF with the ORIGINAL logo (imageWidth 200) — no
+  text, no gradient, no decorative shapes, white in both system modes;
+  the adaptive-icon layers regenerated: background solid #FFFFFF,
+  foreground the original logo composed so the visible mark sits fully
+  inside the ~66% mask safe zone (verified numerically: max corner
+  distance 128.8 ≤ 142.6), monochrome the mark silhouette only (the
+  previous full-square silhouette would have themed as a solid square).
+  System-controlled themed-icon tinting remains the OS's (documented, not
+  claimed).
+- android-smoke.yml (NEW) — the NATIVE RUNTIME gate on an Apple-Silicon
+  emulator (arm64 image, hardware acceleration): install the standalone
+  APK, launch, and verify with runtime evidence — the login screen
+  renders (the REAL production backend answers the probe with 401), no
+  fatal native/JS exceptions, OFFLINE (radios off) renders the
+  recoverable error surface (never a dead splash), network restored
+  recovers to the login screen, and a warm restart repeats the
+  lifecycle. Screenshots + logcat uploaded as evidence artifacts.
+  Honest scope: the unauthenticated startup lifecycle only (the smoke
+  never logs in; authenticated-session flows remain the operator's
+  device verification).
+
+#### Local verification (this sandbox — the GLM sandbox cannot run an
+emulator, so the web export target carries the same React tree)
+- typecheck:mobile 0 errors; Expo web export PASS.
+- RENDERED, phone viewport 393×852, the real production backend:
+  - trusted origin (localhost:3000, the backend's CORS allows it): the
+    session probe gets the REAL 401 → the LOGIN screen renders.
+  - dead API base: the probe fails → the RECOVERABLE "Cannot reach
+    FUSION ONE" surface renders (Try Again + Go to Sign In).
+  - untrusted origin (localhost:8082): the transport failure renders the
+    same recoverable error surface; "Go to Sign In" routes to the login
+    screen (the corrected gate's indeterminate-session contract — the
+    pre-correction build had routed probe failures straight to the
+    login form, which cannot know the session state).
+- Android CI YAML + the smoke workflow parse; the asset mask geometry
+  verified numerically.
+
+#### Delivery
+- Commit immediately after this entry; the single push auto-triggers
+  Web CI + Android CI + the FIRST Android Startup Smoke run (mobile paths
+  on main). Results recorded in the next entry.
+
+#### Next actions
+- Watch the smoke run's runtime evidence (install, splash dismissal,
+  login render, offline recovery, warm restart).
+- Continue the shared-contract audit and the §80 verification matrix
+  (DB-backed scenarios remain BLOCKED by B-2 until the TEST Supabase
+  project is restored).

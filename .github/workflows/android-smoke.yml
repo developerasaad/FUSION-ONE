@@ -1,0 +1,246 @@
+# Copyright (c) 2026 developerasaad
+# All rights reserved.
+
+name: Android Startup Smoke
+
+# NATIVE RUNTIME VERIFICATION (unified-application §87, the operator's
+# startup-defect mandate): compilation alone never proved the application
+# works — the operator installed the run-5 debug APK and the app sat on
+# the splash screen forever. This gate runs the STANDALONE release APK on
+# a REAL Android emulator (Apple-Silicon hardware acceleration) and
+# verifies the actual startup lifecycle with runtime evidence:
+#
+#   1. the APK installs;
+#   2. the app launches and the process stays alive;
+#   3. the splash is DISMISSED and the login screen RENDERS (the real
+#      production backend answers the session probe with 401 → the
+#      unauthenticated destination);
+#   4. NO fatal native/JS exceptions during startup;
+#   5. OFFLINE (radios off): the app NEVER strands on the splash — the
+#      recoverable "Cannot reach FUSION ONE" error screen renders;
+#   6. network RESTORED + relaunch: the app recovers to the login screen;
+#   7. warm restart: the login screen renders again.
+#
+# Scope honesty: this smoke proves the UNAUTHENTICATED startup lifecycle
+# (install → launch → splash dismissal → login surface → offline
+# recovery). Authentication itself writes real sessions against the
+# production backend and stays a manual/operactor verification — the
+# smoke never logs in, never mutates anything, read-only probing.
+#
+# Runs on pushes to main that change the mobile surface, plus manual
+# dispatch. The compile gate (android-ci.yml) covers every branch.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['main']
+    paths:
+      - 'mobile/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/android-smoke.yml'
+
+permissions:
+  contents: read
+
+env:
+  # The same non-secret public backend origin the compile gate inlines
+  # into the bundle (the smoke's session probe gets a REAL 401 from it).
+  VITE_API_BASE_URL: https://fusionone-backend.fusiongadgets.in
+  EXPO_PUBLIC_API_BASE_URL: https://fusionone-backend.fusiongadgets.in
+  CI: 'true'
+
+jobs:
+  startup-smoke:
+    name: native-startup-smoke
+    runs-on: macos-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install workspace dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Generate the android project (prebuild)
+        working-directory: mobile
+        run: bunx --bun expo prebuild --platform android --no-install
+
+      - name: Scope the build to the device ABI (arm64-v8a)
+        working-directory: mobile/android
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          echo "" >> gradle.properties
+          echo "reactNativeArchitectures=arm64-v8a" >> gradle.properties
+
+      - name: Generate the CI debug keystore + release signing override
+        working-directory: mobile/android
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          keytool -genkeypair -v -storetype PKCS12 \
+            -keystore debug.keystore -storepass android \
+            -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=FUSION ONE CI Debug, OU=Mobile, O=Fusion Gadgets, L=CI, S=CI, C=IN"
+          cat > app/ci-release-signing.gradle <<'GRADLE'
+          // CI-only: sign the release variant with the generated debug
+          // keystore so the standalone APK installs (throwaway — never the
+          // distribution signing).
+          android {
+              signingConfigs {
+                  ciDebug {
+                      storeFile file('../debug.keystore')
+                      storePassword 'android'
+                      keyAlias 'androiddebugkey'
+                      keyPassword 'android'
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.ciDebug
+                  }
+              }
+          }
+          GRADLE
+          echo 'apply from: file("ci-release-signing.gradle")' >> app/build.gradle
+
+      - name: Assemble the standalone release APK
+        working-directory: mobile/android
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Assert the embedded JavaScript bundle
+        working-directory: mobile/android
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          BUNDLE=$(find app/build/generated/assets -name 'index.android.bundle' -print -quit || true)
+          if [ -z "$BUNDLE" ]; then
+            echo "FATAL: no embedded index.android.bundle — the artifact would not launch standalone"
+            exit 1
+          fi
+          echo "embedded bundle: $BUNDLE ($(du -h "$BUNDLE" | cut -f1))"
+
+      # ── The real device: an arm64 emulator on Apple Silicon ────────────────
+      - name: Install the emulator system image (arm64)
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platform-tools" "emulator" "system-images;android-36;google_apis;arm64-v8a" >/dev/null
+
+      - name: Create the AVD
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+            -n fusion-smoke -k "system-images;android-36;google_apis;arm64-v8a" -d pixel_7
+
+      - name: Boot the emulator
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd fusion-smoke -no-window -no-audio \
+            -no-boot-anim -gpu swiftshader_indirect -accel auto > /tmp/emulator.log 2>&1 &
+          "$ANDROID_HOME/platform-tools/adb" wait-for-device
+          for i in $(seq 1 120); do
+            BOOTED=$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            if [ "$BOOTED" = "1" ]; then echo "emulator booted after ${i}0s"; exit 0; fi
+            sleep 10
+          done
+          echo "emulator did not boot"; cat /tmp/emulator.log; exit 1
+
+      - name: Install the APK
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ANDROID_HOME/platform-tools/adb" install -r \
+            mobile/android/app/build/outputs/apk/release/app-release.apk
+
+      # ── Scenario 1: cold install → launch → login screen renders ───────────
+      - name: Launch and verify the unauthenticated startup surface
+        working-directory: mobile
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ADB" logcat -c
+          "$ADB" shell am start -W -n com.fusiongadgets.fusionone/.MainActivity
+          bash .github/scripts/smoke-wait-for-text.sh "Sign in to access your business." 90
+          "$ADB" exec-out screencap -p > /tmp/smoke-login.png
+          echo "login screen rendered; the splash was dismissed"
+
+      - name: Assert no fatal startup exceptions
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ADB" logcat -d > /tmp/smoke-startup.logcat
+          if grep -E "FATAL EXCEPTION" /tmp/smoke-startup.logcat; then
+            echo "FATAL: a native/JS fatal exception occurred during startup"
+            exit 1
+          fi
+          if grep -E "ReactNativeJS.*(TypeError|ReferenceError|Cannot read prop)" /tmp/smoke-startup.logcat; then
+            echo "FATAL: a JS startup exception occurred"
+            exit 1
+          fi
+          echo "startup log clean"
+
+      # ── Scenario 2: offline → the recoverable error screen, never a dead splash
+      - name: Offline — verify the recoverable error surface
+        working-directory: mobile
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ADB" shell svc wifi disable
+          "$ADB" shell svc data disable
+          sleep 5
+          "$ADB" shell am force-stop com.fusiongadgets.fusionone
+          "$ADB" logcat -c
+          "$ADB" shell am start -W -n com.fusiongadgets.fusionone/.MainActivity
+          bash .github/scripts/smoke-wait-for-text.sh "Cannot reach FUSION ONE" 90
+          "$ADB" exec-out screencap -p > /tmp/smoke-offline.png
+          echo "offline: the recoverable error screen rendered (never a dead splash)"
+
+      # ── Scenario 3: network restored → recovery to the login surface ──────
+      - name: Network restored — verify the recovery
+        working-directory: mobile
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ADB" shell svc wifi enable
+          "$ADB" shell svc data enable
+          sleep 5
+          "$ADB" shell am force-stop com.fusiongadgets.fusionone
+          "$ADB" logcat -c
+          "$ADB" shell am start -W -n com.fusiongadgets.fusionone/.MainActivity
+          bash .github/scripts/smoke-wait-for-text.sh "Sign in to access your business." 90
+          "$ADB" exec-out screencap -p > /tmp/smoke-recovered.png
+          echo "recovered: the login screen rendered after connectivity returned"
+
+      # ── Scenario 4: warm restart ──────────────────────────────────────────
+      - name: Warm restart — the startup lifecycle is repeatable
+        working-directory: mobile
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ADB" shell am force-stop com.fusiongadgets.fusionone
+          "$ADB" shell am start -W -n com.fusiongadgets.fusionone/.MainActivity
+          bash .github/scripts/smoke-wait-for-text.sh "Sign in to access your business." 90
+          "$ADB" exec-out screencap -p > /tmp/smoke-warm-restart.png
+          echo "warm restart: the login screen rendered again"
+
+      - name: Upload the runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fusion-one-startup-smoke-evidence
+          path: |
+            /tmp/smoke-*.png
+            /tmp/smoke-*.logcat
+            /tmp/emulator.log
+          retention-days: 14
+          if-no-files-found: warn

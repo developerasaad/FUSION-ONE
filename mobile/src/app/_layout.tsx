@@ -13,9 +13,21 @@ import { Stack } from 'expo-router'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StatusBar } from 'expo-status-bar'
+import * as SplashScreen from 'expo-splash-screen'
 
 import { SessionProvider } from '@/platform/session'
 import { FyContextProvider } from '@/features/fy/fy-context'
+
+// DETERMINISTIC SPLASH CONTROL (the native startup-defect correction): the
+// OS-owned splash stays visible until the application has rendered its
+// first REAL frame — the root gate (app/index.tsx) dismisses it exactly
+// when it mounts a startup surface. No auto-hide race, no dead window, no
+// arbitrary timeout: dismissal is a deterministic consequence of the
+// application actually starting. (No-op on the web target.)
+void SplashScreen.preventAutoHideAsync().catch(() => {
+  // The web export target has no native splash; also harmless when the
+  // splash was already prevented.
+})
 
 /** The ONE application query cache (per-device; never shared across
  *  devices — each running application owns its instance). */

@@ -6,15 +6,25 @@ name: Android CI
 # Native Android compilation gate for the Expo application
 # (unified-application §87): `expo prebuild` regenerates the android
 # project fresh from the TypeScript tree every run (the native dirs are
-# NEVER committed — mobile/.gitignore excludes them), and Gradle
-# assembles the debug APK — a REAL native compile of every native module
-# in the dependency tree (expo-modules-core, React Native 0.88,
-# gesture-handler, screens, safe-area-context, react-native-svg) plus
-# the Metro JS bundle for the Android target.
+# NEVER committed — mobile/.gitignore excludes them), and Gradle assembles
+# a STANDALONE APK.
 #
-# Deliberately UNSIGNED: this gate proves compilation, not distribution.
-# The SIGNED release build (AAB + the operator's keystore) is the release
-# pipeline's scope (§86–93); the debug APK is uploaded as a workflow
+# ROOT-CAUSE CORRECTION (the operator-verified startup defect, 2026-12-10):
+# the previous gate built the DEBUG variant — `assembleDebug` does NOT
+# embed the JavaScript bundle (a debug APK loads its code from a Metro
+# dev server at localhost:8081). On any real device with no dev server
+# the application therefore never executed a single line of JS and sat
+# on the system splash forever — the defect the operator reproduced on
+# the run-5 artifact. This gate now builds the RELEASE variant (the
+# Hermes-compiled bundle EMBEDDED in the APK) signed with a generated CI
+# debug keystore so the artifact installs on a device — a genuinely
+# standalone, launchable application.
+#
+# Deliberately NOT the distribution signing: the CI keystore is a
+# throwaway (regenerated every run; updates would not co-install). The
+# SIGNED release pipeline (§86–93) builds the full-ABI AAB with the
+# operator's release keystore; this gate proves native compilation + a
+# launchable standalone artifact, and its APK is uploaded as a workflow
 # artifact only (CI retention, never a Release asset).
 #
 # Runs when mobile-relevant paths change (the same path filter as
@@ -52,7 +62,7 @@ env:
 
 jobs:
   build:
-    name: build-android-debug
+    name: build-android-standalone
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -125,28 +135,72 @@ jobs:
         working-directory: mobile
         run: bunx --bun expo prebuild --platform android --no-install
 
-      # The debug compilation gate builds the arm64-v8a ABI only — the
-      # ABI class of every physical Android device this application
-      # targets (the template's default compiles all four ABIs, which is
-      # what exhausted the runner disk in run #2 — "No space left on
-      # device" with ~35 minutes of native compilation already done).
-      # Every native module still compiles for real; the SIGNED release
-      # pipeline (§86–93) builds the full ABI set for the AAB.
-      - name: Scope the debug build to the device ABI (arm64-v8a)
+      # The release variant embeds the Hermes-compiled JS bundle — the
+      # standalone-APK correction. The debug variant is deliberately NOT
+      # built: it would exercise the same native modules but produce the
+      # non-launchable Metro-server artifact again.
+      - name: Scope the build to the device ABI (arm64-v8a)
         working-directory: mobile/android
         run: |
           echo "" >> gradle.properties
-          echo "# CI debug gate: the device ABI (the release AAB builds all ABIs)" >> gradle.properties
+          echo "# CI gate: the device ABI (the release AAB builds all ABIs)" >> gradle.properties
           echo "reactNativeArchitectures=arm64-v8a" >> gradle.properties
 
-      - name: Assemble the debug APK
+      # A throwaway debug keystore so the RELEASE artifact installs on a
+      # device (unsigned release APKs cannot install). Regenerated every
+      # run — NOT a secret, never used for distribution.
+      - name: Generate the CI debug keystore + release signing override
         working-directory: mobile/android
-        run: ./gradlew assembleDebug --stacktrace
+        run: |
+          keytool -genkeypair -v -storetype PKCS12 \
+            -keystore debug.keystore -storepass android \
+            -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=FUSION ONE CI Debug, OU=Mobile, O=Fusion Gadgets, L=CI, S=CI, C=IN"
+          cat > app/ci-release-signing.gradle <<'GRADLE'
+          // CI-only: sign the release variant with the generated debug
+          // keystore so the standalone APK installs (throwaway — never the
+          // distribution signing).
+          android {
+              signingConfigs {
+                  ciDebug {
+                      storeFile file('../debug.keystore')
+                      storePassword 'android'
+                      keyAlias 'androiddebugkey'
+                      keyPassword 'android'
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.ciDebug
+                  }
+              }
+          }
+          GRADLE
+          echo 'apply from: file("ci-release-signing.gradle")' >> app/build.gradle
 
-      - name: Upload the debug APK (workflow artifact, unsigned)
+      - name: Assemble the standalone release APK
+        working-directory: mobile/android
+        run: ./gradlew assembleRelease --stacktrace
+
+      # The artifact must be a LAUNCHABLE standalone application — assert
+      # the JS bundle is actually EMBEDDED (the startup-defect regression:
+      # a debug-variant artifact would have no bundle and no standalone
+      # launch).
+      - name: Assert the embedded JavaScript bundle (the standalone check)
+        working-directory: mobile/android
+        run: |
+          BUNDLE=$(find app/build/generated/assets -name 'index.android.bundle' -print -quit || true)
+          if [ -z "$BUNDLE" ]; then
+            echo "FATAL: no embedded index.android.bundle in the release APK — the artifact would not launch standalone"
+            exit 1
+          fi
+          echo "embedded bundle: $BUNDLE ($(du -h "$BUNDLE" | cut -f1))"
+
+      - name: Upload the standalone APK (workflow artifact, CI-debug-signed)
         uses: actions/upload-artifact@v4
         with:
-          name: fusion-one-debug-apk
-          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          name: fusion-one-android-apk
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 14
           if-no-files-found: error
