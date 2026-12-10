@@ -3526,3 +3526,80 @@ retrieved, no accounts touched by this session)
   push. The outstanding nonpublication verification dispatches
   (test=true, publish=false, ref=main — one set, no duplicates) follow at
   the corrected `main` head; results recorded in the next entry.
+
+### 2026-12-11 — THE REMOTE VERIFICATION COMPLETE: all three consolidated workflows GREEN at the corrected `7d0a7e1` (Server #2, Desktop #26, Android #2 — test=true, publish=false); artifacts, checksums and publication gating verified from the live API records
+
+#### The three outstanding nonpublication verification runs (dispatched at the corrected `main` head)
+- Server #2 (run 48608907693, server.yml): verify-server SUCCESS — the full
+  gate (disposable PostgreSQL 17 provisioning, the canonical migration
+  chain, baseline-seeded fixtures, integration tests, race detection,
+  linting, vulnerability checks) — then build-linux-amd64 SUCCESS; the
+  native Linux AMD64 executable + checksum uploaded.
+- Desktop #26 (run 48608913042, desktop.yml): verify-frontend SUCCESS —
+  web typecheck, lint, the complete Vitest suite, the shared-core contract
+  tests — then build-windows-x64 SUCCESS on windows-latest (the canonical
+  single-compilation Vite/Tauri/NSIS path); the Windows x64 installer +
+  checksum uploaded.
+- Android #2 (run 48608919648, android.yml): verify-mobile SUCCESS —
+  mobile typecheck, the shared application-core contract suite, the Expo
+  production web export — then native-startup-smoke SUCCESS (the complete
+  unauthenticated startup lifecycle on the KVM x86_64 emulator: install →
+  cold launch → splash dismissal → login surface rendered → no fatal
+  exceptions → offline recovery → warm restart, evidence captured) — then
+  build-android-standalone SUCCESS (arm64-v8a standalone release APK,
+  embedded Hermes bundle asserted); uploaded.
+- Every run exercised the full reference-resolution contract END TO END:
+  bootstrap checkout of the dispatched revision → remote resolution of
+  `refs/heads/main` → immutable-SHA checkout → verify-checkout (HEAD ==
+  resolved SHA, clean tree) — all steps green in all seven jobs, including
+  the Windows runner's Git Bash resolver path (jq + curl transport).
+
+#### Artifact + checksum verification (performed from the sandbox against the API)
+- fusionone-server-linux-amd64: `fusionone-linux-amd64` (19,325,088 bytes;
+  verified 64-bit ELF) + `.sha256` — SHA-256 re-verified locally:
+  6354212ce80c6b22b7a3be6df631384aded3867a208f82dbe85a431428beadd7.
+- fusionone-windows-installer:
+  `FUSION-ONE-build-7d0a7e1-windows-x64-setup.exe` (3,660,854 bytes) +
+  `.sha256` — re-verified:
+  0a9a2155b16b15e7e4d85dd7e4a8789b7da6fa3fcde6a6fe7480b6d17ecfcca0.
+- fusion-one-android-apk:
+  `FUSION-ONE-build-7d0a7e1-android-arm64.apk` (37,557,599 bytes; valid
+  APK zip container, 1,223 entries) + `.sha256` — re-verified:
+  9c0c63d49ebf01d84a216eeab09ffeb59468cabc2495352a5bae758462d4d0af.
+  The startup-smoke evidence artifact (fusion-one-startup-smoke-evidence:
+  screenshots, logcat, the emulator log) was also uploaded and retained.
+- Artifact labels carry the built revision (`build-7d0a7e1`); the
+  operator's known artifact names are unchanged.
+
+#### Publication gating + test behavior verified from the live run records
+- publish=false everywhere: in every build job, "Fetch the release tag
+  object", "Verify the release checkout", the Android "Publication signing
+  gate", and "Publish into the GitHub Release" are ALL SKIPPED — nothing
+  was published, no release was created, no tag was pushed, nothing was
+  deployed.
+- test=true everywhere: all verification gates RAN and PASSED (the
+  postgres-backed server integration gate, the frontend suite, the mobile
+  gate + the startup smoke).
+- The repository's releases are untouched: the newest release remains
+  v2.0.13 (published 2026-12-09, before this session).
+- No push or tag triggers exist in fact, not just in intent: exactly SIX
+  runs exist since the consolidation push — all `workflow_dispatch`
+  (the three pre-fix diagnostic failures at `e2f65e5`, the three green
+  verification runs at `7d0a7e1`). The pushes of the corrections
+  triggered nothing.
+- No duplicate builds: one verification set, no re-dispatches of unchanged
+  workflows; the failed first set is the recorded pre-fix diagnosis.
+
+#### Session state / handover
+- The repository stands at `7d0a7e1` == `origin/main`, clean tree, commits
+  authored as developerasaad <developer.asaad@gmail.com> only.
+- The sandbox archive is maintained at /home/sync/repo.tar — outside the
+  repository root, at the boot-restored slot — refreshed after the
+  corrections push and again after this entry (the session-handover
+  archive).
+- Outstanding (operator-owned, unchanged from the previous session): the
+  v2.1.0 coordinated release remains gated on the operator's manual
+  authentication acceptance; publication requires an existing version tag
+  and, for Android, the operator's release-keystore secrets. Nothing in
+  these runs logs in, enters credentials, intercepts or submits OTPs, or
+  touches accounts.
