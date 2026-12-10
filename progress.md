@@ -2431,3 +2431,38 @@ recommendations — ALL applied this entry:
 - Commit immediately after this entry; the push auto-triggers Web CI +
   Android CI + Android Startup Smoke run #2 (the repaired gate). The
   smoke's runtime evidence recorded in the next entry.
+
+### 2026-12-10 — Smoke run #2's ACTUAL root cause found by local reproduction: the NUL-padded wrapper jar; deterministic wrapper replacement; the baseline lint error retired
+
+#### The evidence chain (log-driven, then REPRODUCED locally)
+- Smoke run #2's step-10 failure was NOT the path fix (that gate is fixed)
+  but the same "Invalid or corrupt jarfile" — while the run's own
+  validation had passed: "gradle wrapper jar OK (58447 bytes)". The jar
+  was zip-VALID but java-rejected.
+- REPRODUCED IN THIS SANDBOX (linux — the defect is NOT macOS-specific):
+  the same prebuild here generates a 47711-byte wrapper jar whose zip
+  EOCD sits 1558 bytes before EOF — the tail is pure NUL padding.
+  `unzip -t` accepts it; java's strict zip reader rejects it. (The ubuntu
+  compile gate's generation happened to produce a clean jar — its runs
+  #7/#8 built the full NDK tree successfully.)
+- THE FIX (deterministic, runner-independent): both Android workflows now
+  REPLACE the prebuild-generated wrapper jar with the KNOWN-GOOD
+  executable wrapper shipped inside @react-native/gradle-plugin
+  (Main-Class verified; same RN 0.88 toolchain), keeping the
+  prebuild-generated gradle-wrapper.properties — the wrapper reads its
+  distribution from the adjacent properties file. PROVEN LOCALLY: the
+  replaced jar downloaded and launched Gradle 9.4.1 (exactly the pinned
+  distribution) in this very sandbox where the generated jar was
+  rejected. The earlier lenient `unzip -t` repair is retired.
+
+#### The pre-existing baseline lint error retired (final-cleanup item)
+- messagingBack.test.tsx's unused `salesPageMounts` (the documented
+  v2.0.13-era baseline error) now carries its intended assertion: Back
+  from Messaging to the Sales origin provably REMOUNTS the origin page
+  (the mount recorder finally does its job). web ESLint: 0 errors, 31
+  pre-existing warnings; the full suite: 58 files / 550 tests PASS.
+
+#### Delivery
+- Commit immediately after this entry; the push auto-triggers the next
+  Web CI + Android CI + Android Startup Smoke runs (the repaired
+  wrapper + path gates). Runtime evidence recorded next.

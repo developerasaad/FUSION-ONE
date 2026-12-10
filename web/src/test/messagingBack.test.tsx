@@ -115,9 +115,13 @@ describe('MessagingPage — the contextual Back button', () => {
   it('Back preserves the origin page and its query parameters (Sales with filters)', async () => {
     const { routes } = renderApp(['/sales?q=status', '/messages'])
     await screen.findByText('Messaging')
+    const mountsBeforeBack = salesPageMounts
     seedInAppHistory()
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     await waitFor(() => expect(routes[routes.length - 1]).toBe('/sales?q=status'))
+    // The origin PAGE actually remounts (the mount recorder's proof — Back
+    // returns to the real surface, not a bare URL change).
+    await waitFor(() => expect(salesPageMounts).toBeGreaterThan(mountsBeforeBack))
   })
 
   it('Back returns to a previous page in the history stack (historical FY origin)', async () => {

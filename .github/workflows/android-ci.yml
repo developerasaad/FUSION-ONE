@@ -135,6 +135,23 @@ jobs:
         working-directory: mobile
         run: bunx --bun expo prebuild --platform android --no-install
 
+      # The prebuild-generated gradle-wrapper.jar is not RELIABLY executable
+      # (NUL padding after the zip EOCD — zip-valid, java-rejected; observed
+      # on the macOS smoke runner and the GLM sandbox even when this linux
+      # gate's own generation worked). Deterministic hardening: replace the
+      # wrapper JAR with the known-good executable wrapper from the
+      # @react-native/gradle-plugin dependency (same RN 0.88 toolchain);
+      # the prebuild-generated gradle-wrapper.properties (gradle 9.4.1) is
+      # kept — the wrapper reads its distribution from the adjacent file.
+      - name: Replace the gradle wrapper jar with the known-good executable wrapper
+        working-directory: mobile/android
+        run: |
+          SRC="$(find ../../node_modules/.bun/@react-native+gradle-plugin* -name gradle-wrapper.jar -size +10k | head -1)"
+          if [ -z "$SRC" ]; then echo "no replacement wrapper jar found"; exit 1; fi
+          cp "$SRC" gradle/wrapper/gradle-wrapper.jar
+          SIZE=$(stat -c%s gradle/wrapper/gradle-wrapper.jar 2>/dev/null || stat -f%z gradle/wrapper/gradle-wrapper.jar)
+          echo "wrapper jar replaced from: $SRC ($SIZE bytes)"
+
       # The release variant embeds the Hermes-compiled JS bundle — the
       # standalone-APK correction. The debug variant is deliberately NOT
       # built: it would exercise the same native modules but produce the

@@ -82,24 +82,25 @@ jobs:
         working-directory: mobile
         run: bunx --bun expo prebuild --platform android --no-install
 
-      # macOS + Bun's isolated store produced a CORRUPT gradle-wrapper.jar
-      # on run #1 ("Invalid or corrupt jarfile" — the same tree builds fine on
-      # the linux compile gate): validate the generated wrapper and repair it
-      # from a REAL jar in the dependency tree when needed.
-      - name: Validate/repair the gradle wrapper
+      # The prebuild-generated gradle-wrapper.jar is not RELIABLY executable:
+      # observed on the macOS runner (runs #1–#2) AND the GLM sandbox — the
+      # generated file is zip-VALID (unzip -t passes) but carries NUL padding
+      # after the zip EOCD, which java's strict zip reader rejects with
+      # "Invalid or corrupt jarfile" (the linux CI runner's generation
+      # happened to work). DETERMINISTIC repair: replace the wrapper JAR
+      # with the known-good executable wrapper shipped inside the
+      # @react-native/gradle-plugin dependency (the same RN 0.88 toolchain),
+      # keeping the prebuild-generated gradle-wrapper.properties — the
+      # wrapper reads its distribution from the adjacent properties file
+      # (gradle 9.4.1, exactly as the template pins).
+      - name: Replace the gradle wrapper jar with the known-good executable wrapper
         working-directory: mobile/android
         run: |
-          JAR=gradle/wrapper/gradle-wrapper.jar
-          if [ -f "$JAR" ] && unzip -t "$JAR" >/dev/null 2>&1; then
-            echo "gradle wrapper jar OK ($(stat -f%z "$JAR") bytes)"
-          else
-            echo "corrupt/missing wrapper jar — repairing from the dependency tree"
-            SRC=$(find ../../node_modules/.bun -L -type f -name gradle-wrapper.jar -size +10k | head -1)
-            if [ -z "$SRC" ]; then echo "no repair source found"; exit 1; fi
-            cp "$SRC" "$JAR"
-            unzip -t "$JAR" >/dev/null
-            echo "repaired from: $SRC ($(stat -f%z "$JAR") bytes)"
-          fi
+          SRC="$(find ../../node_modules/.bun/@react-native+gradle-plugin* -name gradle-wrapper.jar -size +10k | head -1)"
+          if [ -z "$SRC" ]; then echo "no replacement wrapper jar found"; exit 1; fi
+          cp "$SRC" gradle/wrapper/gradle-wrapper.jar
+          SIZE=$(stat -c%s gradle/wrapper/gradle-wrapper.jar 2>/dev/null || stat -f%z gradle/wrapper/gradle-wrapper.jar)
+          echo "wrapper jar replaced from: $SRC ($SIZE bytes)"
 
       - name: Scope the build to the device ABI (arm64-v8a)
         working-directory: mobile/android

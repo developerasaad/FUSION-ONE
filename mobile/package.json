@@ -6,7 +6,7 @@
   "scripts": {
     "start": "expo start",
     "web": "expo start --web",
-    "android": "expo start --android",
+    "android": "expo run:android",
     "export:web": "expo export --platform web",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint"
