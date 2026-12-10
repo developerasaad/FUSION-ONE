@@ -3168,3 +3168,87 @@ origin was removed anywhere.
   run at the new revision (every path filter legitimately matches; the
   queue was inspected: zero queued/running runs at push time — all four
   c9b4eff runs completed). Results recorded in the next entry.
+
+### 2026-12-10 — DELIVERY RECORDED: the authentication correction is REMOTELY GREEN at `86fd2ab` — all four workflows; the corrected artifacts handed over for the operator's MANUAL acceptance
+
+#### Delivery (SHAs and remote CI, recorded per §8)
+- Commit `86fd2ab` — "fix(auth): the native transport's CSRF seam — the
+  first-party client identity replaces the declared Origin; deliberate
+  CSRF_ORIGIN_REJECTED copy + safe diagnostics" (author developerasaad
+  <developer.asaad@gmail.com>; 14 files, +706/−50; clean tree after).
+- THE SINGLE verification set at `86fd2ab` (one push, one run per
+  workflow — the queue was inspected before the push; zero duplicates):
+  - **Web CI #29 SUCCESS** — web typecheck, web 58 files / 550 tests,
+    core 23 files / 319 tests (the new safe-diagnostics contract
+    included), the Vite production build, the mobile typecheck and the
+    Expo web export, all green at the corrected revision.
+  - **Server CI #21 SUCCESS** — the FULL canonical gate against CI's
+    disposable LOCAL postgres, including the new security regressions:
+    the origin-package closed-vocabulary tests, the httpapi
+    CSRF-native-identity matrix, the CORS preflight NON-GRANT pin, the
+    authentication integration proof that the marker is not
+    authentication (marker + no session → 401), the race detector and
+    govulncheck.
+  - **Android CI #12 SUCCESS** — the standalone release-variant APK
+    (arm64-v8a, the embedded Hermes bundle asserted) built WITH the
+    corrected transport; the `fusion-one-android-apk` workflow artifact
+    uploaded (16,302,370 bytes; expires 2026-12-24):
+    https://github.com/developerasaad/FUSION-ONE/actions/runs/48578419748
+  - **Android Startup Smoke #9 SUCCESS** — the complete unauthenticated
+    native runtime lifecycle re-verified on the emulator at the
+    corrected revision: install → cold launch → splash dismissal →
+    login-screen rendering ("Sign in to access your business.") → zero
+    fatal exceptions → offline recovery → network restoration → warm
+    restart, with the screenshots + logcat evidence artifacts. The
+    approved pure-white splash / white icon backgrounds / original logo
+    are untouched by the correction (zero asset or app.json changes).
+- Backend artifact (the SAME verified revision `86fd2ab`):
+  `scripts/build-linux-amd64.sh` → `fusionone-linux-amd64` (version-
+  stamped 86fd2ab), sha256
+  `9ba28905eadbcd71d73b87faa9e4226c09a91f18a61d37659b05932ca6252838`,
+  checksum-verified at build; both files copied to the sandbox delivery
+  directory for the operator.
+
+#### The corrected artifacts and what they require (the honest handover)
+- THE CORRECTED APK REQUIRES THE UPDATED BACKEND BINARY: the deployed
+  production binary predates the X-FusionOne-Client seam and would keep
+  answering the native transport with 403 CSRF_ORIGIN_REJECTED. A
+  configuration-only change CANNOT fix it (probed live; and adding the
+  API origin to FUSIONONE_ALLOWED_ORIGINS is the retired pattern).
+- The operator's deployment: replace the production
+  `fusionone-linux-amd64` binary with the 86fd2ab build (same env file;
+  NO origin-configuration change needed or wanted) and restart the
+  service. The browser and Tauri clients are unaffected (verified: the
+  550-test web suite, the untouched browser CORS/Origin contract, and
+  the live production probe that tauri.localhost remains trusted).
+- The APK: install from the Android CI #12 run's artifacts page (the
+  artifact downloads as a zip containing the APK; it is CI-debug-signed
+  for installation on a device — the production signature remains the
+  operator's keystore flow at release time).
+
+#### The MANUAL authentication acceptance procedure (the operator's; no
+automation exists or was added — no credentials were entered, no OTPs
+retrieved, no accounts touched by this session)
+1. Deploy the 86fd2ab backend binary on the production host; confirm
+   `/health/ready` answers.
+2. Install the corrected APK on the Android device (uninstall the
+   earlier test APK first to avoid the stale package).
+3. Launch the app: the splash dismisses to the sign-in screen.
+4. Sign in with the REAL account credentials → the REAL email OTP
+   arrives → enter the code → the authenticated workspace loads.
+5. Exercise one protected mutation (e.g., receive a payment) and one
+   document preview, then restart the app and confirm the session
+   persists; sign out and confirm the app returns to the sign-in screen.
+6. Report the outcome: on acceptance, the v2.1.0 tag is pushed and the
+   tag-driven release workflows publish the server + desktop artifacts;
+   the operator's keystore dispatch publishes the signed Android APK.
+   On any failure, report the diagnostic line now shown under the error
+   (HTTP status · code · request id) — it pinpoints the server log entry.
+
+#### Remaining state (per §8, updated)
+- The v2.1.0 TAG AND THE STABLE RELEASE REMAIN GATED on this manual
+  acceptance. No tag was pushed; nothing was deployed to production by
+  this session; no duplicate CI runs exist.
+- repo.tar refreshed at this revision (the archive excludes
+  credentials, server/.env, .auth/ and signing materials by
+  construction — git archive of the tracked tree only).
