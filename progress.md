@@ -1820,3 +1820,42 @@ DELIVERED (workflow committed; the first remote run is the gate itself)
 - Watch the first android-ci run; iterate the toolchain if it fails.
 - The remaining §80 matrix scenarios (the financial cross-device
   verification); independent review (§84); release v2.1.0 (§86–93).
+
+### 2026-12-10 — Android CI run #1: root cause identified and corrected (setup-android v3 → v4)
+
+#### Status
+CORRECTED (workflow fix committed; the next remote run is the gate)
+
+#### Actual failure evidence (run 48488443763, job 148953080888)
+- The run failed at the "Set up Android SDK" step (every later step
+  skipped — no prebuild, no Gradle compile happened yet).
+- The log: licenses accepted, then
+  `[command]/usr/local/lib/android/sdk/cmdline-tools/16.0/bin/sdkmanager tools`
+  → `Warning: Failed to find package 'tools'` → sdkmanager exit code 1 →
+  the action fails.
+- ROOT CAUSE (verified against the upstream action sources, not guessed):
+  the floating `android-actions/setup-android@v3` tag resolves to v3.2.2,
+  whose `packages` input DEFAULTS TO `'tools platform-tools'` — and Google
+  no longer serves the legacy `tools` SDK package (superseded by
+  cmdline-tools, which the action itself installs). Requesting it now
+  FAILS the whole step. Confirmed by fetching v3.2.2's action.yml
+  (`default: 'tools platform-tools'`) and src/main.ts, and v4.0.4's
+  sources: v4 defaults to `'platform-tools'` and explicitly FILTERS any
+  requested `tools` package out with a warning instead of failing
+  (upstream README section "The deprecated `tools` package").
+
+#### Correction
+- .github/workflows/android-ci.yml: `Set up Android SDK` upgraded from
+  `android-actions/setup-android@v3` to `@v4`, with the root cause and
+  the run/job evidence recorded in the workflow comment. No verification
+  weakened, no steps skipped, no speculative dependency changes — the
+  documented upstream fix for the exact observed signature. Everything
+  else in the workflow is unchanged; the first run to reach prebuild +
+  Gradle will now exercise them for real.
+
+#### Next actions
+- Push this fix; watch Android CI run #2 through the prebuild/Gradle
+  steps (first-time native compile — iterate any further findings).
+- In parallel: finish the purchase-correction batch (the uncommitted
+  backend FY fix + contract corrections + regression tests), verify and
+  deliver it.

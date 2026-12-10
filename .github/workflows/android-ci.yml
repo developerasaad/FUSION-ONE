@@ -71,6 +71,14 @@ jobs:
       # React Native / Expo SDK 58 toolchain: JDK + the Android SDK with
       # accepted licenses (the gradle build auto-installs the exact
       # platform/build-tools the prebuild template requests).
+      #
+      # setup-android@v4 — the documented fix for the run-1 failure: the
+      # v3 line's default package list still requests the legacy `tools`
+      # SDK package, which Google no longer serves, so `sdkmanager tools`
+      # fails with "Failed to find package 'tools'" (run #1, job
+      # 148953080888). v4 defaults to `platform-tools` and skips any
+      # explicit `tools` request with a warning instead of failing the
+      # build (upstream README: "The deprecated `tools` package").
       - name: Set up JDK
         uses: actions/setup-java@v4
         with:
@@ -78,7 +86,7 @@ jobs:
           java-version: '21'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       # Gradle caches keyed on the workspace lockfile + the Expo SDK
       # (the generated gradle files change only with those).
