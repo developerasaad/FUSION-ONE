@@ -32,6 +32,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { LucideIcon } from 'lucide-react-native'
 
 import { useSession } from '@/platform/session'
+import { useFyReadOnly } from '@/features/fy-read-only'
 import {
   BORDER,
   DANGER,
@@ -89,13 +90,14 @@ export function CreateSheet({ visible, onClose }: CreateSheetProps) {
   const insets = useSafeAreaInsets()
   const { state } = useSession()
 
-  // ── The FY read-only gate (SEAM — sales batch) ─────────────────────────
-  // The mobile historical-FY context lands with the sales batch (the
-  // mobile equivalent of useHistoricalFY). When it does, wire it here:
+  // ── The FY read-only gate (the SEAM, now WIRED) ─────────────────────
+  // The mobile historical-FY context lands with a later batch (the mobile
+  // equivalent of useHistoricalFY); when it does, it flows through the ONE
+  // useFyReadOnly seam this sheet — and the editors — already consume:
   // creation actions disable while the user deliberately browses a closed
-  // financial year. Today there is no historical context on mobile — the
-  // flag stays false and the actions follow the live session only.
-  const fyReadOnly = false
+  // financial year. Today the seam honestly reports false (the open year is
+  // the only operable scope), so the actions follow the live session only.
+  const fyReadOnly = useFyReadOnly()
 
   const actionsEnabled = state === 'READY' && !fyReadOnly
 

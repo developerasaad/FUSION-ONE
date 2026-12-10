@@ -2,42 +2,16 @@
 // All rights reserved.
 
 /**
- * /sales/new — the sale editor route (the Create sheet's "Create Sale"
- * destination, §39). The mobile sale editor is deliberate
- * functional-parity work of the sales batch; this screen is the honest
- * placeholder until then — a full-bleed focused surface (no shell chrome).
+ * /sales/new — the Create Sale editor route (the Create sheet's "Create
+ * Sale" destination, §39; the register's New Sale action). The FULL-SCREEN
+ * editor (§42): a full-bleed focused surface (no shell chrome — the
+ * shell-visibility contract in components/shell.ts; the editor is a pushed
+ * route, so the bottom nav is naturally hidden). The composition lives in
+ * features/sales/editor/SaleEditor; this route stays the thin shell
+ * binding.
  */
-import { StyleSheet, View } from 'react-native'
-import { ShoppingCart } from 'lucide-react-native'
-
-import { ScreenHeader } from '@/components/ScreenHeader'
-import { EmptyState } from '@/ui/EmptyState'
-import { SPACE, SURFACE_BACKGROUND } from '@/theme/tokens'
+import { SaleEditor } from '@/features/sales/editor/SaleEditor'
 
 export default function SalesNewScreen() {
-  return (
-    <View style={styles.screen}>
-      <ScreenHeader title="Create Sale" fallbackHref="/sales" />
-      <View style={styles.body}>
-        <EmptyState
-          icon={ShoppingCart}
-          title="Create Sale"
-          description="This workspace opens in the next implementation batch."
-        />
-      </View>
-    </View>
-  )
+  return <SaleEditor />
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: SURFACE_BACKGROUND,
-  },
-  body: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: SPACE.lg,
-  },
-})

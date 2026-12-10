@@ -1,0 +1,96 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
+/**
+ * Centralized semantic cache invalidation (MOBILE PLATFORM BINDING) — the
+ * mobile mirror of the web target's features/invalidate.ts: every mutation
+ * invalidates through ONE place instead of hand-rolled per-screen key lists.
+ *
+ * The key families themselves are the canonical shared vocabulary defined
+ * in @fusion-one/core (query/keys.ts); this module keeps the identical
+ * business-event → key-set mapping, bound to the mobile target's
+ * QueryClient (passed explicitly — the mobile application has exactly one
+ * QueryClient, exposed by the root provider).
+ */
+import type { QueryClient } from '@tanstack/react-query'
+import {
+  ACCOUNT_HISTORY_KEY,
+  ACCOUNTS_PAGE_KEY,
+  ALERTS_KEY,
+  ANALYTICS_KEY,
+  EXCHANGE_PAGE_KEY,
+  INVENTORY_PAGE_KEY,
+  INVENTORY_SEARCH_KEY,
+  INVOICE_PAYMENTS_KEY,
+  OUTSTANDING_KEY,
+  PARTIES_KEY,
+  PARTY_DETAIL_KEY,
+  PARTY_SALES_KEY,
+  PARTIES_LEDGER_KEY,
+  PAYMENTS_PAGE_KEY,
+  PURCHASE_ELIGIBLE_KEY,
+  SALES_PAGE_KEY,
+  SALE_DETAIL_KEY,
+} from '@fusion-one/core'
+
+type Keys = ReadonlyArray<readonly unknown[]>
+
+async function invalidate(qc: QueryClient, keys: Keys): Promise<void> {
+  await Promise.all(keys.map((key) => qc.invalidateQueries({ queryKey: key as unknown[] })))
+}
+
+/** Inventory changed (add / edit / status changes). */
+export function invalidateInventory(qc: QueryClient): Promise<void> {
+  return invalidate(qc, [
+    INVENTORY_PAGE_KEY,
+    INVENTORY_SEARCH_KEY,
+    ANALYTICS_KEY,
+    ALERTS_KEY,
+    PURCHASE_ELIGIBLE_KEY,
+  ])
+}
+
+/**
+ * A sale was created / edited / cancelled / deleted. When the affected
+ * sale's id is known, ONLY that sale's detail cache is invalidated (§45 —
+ * the whole detail family otherwise refetches for every cached sale).
+ */
+export function invalidateSales(qc: QueryClient, saleId?: string): Promise<void> {
+  return invalidate(qc, [
+    SALES_PAGE_KEY,
+    saleId ? [...SALE_DETAIL_KEY, saleId] : SALE_DETAIL_KEY,
+    PARTY_SALES_KEY,
+    PARTIES_LEDGER_KEY,
+    PAYMENTS_PAGE_KEY,
+    EXCHANGE_PAGE_KEY,
+    ACCOUNTS_PAGE_KEY,
+    ACCOUNT_HISTORY_KEY,
+    ANALYTICS_KEY,
+    ALERTS_KEY,
+    OUTSTANDING_KEY,
+  ])
+}
+
+/** Party directory changed (a party created from a picker, an edit). */
+export function invalidateParties(qc: QueryClient): Promise<void> {
+  return invalidate(qc, [PARTIES_KEY, PARTY_DETAIL_KEY, ANALYTICS_KEY, ALERTS_KEY])
+}
+
+/**
+ * INVOICE payment money movement (payments received against a sale) —
+ * moves the money register, account balances, party dues, the cross-FY
+ * outstanding set, and — the one mobile addition over the web map — the
+ * invoice's payment-history list (the mobile detail screen renders the
+ * history on-screen, so it must refresh with the money).
+ */
+export function invalidateAccountMoney(qc: QueryClient): Promise<void> {
+  return invalidate(qc, [
+    ACCOUNTS_PAGE_KEY,
+    ACCOUNT_HISTORY_KEY,
+    ANALYTICS_KEY,
+    ALERTS_KEY,
+    PAYMENTS_PAGE_KEY,
+    INVOICE_PAYMENTS_KEY,
+    OUTSTANDING_KEY,
+  ])
+}

@@ -82,10 +82,13 @@ export default function AppLayout() {
         <Tabs.Screen name="inventory" />
         <Tabs.Screen name="more" />
         {/* Hidden routes — real, URL-addressable surfaces of the group
-            that own no bar slot and no chrome (full-bleed, own headers). */}
+            that own no bar slot and no chrome (full-bleed, own headers).
+            The sale-detail route joined the representative slice's batch
+            (the register rows + the dashboard activity rows push here). */}
         <Tabs.Screen name="more/[slug]" />
         <Tabs.Screen name="inventory/new" />
         <Tabs.Screen name="sales/new" />
+        <Tabs.Screen name="sales/[id]" />
         <Tabs.Screen name="purchases/new" />
         <Tabs.Screen name="messages" />
         <Tabs.Screen name="alerts" />

@@ -24,6 +24,34 @@ export const WARNING = '#D97706'
 /** The violet financial-chart accent (dashboard/analytics series). */
 export const VIOLET = '#8B5CF6'
 
+/**
+ * The dashboard chart-series register — the mobile mirror of the web
+ * target's chart family (the softer presentation tones of the analytics
+ * chart palette, plus the payments-direction pair). Declared ONCE here so
+ * every dashboard visualization composes tokens and never hand-writes a
+ * chart hex (the same register web/src/components/analytics/charts.tsx
+ * renders with).
+ */
+export const CHART = {
+  /** The softer indigo Sales series of the Business Activity graph. */
+  softSales: '#7060DC',
+  /** The softer violet Purchases series of the Business Activity graph. */
+  softPurchases: '#B48FE6',
+  /** The payments-received series (emerald). */
+  moneyIn: '#059669',
+  /** The payments-paid-out series (rose). */
+  moneyOut: '#E11D48',
+  /** The trade-in composition series of the stock overview (sky — the
+   *  regular/trade-in pair the web stock bar renders). */
+  tradeIn: '#0284C7',
+  /** The settlement-arc gradient stops (the violet settlement family). */
+  settlementGradientStart: '#6250D9',
+  settlementGradientMid: '#8971E8',
+  settlementGradientEnd: '#C394EF',
+  /** The pale-lavender outstanding track under a settled arc. */
+  settlementTrackOutstanding: '#D4C9F5',
+} as const
+
 /** Slate page background (slate-100). */
 export const SURFACE_BACKGROUND = '#F1F5F9'
 /** White card surface. */

@@ -33,8 +33,12 @@ export interface FieldProps {
   label: string
   value: string
   onChangeText: (text: string) => void
+  /** Marks the label with the required-field marker (§ the web Field). */
+  required?: boolean
   /** Validation copy; null/undefined = the quiet state. */
   error?: string | null
+  /** Quiet supporting copy in the reserved message line (no error wins). */
+  hint?: string | null
   keyboardType?: KeyboardTypeOptions
   secureTextEntry?: boolean
   placeholder?: string
@@ -45,6 +49,9 @@ export interface FieldProps {
   autoCorrect?: boolean
   returnKeyType?: ReturnKeyTypeOptions
   onSubmitEditing?: () => void
+  /** The blur validation hook (the untouched → quiet, blurred → validate
+ *  interaction model). */
+  onBlur?: () => void
   /** Focuses the input on mount (the first field of a form). */
   autoFocus?: boolean
   editable?: boolean
@@ -59,7 +66,9 @@ export function Field({
   label,
   value,
   onChangeText,
+  required = false,
   error = null,
+  hint = null,
   keyboardType = 'default',
   secureTextEntry = false,
   placeholder,
@@ -69,6 +78,7 @@ export function Field({
   autoCorrect = true,
   returnKeyType,
   onSubmitEditing,
+  onBlur,
   autoFocus = false,
   editable = true,
   inputRef,
@@ -80,7 +90,10 @@ export function Field({
 
   return (
     <View style={styles.container}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={styles.label}>
+        {label}
+        {required ? <Text style={styles.required}> *</Text> : null}
+      </Text>
       <TextInput
         ref={inputRef}
         accessibilityLabel={accessibilityLabel ?? label}
@@ -101,7 +114,10 @@ export function Field({
         autoFocus={autoFocus}
         editable={editable}
         onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onBlur={() => {
+          setFocused(false)
+          onBlur?.()
+        }}
         style={[
           styles.input,
           focused && styles.inputFocused,
@@ -110,12 +126,15 @@ export function Field({
         ]}
       />
       {/* The RESERVED validation line — present at a stable height so the
-          form never re-layouts when validation state changes. */}
+          form never re-layouts when validation state changes. An error
+          wins the line; the quiet hint shares the same slot. */}
       <View style={styles.messageRow}>
         {hasError ? (
           <Text accessibilityRole="alert" style={styles.messageError}>
             {error}
           </Text>
+        ) : hint != null && hint.length > 0 ? (
+          <Text style={styles.messageHint}>{hint}</Text>
         ) : null}
       </View>
     </View>
@@ -131,6 +150,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: TEXT_SECONDARY,
     marginBottom: SPACE.xs,
+  },
+  required: {
+    color: DANGER,
   },
   input: {
     minHeight: TOUCH_TARGET_MIN,
@@ -159,6 +181,11 @@ const styles = StyleSheet.create({
   messageError: {
     fontSize: FONT.caption,
     color: DANGER,
+    marginTop: SPACE.xs,
+  },
+  messageHint: {
+    fontSize: FONT.caption,
+    color: TEXT_SECONDARY,
     marginTop: SPACE.xs,
   },
 })

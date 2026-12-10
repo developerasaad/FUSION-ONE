@@ -2,42 +2,14 @@
 // All rights reserved.
 
 /**
- * /sales — the Sales tab (§37). The sales register and the sale editor are
- * deliberate functional-parity work of the sales batch; this screen renders
- * the honest placeholder surface inside the shell until then.
+ * /sales — the Sales tab (§37): the sales register — the bounded,
+ * server-paginated invoice list with server-side search over the shared
+ * core sales contract. The composition lives in
+ * features/sales/SalesRegisterScreen; this route stays the thin shell
+ * binding.
  */
-import { StyleSheet, View } from 'react-native'
-import { ShoppingCart } from 'lucide-react-native'
-
-import { useShellContentInsets } from '@/components/shell'
-import { EmptyState } from '@/ui/EmptyState'
-import { SPACE, SURFACE_BACKGROUND } from '@/theme/tokens'
+import { SalesRegisterScreen } from '@/features/sales/SalesRegisterScreen'
 
 export default function SalesScreen() {
-  const contentInsets = useShellContentInsets()
-
-  return (
-    <View
-      style={[
-        styles.screen,
-        { paddingTop: contentInsets.top, paddingBottom: contentInsets.bottom },
-      ]}
-    >
-      <EmptyState
-        icon={ShoppingCart}
-        title="Sales"
-        description="This workspace opens in the next implementation batch."
-      />
-    </View>
-  )
+  return <SalesRegisterScreen />
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: SURFACE_BACKGROUND,
-    paddingHorizontal: SPACE.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-})

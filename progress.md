@@ -1172,3 +1172,65 @@ VERIFIED (locally; remote CI after push below)
 - Dev environment for rendered inspection + the cross-device financial
   verification: Go toolchain reinstall, server/.env +
   database/tools/.env recreation, TEST baseline reseed.
+
+### 2026-12-10 — Milestone 3 batch 2: the representative slice (Dashboard, Sales, Create Sale, Add Item); batch 1 delivery
+
+#### Status
+VERIFIED (compilation + regression; rendered inspection next; remote CI after push)
+
+#### Delivery (SHAs and remote CI, recorded per §8)
+- `f007fb4` — feat(app): the approved mobile shell and authentication
+  screens — Web CI #12 success (mobile typecheck + Expo web export green
+  in the remote gate).
+
+#### Changes completed (batch 2 — the representative slice)
+- Dashboard (features/dashboard/ + (app)/home.tsx): all five sections
+  over the core dashboard contracts — the summary cards (Sales,
+  Purchases, Receivables, Payables), Business Activity, Payment Overview
+  (the settlement semicircle via react-native-svg), Stock Overview,
+  Recent Activity — with the PERMANENT-STRUCTURE discipline (every card
+  region mounted through deferred/loading/refreshing/refreshFailed/
+  error/empty; zero fabricated values), the period selector, and the
+  NATIVE visibility-deferred loading (use-section-in-view.ts —
+  onLayout/measureInWindow approach margins; first screenful immediate,
+  below-fold sections deferred; NO IntersectionObserver dependency).
+- Sales register (SalesRegisterScreen): FlatList with server-side
+  pagination (cursor, page size 25 via the core salesListPath), debounced
+  server search, status filter, honest refresh semantics, MoneyText rows
+  with status badges.
+- Sale detail (sales/[id].tsx over SaleDetailScreen): the full detail
+  (items, trade-in, payments, document presence); receiving a payment is
+  the REAL core payment submission with payment-context fetch in a native
+  sheet; document actions render as clearly-labeled next-batch rows.
+- Create Sale editor (features/sales/editor/): the full-screen editor —
+  party picker + device picker + trade-in sheet (all native ModalSheets),
+  pricing/discount/payment sections, sticky bottom bar with the live
+  PROVISIONAL total (the backend total authoritative on submit), numeric
+  keyboards, keyboard avoidance, unsaved-change confirmation, duplicate-
+  submission protection, ApiError surfacing.
+- Add Item form (inventory/new.tsx): the inventory creation form using
+  the CORE validation contract (isValidImei/filterImeiInput/isValidRamRom
+  /acceptsRamRomInput — the ONE shared contract), submit via the core
+  inventory contracts; the Inventory tab now lists the real paginated
+  register with search + status filter.
+- Supporting: the mobile semantic-invalidation module (features/
+  invalidate.ts over the canonical key families), the FY read-only
+  context seam (features/fy-read-only.ts) wired into the CreateSheet,
+  new ui primitives (ImeiField, RamRomField, MoneyField, PickerField,
+  DateField, SegmentedTabs, ModalSheet), the list feature (Load more row),
+  platform/confirm.ts (the unsaved-change back intercept).
+
+#### Verification
+- typecheck:mobile 0 errors; expo export --platform web PASS (routes.json
+  now carries the full route graph); typecheck:web 0 errors; test:web
+  58 files / 549 tests PASS unchanged; typecheck:core 0 errors.
+- NOTE: this batch's subagent result message was lost to a tool timeout —
+  the coordinator re-verified the entire gate directly (no subagent
+  claims relied upon) and reviewed the built structure.
+
+#### Next actions
+- The rendered inspection at the §79 phone viewports (360×800, 393×852,
+  412×915, 320 narrow) through the Expo web target against the local Go
+  server + TEST database; correct observed defects; then push + CI.
+- Dev environment: Go toolchain reinstall, server/.env +
+  database/tools/.env recreation, TEST baseline verification.

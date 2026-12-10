@@ -20,13 +20,19 @@ export interface ScreenHeaderProps {
   title: string
   /** Where Back goes when there is no history (a deep-linked surface). */
   fallbackHref: string
+  /** Overrides the back behavior (the editors' unsaved-change intercept). */
+  onBack?: () => void
 }
 
-export function ScreenHeader({ title, fallbackHref }: ScreenHeaderProps) {
+export function ScreenHeader({ title, fallbackHref, onBack }: ScreenHeaderProps) {
   const insets = useSafeAreaInsets()
   const router = useRouter()
 
   const goBack = () => {
+    if (onBack != null) {
+      onBack()
+      return
+    }
     if (router.canGoBack()) router.back()
     else router.navigate(fallbackHref)
   }

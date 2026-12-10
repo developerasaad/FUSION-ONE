@@ -1,0 +1,341 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
+/**
+ * SalesRegisterScreen — the Sales tab's register (the mobile mirror of the
+ * web target's SalesPage register UX): the bounded, server-paginated sales
+ * register over the core sales contract (salesListPath — cursor pagination,
+ * page size 25), the debounced server-side search (one paginated request
+ * per pause, not per keystroke), the "Load more" tail (the shared
+ * scroll-to-load contract: request locking, end detection, first-load
+ * failures distinct from empty lists) and pull-to-refresh (the whole
+ * register refetches honestly).
+ *
+ * Every figure is backend-authoritative: final_total and due render
+ * verbatim (MoneyText + the core money format), the status badge derives
+ * through the one display-status vocabulary (cancelled/partial/unpaid/
+ * paid/active), and a cancelled row dims with the derived Cancelled badge.
+ * Row press opens the sale detail.
+ *
+ * FY CONTEXT (the seam): the register operates on the open year the
+ * backend resolves (`fy` null — no historical browse on mobile yet); the
+ * backend's resolved-FY echo labels the register and derives read-only
+ * mode (the New Sale action hides in a read-only echo, exactly like the
+ * web page's action).
+ */
+import { useMemo, useState } from 'react'
+import { useRouter } from 'expo-router'
+import type { Href } from 'expo-router'
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Search, ShoppingCart } from 'lucide-react-native'
+import { useQueryClient } from '@tanstack/react-query'
+
+import type { SaleRow } from '@fusion-one/core'
+import { SALES_PAGE_KEY, formatMoney } from '@fusion-one/core'
+import { BORDER, DANGER, FONT, RADIUS, SPACE, SURFACE_BACKGROUND, SURFACE_CARD, TEXT_DISABLED, TEXT_PRIMARY, TEXT_SECONDARY } from '@/theme/tokens'
+import { MoneyText } from '@/ui/MoneyText'
+import { StatusBadge } from '@/ui/StatusBadge'
+import { EmptyState } from '@/ui/EmptyState'
+import { Skeleton } from '@/ui/Skeleton'
+import { Button } from '@/ui/Button'
+import { withAlpha } from '@/ui/color'
+import { useShellContentInsets } from '@/components/shell'
+import { useDebouncedValue } from '@/features/use-debounced-value'
+import { ListFirstLoadError, ListStatusTail } from '@/features/list/ListStatusTail'
+import { useInfiniteListPagination } from '@/features/list/use-list-pagination'
+import { useSalesPage } from './api'
+import { INVOICE_STATUS_PRESENTATION, deriveInvoiceStatus } from './invoice-status'
+
+/** The search debounce cadence (the web register's 300ms). */
+const SEARCH_DEBOUNCE_MS = 300
+
+/** One register row — bill number, party, date on the left; the
+ *  authoritative final total, the due line and the derived status badge on
+ *  the right. A cancelled row dims through and through. */
+function SaleListRow({ sale }: { sale: SaleRow }) {
+  const router = useRouter()
+  const cancelled = sale.status === 'cancelled'
+  const status = INVOICE_STATUS_PRESENTATION[
+    deriveInvoiceStatus(sale.status, Number(sale.paid), Number(sale.due))
+  ]
+  const due = Number(sale.due)
+  const partyName = sale.parties?.name ?? null
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Invoice ${sale.bill_number}${partyName != null ? `, ${partyName}` : ''}, ${formatMoney(sale.final_total)} rupees${due > 0 ? `, ${formatMoney(due)} due` : ''}`}
+      accessibilityHint="Open the invoice"
+      onPress={() => router.push({ pathname: '/sales/[id]', params: { id: sale.id } } as Href)}
+      style={({ pressed }) => [styles.rowCard, pressed && styles.rowPressed]}
+    >
+      <View style={styles.rowMain}>
+        <Text
+          numberOfLines={1}
+          style={[styles.billNumber, cancelled && styles.cancelledText]}
+        >
+          {sale.bill_number}
+        </Text>
+        {partyName != null ? (
+          <Text numberOfLines={1} style={[styles.partyName, cancelled && styles.cancelledText]}>
+            {partyName}
+          </Text>
+        ) : null}
+        <Text numberOfLines={1} style={styles.dateText}>
+          {sale.date}
+        </Text>
+      </View>
+      <View style={styles.rowRight}>
+        <MoneyText value={sale.final_total} tone={cancelled ? 'muted' : 'default'} />
+        <Text style={[styles.dueText, due > 0 ? styles.dueOwed : styles.dueClear]}>
+          Due ₹{formatMoney(due)}
+        </Text>
+        <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+      </View>
+    </Pressable>
+  )
+}
+
+/** The geometry-matched skeleton rows of the first load. */
+function RegisterSkeleton() {
+  return (
+    <View style={styles.skeletonBlock}>
+      {Array.from({ length: 6 }, (_, i) => (
+        <View key={i} style={styles.skeletonCard}>
+          <Skeleton width={120} height={14} />
+          <Skeleton width={200} height={12} />
+          <Skeleton width={96} height={20} />
+        </View>
+      ))}
+    </View>
+  )
+}
+
+export function SalesRegisterScreen() {
+  const router = useRouter()
+  const contentInsets = useShellContentInsets()
+  const queryClient = useQueryClient()
+
+  // Server-side search: the input is immediate; the query receives the
+  // debounced value (one paginated request per pause, not per keystroke).
+  const [searchInput, setSearchInput] = useState('')
+  const debouncedSearch = useDebouncedValue(searchInput, SEARCH_DEBOUNCE_MS)
+
+  // The bounded, server-paginated register. `fy` is null: the backend
+  // resolves the open year itself (no historical browse on mobile yet).
+  const salesQuery = useSalesPage(null, debouncedSearch)
+  const sales = useMemo(
+    () => salesQuery.data?.pages.flatMap((p) => p.items) ?? [],
+    [salesQuery.data],
+  )
+  // The backend echoes the resolved FY in every page response — the first
+  // page's echo labels the register + derives read-only mode.
+  const fyEcho = salesQuery.data?.pages[0]?.fy
+  const fyLabel = fyEcho?.label
+  const isReadOnly = fyEcho?.readOnly ?? false
+
+  const pagination = useInfiniteListPagination(salesQuery)
+
+  const [refreshing, setRefreshing] = useState(false)
+  const handleRefresh = async () => {
+    setRefreshing(true)
+    try {
+      await queryClient.invalidateQueries({ queryKey: SALES_PAGE_KEY })
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
+  const listEmpty = () => {
+    if (pagination.isLoadingFirst) return <RegisterSkeleton />
+    if (pagination.initialFailed) {
+      return (
+        <ListFirstLoadError
+          message="Couldn't load the sales."
+          onRetry={pagination.retryInitial}
+        />
+      )
+    }
+    return (
+      <EmptyState
+        icon={ShoppingCart}
+        title="No sales found."
+        description={
+          debouncedSearch.trim() !== ''
+            ? 'No invoices match this search.'
+            : 'Invoices you record will appear here.'
+        }
+      />
+    )
+  }
+
+  return (
+    <FlatList
+      style={styles.screen}
+      contentContainerStyle={[
+        styles.content,
+        { paddingTop: contentInsets.top + SPACE.lg, paddingBottom: contentInsets.bottom + SPACE.xl },
+      ]}
+      data={sales}
+      keyExtractor={(item) => item.id}
+      renderItem={({ item }) => <SaleListRow sale={item} />}
+      onEndReached={pagination.loadMore}
+      onEndReachedThreshold={0.5}
+      ListHeaderComponent={
+        <View style={styles.header}>
+          <View style={styles.headerRow}>
+            <View style={styles.headerTextBlock}>
+              <Text accessibilityRole="header" style={styles.title}>
+                Sales
+              </Text>
+              <Text style={styles.subtitle}>
+                {fyLabel != null ? `${fyLabel} · invoices and received payments` : 'Invoices and received payments'}
+              </Text>
+            </View>
+            {/* The action is real from frame 1 — disabled only in read-only
+                mode (the FY echo), never while a year "resolves" (there is
+                no FY discovery gate). */}
+            {!isReadOnly ? (
+              <Button title="New Sale" onPress={() => router.push('/sales/new' as Href)} />
+            ) : null}
+          </View>
+          <View style={styles.searchBox}>
+            <Search size={16} color={TEXT_SECONDARY} />
+            <TextInput
+              accessibilityLabel="Search invoices or customers"
+              value={searchInput}
+              onChangeText={setSearchInput}
+              placeholder="Search invoices or customers…"
+              placeholderTextColor={TEXT_DISABLED}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+              style={styles.searchInput}
+            />
+          </View>
+        </View>
+      }
+      ListEmptyComponent={listEmpty()}
+      ListFooterComponent={<ListStatusTail pagination={pagination} hasRows={sales.length > 0} />}
+      refreshControl={
+        <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />
+      }
+      keyboardShouldPersistTaps="handled"
+    />
+  )
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: SURFACE_BACKGROUND,
+  },
+  content: {
+    paddingHorizontal: SPACE.lg,
+    gap: SPACE.sm,
+  },
+  header: {
+    gap: SPACE.md,
+    marginBottom: SPACE.sm,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: SPACE.md,
+  },
+  headerTextBlock: {
+    flexShrink: 1,
+    gap: SPACE.xs,
+  },
+  title: {
+    fontSize: FONT.heading,
+    fontWeight: '600',
+    color: TEXT_PRIMARY,
+  },
+  subtitle: {
+    fontSize: FONT.caption,
+    color: TEXT_SECONDARY,
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACE.sm,
+    borderWidth: 1,
+    borderColor: BORDER,
+    borderRadius: RADIUS.sm,
+    backgroundColor: SURFACE_CARD,
+    minHeight: 44,
+    paddingHorizontal: SPACE.md,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: FONT.body,
+    color: TEXT_PRIMARY,
+    paddingVertical: SPACE.sm,
+  },
+  rowCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACE.md,
+    backgroundColor: SURFACE_CARD,
+    borderWidth: 1,
+    borderColor: BORDER,
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: SPACE.md,
+    paddingVertical: SPACE.md,
+    minHeight: 72,
+  },
+  rowPressed: {
+    backgroundColor: withAlpha(TEXT_PRIMARY, 0.03),
+  },
+  rowMain: {
+    flex: 1,
+    gap: 2,
+  },
+  billNumber: {
+    fontSize: FONT.body,
+    fontWeight: '600',
+    color: TEXT_PRIMARY,
+    fontVariant: ['tabular-nums'],
+  },
+  partyName: {
+    fontSize: FONT.caption,
+    color: TEXT_SECONDARY,
+  },
+  dateText: {
+    fontSize: FONT.caption,
+    color: TEXT_DISABLED,
+    fontVariant: ['tabular-nums'],
+  },
+  cancelledText: {
+    color: TEXT_DISABLED,
+    textDecorationLine: 'line-through',
+  },
+  rowRight: {
+    alignItems: 'flex-end',
+    gap: SPACE.xs,
+  },
+  dueText: {
+    fontSize: FONT.caption,
+    fontVariant: ['tabular-nums'],
+  },
+  dueOwed: {
+    color: DANGER,
+    fontWeight: '600',
+  },
+  dueClear: {
+    color: TEXT_DISABLED,
+  },
+  skeletonBlock: {
+    gap: SPACE.sm,
+  },
+  skeletonCard: {
+    backgroundColor: SURFACE_CARD,
+    borderWidth: 1,
+    borderColor: BORDER,
+    borderRadius: RADIUS.sm,
+    padding: SPACE.md,
+    gap: SPACE.sm,
+  },
+})

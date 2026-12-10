@@ -2,44 +2,17 @@
 // All rights reserved.
 
 /**
- * /home — the Home tab (§37). The dashboard workspace (the five
- * independently loaded sections of the web target) is deliberate
- * functional-parity work of the dashboard batch; this screen renders the
- * honest placeholder surface inside the shell until then — no fabricated
- * metrics, no fake cards.
+ * /home — the Home tab (§37): the dashboard workspace — the five
+ * independently loaded sections over the shared core dashboard contracts
+ * (summary / business_activity / payment_overview / stock /
+ * recent_activity), the period selector (This Month / Financial Year), the
+ * permanent-card-geometry discipline (§47) and the native
+ * visibility-deferred section loading. The composition lives in
+ * features/dashboard/DashboardScreen; this route stays the thin shell
+ * binding.
  */
-import { StyleSheet, View } from 'react-native'
-import { Home } from 'lucide-react-native'
-
-import { useShellContentInsets } from '@/components/shell'
-import { EmptyState } from '@/ui/EmptyState'
-import { SPACE, SURFACE_BACKGROUND } from '@/theme/tokens'
+import { DashboardScreen } from '@/features/dashboard/DashboardScreen'
 
 export default function HomeScreen() {
-  const contentInsets = useShellContentInsets()
-
-  return (
-    <View
-      style={[
-        styles.screen,
-        { paddingTop: contentInsets.top, paddingBottom: contentInsets.bottom },
-      ]}
-    >
-      <EmptyState
-        icon={Home}
-        title="Home"
-        description="This workspace opens in the next implementation batch."
-      />
-    </View>
-  )
+  return <DashboardScreen />
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: SURFACE_BACKGROUND,
-    paddingHorizontal: SPACE.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-})
