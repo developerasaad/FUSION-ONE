@@ -48,7 +48,7 @@ import {
 } from '@fusion-one/core'
 import { DANGER, FONT, RADIUS, SPACE, SURFACE_BACKGROUND, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_DISABLED, WARNING } from '@/theme/tokens'
 import { Button, DateField, ModalSheet, SegmentedTabs, withAlpha } from '@/ui'
-import { exportReport, REPORT_EXPORT_AVAILABLE, REPORT_EXPORT_NEXT_BATCH_NOTE } from '@/features/reports/export-report'
+import { exportReport, REPORT_EXPORT_AVAILABLE } from '@/features/reports/export-report'
 import { SECTION_REPORTS, type AnalyticsSection } from './workspace'
 
 type InventoryScope = 'inventory-snapshot' | 'inventory-acquisitions'
@@ -232,19 +232,14 @@ export function ExportSheet({ visible, onClose, section, fyEcho, fy, period }: E
         </View>
       )}
 
-      {/* ── The honest platform seam (native) / the failure note (web) ───── */}
-      {!REPORT_EXPORT_AVAILABLE ? (
-        <View style={styles.nextBatchBand}>
-          <Text style={styles.nextBatchTitle}>Native export arrives with the next batch</Text>
-          <Text style={styles.nextBatchBody}>{REPORT_EXPORT_NEXT_BATCH_NOTE}</Text>
-        </View>
-      ) : failed ? (
+      {/* ── The failure note (the export wrote nothing on failure) ───── */}
+      {failed ? (
         <Text style={styles.failedNote}>
           The export failed before the workbook was written. Nothing was downloaded — try again.
         </Text>
       ) : null}
 
-      {/* ── Actions ───────────────────────────────────────────────────────── */}
+      {/* ── Actions ───────────────────────────────────────────────── */}
       <View style={styles.actions}>
         <Button title="Cancel" variant="outline" onPress={onClose} disabled={exporting} />
         <Button
@@ -256,7 +251,7 @@ export function ExportSheet({ visible, onClose, section, fyEcho, fy, period }: E
           accessibilityHint={
             REPORT_EXPORT_AVAILABLE
               ? 'Downloads the server-rendered workbook'
-              : 'Saving or sharing workbooks on this device arrives with the native file-adapter batch'
+              : 'The workbook export is not available on this platform'
           }
         />
       </View>
@@ -329,24 +324,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: FONT.caption,
     color: TEXT_SECONDARY,
-    lineHeight: 16,
-  },
-  nextBatchBand: {
-    gap: SPACE.xs,
-    borderWidth: 1,
-    borderColor: withAlpha(WARNING, 0.3),
-    backgroundColor: withAlpha(WARNING, 0.08),
-    borderRadius: RADIUS.sm,
-    padding: SPACE.md,
-  },
-  nextBatchTitle: {
-    fontSize: FONT.caption,
-    fontWeight: '700',
-    color: withAlpha(WARNING, 1),
-  },
-  nextBatchBody: {
-    fontSize: FONT.caption,
-    color: withAlpha(WARNING, 0.95),
     lineHeight: 16,
   },
   failedNote: {

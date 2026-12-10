@@ -8,66 +8,67 @@
  *
  * Each action receives the EXACT acquired artifact (the blob the
  * acquisition ladder handed the surface — never a second fetch) and the
- * canonical filename; this adapter only DELIVERS it to the platform.
+ * canonical filename; this adapter only DELIVERS it to the platform
+ * through the shared native transport (native-file.ts):
  *
- * HONEST CAPABILITY LIMITS (this build): the delivery mechanics need
- * native modules that are NOT in the dependency set (mobile/package.json),
- * and NO new dependency may join this batch:
+ *   save  → the Android system destination-selection interface
+ *           (StorageAccessFramework): the user picks the supported
+ *           destination, the file is created with the canonical name and
+ *           the correct MIME type, and the EXACT acquired PDF bytes are
+ *           written — success is reported ONLY after the platform write
+ *           completed; cancellation resolves silently.
+ *   share → the Android share panel (expo-sharing) with the PDF FILE
+ *           attached (FileProvider content URI + the read grant) — never
+ *           a URL, filename or textual description.
+ *   print → the Android print interface (expo-print's printAsync over
+ *           the existing file URI): the platform's PrintManager prints
+ *           the acquired PDF itself — no HTML conversion, no browser
+ *           print, no fabricated physical-print claim.
  *
- *   save  → expo-file-system (write the blob into the app-private
- *           documents directory; then expo-sharing's save/share sheet
- *           offers "Save to Files / Drive")
- *   share → expo-sharing (the system share sheet over the app-private file)
- *   print → expo-print (the platform print panel; on Android a
- *           print-service-capable PDF renderer)
- *   preview→ a PDF renderer (react-native-pdf, or the expo-pdf module)
- *
- * So the native variant reports every capability false
- * (DOCUMENT_ACTIONS_AVAILABLE === false) with the honest explanation, and
- * the surfaces render their clearly-labeled capability notes instead of
- * fake buttons. An invoked action (a defensive path) rejects with the
- * honest message — never a silent no-op.
- *
- * THE NEXT-BUILD REQUIREMENT: add the four modules above and replace
- * exactly this file (actions.web.ts keeps the same interface with the REAL
- * browser implementations for the Expo web verification target).
+ * Every transport consumes the SAME delivery file written once from the
+ * same acquired blob (the version the viewer also shows) — the bytes
+ * cannot drift apart between Save, Share and Print.
  */
+import {
+  printPdfFile,
+  saveFileViaSaf,
+  shareFile,
+  writeDeliveryFile,
+} from './native-file'
 
-/** False on native — no delivery transport exists in this build's dependency
- *  set; the surfaces render their honest capability notes. */
-export const DOCUMENT_ACTIONS_AVAILABLE = false
+/** True on native — the delivery transports are real this build. */
+export const DOCUMENT_ACTIONS_AVAILABLE = true
 
-/** The honest per-action gates (all false this native build). */
-export const DOCUMENT_SAVE_AVAILABLE = false
-export const DOCUMENT_SHARE_AVAILABLE = false
-export const DOCUMENT_PRINT_AVAILABLE = false
+/** The honest per-action gates (all real on this native build). */
+export const DOCUMENT_SAVE_AVAILABLE = true
+export const DOCUMENT_SHARE_AVAILABLE = true
+export const DOCUMENT_PRINT_AVAILABLE = true
 
-/** The honest native explanation the document surfaces render. */
-export const DOCUMENT_ACTIONS_NOTE =
-  'Previewing, saving, sharing and printing the PDF run fully in the web preview. ' +
-  'On this device build they arrive with the native document batch — a PDF renderer plus the file, share and print modules.';
+/** Unused on this variant (the actions are real). */
+export const DOCUMENT_ACTIONS_NOTE = ''
 
-/** The honest rejection of a defensively-invoked native action. */
-function unavailable(action: string): Error {
-  return new Error(
-    `${action} is not available in this device build — it arrives with the native document batch.`,
-  )
+/** The canonical PDF MIME type of the rendered artifacts. */
+const PDF_MIME = 'application/pdf'
+
+/** Save the artifact: the Android Save-As flow (destination selection +
+ *  canonical filename + the exact bytes). Cancellation is a normal
+ *  outcome — it resolves without reporting an error. */
+export async function saveInvoiceArtifactPdf(blob: Blob, filename: string): Promise<void> {
+  const delivery = await writeDeliveryFile(blob, filename)
+  const outcome = await saveFileViaSaf(delivery, filename, PDF_MIME)
+  if (outcome === 'canceled') return // the user closed the destination picker
 }
 
-/** Save the artifact (an app-private file + the system save sheet) — NOT
- *  available on native this build; rejects honestly. */
-export async function saveInvoiceArtifactPdf(_blob: Blob, _filename: string): Promise<void> {
-  throw unavailable('Saving the PDF')
+/** Share the artifact through the Android system share panel, with the
+ *  PDF FILE attached. */
+export async function shareInvoiceArtifactPdf(blob: Blob, filename: string): Promise<void> {
+  const delivery = await writeDeliveryFile(blob, filename)
+  await shareFile(delivery, PDF_MIME)
 }
 
-/** Share the artifact through the system share sheet — NOT available on
- *  native this build; rejects honestly. */
-export async function shareInvoiceArtifactPdf(_blob: Blob, _filename: string): Promise<void> {
-  throw unavailable('Sharing the PDF')
-}
-
-/** Print the artifact through the platform print panel — NOT available on
- *  native this build; rejects honestly. */
-export async function printInvoiceArtifactPdf(_blob: Blob, _filename: string): Promise<void> {
-  throw unavailable('Printing the PDF')
+/** Print the artifact through the Android print interface over the
+ *  existing PDF. */
+export async function printInvoiceArtifactPdf(blob: Blob, filename: string): Promise<void> {
+  const delivery = await writeDeliveryFile(blob, filename)
+  await printPdfFile(delivery)
 }

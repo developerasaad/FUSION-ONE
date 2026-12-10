@@ -33,9 +33,8 @@ import { StyleSheet, Text, View } from 'react-native'
 import { Download, FileText, MessageCircle, Printer, Share2 } from 'lucide-react-native'
 
 import { alertDialog } from '@/platform/confirm'
-import { BORDER, DANGER, FONT, RADIUS, SPACE, SURFACE_BACKGROUND, TEXT_DISABLED } from '@/theme/tokens'
+import { DANGER, FONT, SPACE, TEXT_DISABLED } from '@/theme/tokens'
 import { Button } from '@/ui/Button'
-import { StatusBadge } from '@/ui/StatusBadge'
 import { useManualMessageSend, friendlySendFailure } from '@/features/messaging/use-manual-send'
 import {
   sendProformaInvoice,
@@ -45,7 +44,6 @@ import {
 import { invoicePdfFilename, type InvoiceType } from './artifact'
 import {
   DOCUMENT_ACTIONS_AVAILABLE,
-  DOCUMENT_ACTIONS_NOTE,
   DOCUMENT_SAVE_AVAILABLE,
   DOCUMENT_SHARE_AVAILABLE,
   DOCUMENT_PRINT_AVAILABLE,
@@ -77,16 +75,15 @@ export interface DocumentActionsSectionProps {
   billNumber: string | null
 }
 
-/** One clearly-disabled honest capability row — a real indication of the
- *  platform limit, never a fake button: no press behavior, the muted
- *  "Native build" badge beside the honest label. */
-function NativeUnavailableRow({ label }: { label: string }) {
+/** One clearly-disabled honest capability row — a real indication of a
+ *  per-transport platform limit (never a fake button): no press
+ *  behavior, the muted badge beside the honest label. */
+function TransportUnavailableRow({ label }: { label: string }) {
   return (
-    <View style={styles.nativeRow} accessibilityLabel={`${label} — arrives with the native document batch`}>
+    <View style={styles.nativeRow} accessibilityLabel={`${label} — not available on this platform`}>
       <Text numberOfLines={1} style={styles.nativeRowLabel}>
         {label}
       </Text>
-      <StatusBadge tone="neutral">Native build</StatusBadge>
     </View>
   )
 }
@@ -196,77 +193,80 @@ export function DocumentActionsSection({
 
   return (
     <View style={styles.section}>
-      {DOCUMENT_ACTIONS_AVAILABLE ? (
-        <>
-          {/* The artifact actions — all four operate on the SAME acquired
-              canonical artifact (version-threaded, zero second fetches). */}
-          <View style={styles.actionRow}>
-            <View style={styles.actionCell}>
-              <Button
-                title="Preview"
-                variant="outline"
-                icon={FileText}
-                onPress={() => setIsPreviewOpen(true)}
-                loading={acquiring}
-                disabled={!artifact.isReady}
-                fullWidth
-                accessibilityHint="Opens the PDF preview"
-              />
-            </View>
-            <View style={styles.actionCell}>
-              <Button
-                title="Save PDF"
-                variant="outline"
-                icon={Download}
-                onPress={() => void handleSave()}
-                loading={isSaving}
-                disabled={!artifact.isReady || isSharing || isPrinting}
-                fullWidth
-                accessibilityHint="Downloads the PDF"
-              />
-            </View>
-          </View>
-          <View style={styles.actionRow}>
-            <View style={styles.actionCell}>
-              <Button
-                title="Share"
-                variant="outline"
-                icon={Share2}
-                onPress={() => void handleShare()}
-                loading={isSharing}
-                // Share is activation-bound: the platform share sheet needs
-                // the artifact IN HAND at press time.
-                disabled={!artifact.isReady || isSaving || isPrinting}
-                fullWidth
-                accessibilityHint="Opens the platform share sheet with the PDF file"
-              />
-            </View>
-            <View style={styles.actionCell}>
-              <Button
-                title="Print"
-                variant="outline"
-                icon={Printer}
-                onPress={() => void handlePrint()}
-                loading={isPrinting}
-                disabled={!artifact.isReady || isSaving || isSharing}
-                fullWidth
-                accessibilityHint="Opens the print dialog for the PDF"
-              />
-            </View>
-          </View>
-        </>
-      ) : (
-        // The honest native capability limit — no delivery module exists in
-        // this build's dependency set; the note says exactly what arrives
-        // with the next build. Never fake buttons.
-        <>
-          <NativeUnavailableRow label={`Preview ${noun.toLowerCase()} PDF`} />
-          <NativeUnavailableRow label={`Save ${noun.toLowerCase()} PDF`} />
-          <NativeUnavailableRow label={`Share ${noun.toLowerCase()} PDF`} />
-          <NativeUnavailableRow label={`Print ${noun.toLowerCase()} PDF`} />
-          <Text style={styles.nativeNote}>{DOCUMENT_ACTIONS_NOTE}</Text>
-        </>
-      )}
+      {/* The artifact actions — all four operate on the SAME acquired
+          canonical artifact (version-threaded, zero second fetches).
+          A platform that cannot deliver ONE transport renders its honest
+          row (a per-transport gate), never a fake button. */}
+      <View style={styles.actionRow}>
+        <View style={styles.actionCell}>
+          {DOCUMENT_ACTIONS_AVAILABLE || DOCUMENT_PREVIEW_AVAILABLE ? (
+            <Button
+              title="Preview"
+              variant="outline"
+              icon={FileText}
+              onPress={() => setIsPreviewOpen(true)}
+              loading={acquiring}
+              disabled={!artifact.isReady}
+              fullWidth
+              accessibilityHint="Opens the PDF preview"
+            />
+          ) : (
+            <TransportUnavailableRow label="Preview PDF" />
+          )}
+        </View>
+        <View style={styles.actionCell}>
+          {DOCUMENT_SAVE_AVAILABLE ? (
+            <Button
+              title="Save PDF"
+              variant="outline"
+              icon={Download}
+              onPress={() => void handleSave()}
+              loading={isSaving}
+              disabled={!artifact.isReady || isSharing || isPrinting}
+              fullWidth
+              accessibilityHint="Downloads the PDF"
+            />
+          ) : (
+            <TransportUnavailableRow label="Save PDF" />
+          )}
+        </View>
+      </View>
+      <View style={styles.actionRow}>
+        <View style={styles.actionCell}>
+          {DOCUMENT_SHARE_AVAILABLE ? (
+            <Button
+              title="Share"
+              variant="outline"
+              icon={Share2}
+              onPress={() => void handleShare()}
+              loading={isSharing}
+              // Share is activation-bound: the platform share sheet needs
+              // the artifact IN HAND at press time.
+              disabled={!artifact.isReady || isSaving || isPrinting}
+              fullWidth
+              accessibilityHint="Opens the platform share sheet with the PDF file"
+            />
+          ) : (
+            <TransportUnavailableRow label="Share" />
+          )}
+        </View>
+        <View style={styles.actionCell}>
+          {DOCUMENT_PRINT_AVAILABLE ? (
+            <Button
+              title="Print"
+              variant="outline"
+              icon={Printer}
+              onPress={() => void handlePrint()}
+              loading={isPrinting}
+              disabled={!artifact.isReady || isSaving || isSharing}
+              fullWidth
+              accessibilityHint="Opens the print dialog for the PDF"
+            />
+          ) : (
+            <TransportUnavailableRow label="Print" />
+          )}
+        </View>
+      </View>
 
       {/* The acquisition failure of the pipeline (first-load errors — the
           server's own message; the retry re-runs the pipeline). */}
@@ -328,15 +328,6 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontSize: FONT.body,
     color: TEXT_DISABLED,
-  },
-  nativeNote: {
-    fontSize: FONT.caption,
-    color: TEXT_DISABLED,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: RADIUS.sm,
-    backgroundColor: SURFACE_BACKGROUND,
-    padding: SPACE.md,
   },
   errorBlock: {
     gap: SPACE.sm,

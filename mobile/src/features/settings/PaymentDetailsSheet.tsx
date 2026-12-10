@@ -20,7 +20,7 @@ import { useQueryClient } from '@tanstack/react-query'
 
 import { useSession } from '@/platform/session'
 import { alertDialog } from '@/platform/confirm'
-import { DOCUMENT_PICKER_AVAILABLE } from '@/features/party-documents/pick-file'
+import { pickDocumentFile } from '@/features/party-documents/pick-file'
 import { Field, ModalSheet, Skeleton } from '@/ui'
 import { BORDER, FONT, RADIUS, SPACE, SURFACE_BACKGROUND, SURFACE_CARD, TEXT_DISABLED, TEXT_PRIMARY, TEXT_SECONDARY } from '@/theme/tokens'
 import type { PaymentDetails } from '@fusion-one/core'
@@ -215,10 +215,7 @@ export function PaymentDetailsSheet({ visible, onClose }: PaymentDetailsSheetPro
             >
               {uploadingQr ? 'Uploading…' : details.qrConfigured ? 'Replace QR' : 'Upload QR'}
             </Text>
-            <Text style={styles.qrHint}>
-              PNG or JPEG, up to 2 MB.
-              {DOCUMENT_PICKER_AVAILABLE ? '' : ' The native picker opens with the next batch.'}
-            </Text>
+            <Text style={styles.qrHint}>PNG or JPEG, up to 2 MB.</Text>
           </View>
         </View>
 

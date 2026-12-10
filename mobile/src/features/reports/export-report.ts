@@ -2,39 +2,54 @@
 // All rights reserved.
 
 /**
- * export-report — the ONE report-export adapter of the mobile application
- * (NATIVE VARIANT).
+ * export-report — the ONE report-export adapter of the mobile
+ * application (NATIVE VARIANT).
  *
  * The Go API renders the workbook server-side (`GET /api/reports/{report}/
  * export` — binary xlsx with the store-branded filename in
- * Content-Disposition); exporting it needs a platform file adapter to SAVE
- * or SHARE the downloaded bytes (expo-file-system / expo-sharing — a native
- * save/share target). NO new dependency may join this batch, so the native
- * variant of the adapter honestly reports unavailability
- * (REPORT_EXPORT_AVAILABLE === false) and the export surface renders its
- * clearly-labeled next-batch note instead of faking a download. When the
- * native file-adapter batch lands, it replaces exactly this module
- * (export-report.web.ts keeps the same interface — the Expo web target's
- * REAL browser download).
+ * Content-Disposition); this batch's file adapters deliver the
+ * downloaded bytes on native: the workbook is written once into the
+ * app-private delivery store and saved through the Android Save-As flow
+ * with the XLSX MIME type — the system destination-selection interface,
+ * the store-branded canonical filename, the exact workbook bytes. The
+ * user may alternatively Share it from the preview surface; an Excel
+ * workbook is never treated as a PDF.
+ *
+ * Returns the resolved workbook filename (the surface's completion
+ * notice), exactly like the web variant (export-report.web.ts keeps the
+ * browser-download implementation for the Expo web target).
  */
-import type { ReportExportInput, ReportId } from '@fusion-one/core'
+import { apiDownload } from '@/platform/api/client'
+import {
+  reportExportPath,
+  reportFallbackFilename,
+  type ReportExportInput,
+  type ReportId,
+} from '@fusion-one/core'
 
-/** False on native — the export surface renders its next-batch note. */
-export const REPORT_EXPORT_AVAILABLE = false
+import { saveFileViaSaf, writeDeliveryFile } from '@/features/documents/native-file'
 
-/** The native adapter's clearly-labeled next-batch explanation. */
-export const REPORT_EXPORT_NEXT_BATCH_NOTE =
-  'Saving or sharing an Excel workbook on this device arrives with the native file-adapter batch. Exports work in the web preview.'
+/** True on native — the Save-As transport delivers the workbook. */
+export const REPORT_EXPORT_AVAILABLE = true
 
-/**
- * Export one report — ALWAYS null on native this batch (never a faked
- * download). The interface matches the web variant exactly.
- */
+/** Unused on this variant (the export is real). */
+export const REPORT_EXPORT_NEXT_BATCH_NOTE = ''
+
+/** The XLSX workbook MIME type (an Excel file is an Excel file). */
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+/** Export one report: the authenticated workbook download → the Android
+ *  Save-As flow (destination selection + the store-branded filename +
+ *  the exact bytes; cancellation resolves null — a canceled export
+ *  delivered nothing, and the surface states exactly that). */
 export async function exportReport(
   id: ReportId,
   input: ReportExportInput,
 ): Promise<string | null> {
-  void id
-  void input
-  return null
+  const { blob, filename } = await apiDownload(reportExportPath(id, input))
+  const resolved = filename ?? reportFallbackFilename(input, id)
+  const delivery = await writeDeliveryFile(blob, resolved)
+  const outcome = await saveFileViaSaf(delivery, resolved, XLSX_MIME)
+  if (outcome === 'canceled') return null // the user closed the destination picker
+  return resolved
 }

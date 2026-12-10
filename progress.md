@@ -3603,3 +3603,79 @@ retrieved, no accounts touched by this session)
   and, for Android, the operator's release-keystore secrets. Nothing in
   these runs logs in, enters credentials, intercepts or submits OTPs, or
   touches accounts.
+
+### 2026-12-11 — THE NATIVE DOCUMENT BATCH: real Android PDF viewing, Save As, Share, Print, the app-private durable file store, party-document dispositions, the system picker and the Excel export — the placeholder adapters replaced with real native integrations
+
+#### The dependency set (SDK 58 compatible, installed and verified)
+- expo-file-system 58.0.17 (the new File/Directory/Paths API — byte-exact
+  writes/reads, no base64 in the acquisition path; the legacy subpath
+  carries StorageAccessFramework), expo-sharing 58.0.24, expo-print 58.0.9
+  (printAsync over an existing file URI — the Android PrintManager prints
+  the FILE), react-native-pdf 7.0.5 (the pdfiumandroid-backed renderer:
+  continuous multi-page scrolling, pinch-zoom, fitPolicy=0 fit-to-width,
+  onPageChanged) + react-native-blob-util 1.2.0 (its file plumbing peer).
+- expo-pdf does NOT exist on the registry (verified) — react-native-pdf is
+  the renderer path. All versions verified against the actual installed
+  package APIs (File.write/bytes/copy/exists/size, pickFileAsync with
+  mimeTypes, SAF createFileAsync/writeAsStringAsync, expo-print's
+  PrintModule.kt uri branch, react-native-pdf's PdfView.java
+  ParcelFileDescriptor+contentResolver paths).
+- No config plugin added to app.json: expo-file-system's plugin injects
+  legacy READ/WRITE_EXTERNAL_STORAGE permissions the SAF flow does not
+  need (the mandate forbids unnecessary broad storage permissions);
+  autolinking compiles the module without it.
+
+#### The delivery architecture (native-file.ts — the ONE shared transport)
+- Every byte that leaves the app is written ONCE from the EXACT acquired
+  blob into the app-private delivery store (Paths.cache/
+  fusion-document-delivery) and every transport consumes that same file —
+  the displayed, saved, shared and printed document are byte-identical.
+- Save As = the Android system destination-selection interface (SAF
+  documents-tree permission) → createFileAsync (canonical name, correct
+  MIME) → writeAsStringAsync (SAF's own base64 wire encoding; the
+  acquisition path stays file-based). Cancellation resolves silently;
+  success only after the platform write completes.
+- Share = expo-sharing over the delivery file (FileProvider content URI +
+  read grant; the actual FILE, never a URL). Print = printAsync({uri}) —
+  the platform's print UI over the existing PDF (verified from
+  PrintModule.kt: the uri branch prints the file, no HTML conversion).
+
+#### The durable tier (durable-cache.ts — the next-build contract implemented)
+- One artifact file per (scope, kind, id, version) under Paths.document/
+  fusion-one-documents + a JSON index (byteSize, cachedAt,
+  lastAccessedAt, billNumber), the SAME bounds as the web store (200
+  entries / 32 MB) with LRU-by-lastAccessedAt eviction and newest-version
+  protection. Blobs reconstruct from the stored file's exact bytes with an
+  integrity size check; every operation fail-open. Scope transitions clear
+  the store AND the delivery files at the same boundary.
+
+#### The full-screen viewer (preview.tsx) and the surfaces
+- The dedicated full-screen document experience (never a multipage PDF in
+  a bottom sheet): header (back + title + page indicator), full-viewport
+  pdfium rendering (fit-to-width, pinch-zoom, vertical multi-page
+  scrolling), compact Save/Share/Print row with safe-area insets, stable
+  loading/error/retry states, Android Back dismissal. Images (party
+  documents) render through the RN Image over the same delivery file.
+- All six native placeholder adapters replaced with real implementations
+  (actions, durable-cache, preview, party-document-actions, pick-file
+  via File.pickFileAsync + one stable pickup copy, export-report via the
+  XLSX Save-As flow). The obsolete native-capability placeholder notices
+  removed from the shared surfaces (per-transport gates remain for
+  platforms that cannot deliver one transport). The web variants are
+  untouched — browser behavior preserved by construction.
+
+#### Local verification (executed at this revision)
+- mobile typecheck CLEAN (tsc --noEmit).
+- The Expo production web export SUCCEEDS (the web graph resolves the .web
+  variants; the native-only modules never enter it).
+- test:web + test:core (the CI verify gates): 319 core tests + the full
+  web suite — ALL PASS.
+- Native compilation and runtime verification are the android workflow's
+  domain (prebuild autolinks the five modules; the startup smoke runs the
+  KVM emulator): dispatched once at the integrated push, per the CI
+  discipline (no duplicate builds).
+
+#### Delivery
+- Commit: the native document batch (dependencies + the seven modules +
+  the three shared-surface cleanups). Pushed as developerasaad
+  <developer.asaad@gmail.com>. The push triggers nothing by construction.
