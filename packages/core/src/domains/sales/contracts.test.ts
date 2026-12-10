@@ -19,17 +19,19 @@ import {
   type ConvertProformaRequestBody,
   type RecoveryBillRequestBody,
   type ResoldTradeIn,
+  saleEditViewFromBody,
   type SaleDetail,
   type SaleDetailResponse,
-  type SaleEditView,
+  type SaleEditViewResponse,
   type SalePaymentRequestBody,
   type SaleRow,
   type TradeInPayload,
   type UpdateSaleRequestBody,
 } from './contracts'
 
-/** One canonical detail body — the server names the trade-in array
- *  `trade_ins` and stamps the document version. */
+/** One canonical compact detail body — the LIVE sales.SaleView wire shape
+ *  (verified against the Go API 2026-12-10): `{sale, counts, actions, fy,
+ *  document}` — the item/trade-in arrays deliberately do NOT travel. */
 const detailBody: SaleDetailResponse = {
   sale: {
     id: 'sale-1',
@@ -46,6 +48,16 @@ const detailBody: SaleDetailResponse = {
     bank_account_id: 'bank-1',
     status: 'active',
   },
+  counts: { items: 1, trade_ins: 0, trade_ins_in_stock: 0 },
+  actions: { edit: true, cancel: true, delete: true, receive_payment: true, payments: true, reminder: false },
+  fy: { id: 'fy-1', start_date: '2027-04-01', end_date: '2028-03-31', status: 'open', readOnly: false },
+  document: { version: 'v1' },
+}
+
+/** One canonical edit-view body — the LIVE sales.SaleEditView wire shape:
+ *  `{sale, items, trade_ins, fy}` (the one view that carries the arrays). */
+const editBody: SaleEditViewResponse = {
+  sale: detailBody.sale,
   items: [
     {
       id: 'si-1',
@@ -55,8 +67,7 @@ const detailBody: SaleDetailResponse = {
     },
   ],
   trade_ins: [],
-  store: null,
-  document: { version: 'v1' },
+  fy: detailBody.fy,
 }
 
 describe('sales contracts — endpoint identities', () => {
@@ -127,12 +138,13 @@ describe('sales contracts — the trade-in payload derivation', () => {
   })
 })
 
-describe('sales contracts — the detail derivation', () => {
-  it('normalizes the server trade_ins array to the established tradeIns shape', () => {
+describe('sales contracts — the detail derivations (the live wire shapes)', () => {
+  it('maps the compact SaleView body 1:1 (counts + actions + fy + document)', () => {
     const detail: SaleDetail = saleDetailFromBody(detailBody)
     expect(detail.sale?.id).toBe('sale-1')
-    expect(detail.items).toBe(detailBody.items)
-    expect(detail.tradeIns).toBe(detailBody.trade_ins)
+    expect(detail.counts).toEqual({ items: 1, trade_ins: 0, trade_ins_in_stock: 0 })
+    expect(detail.actions.receive_payment).toBe(true)
+    expect(detail.fy.id).toBe('fy-1')
     expect(detail.document).toEqual({ version: 'v1' })
   })
 
@@ -144,11 +156,13 @@ describe('sales contracts — the detail derivation', () => {
     expect(detail.document).toBeNull()
   })
 
-  it('accepts the edit-view body (the same wire shape under its own endpoint)', () => {
-    const editBody: SaleEditView = detailBody
-    const detail = saleDetailFromBody(editBody)
-    expect(detail.sale?.bill_number).toBe('SAL-2027-28-0001')
-    expect(detail.store).toBeNull()
+  it('normalizes the EDIT view (the one contract carrying items + trade_ins → tradeIns)', () => {
+    const edit = saleEditViewFromBody(editBody)
+    expect(edit.sale?.bill_number).toBe('SAL-2027-28-0001')
+    expect(edit.items).toHaveLength(1)
+    expect(edit.items[0]?.inventory_items?.brand).toBe('Apple')
+    expect(edit.tradeIns).toBe(editBody.trade_ins)
+    expect(edit.fy.id).toBe('fy-1')
   })
 })
 

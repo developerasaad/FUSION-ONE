@@ -1234,3 +1234,118 @@ VERIFIED (compilation + regression; rendered inspection next; remote CI after pu
   server + TEST database; correct observed defects; then push + CI.
 - Dev environment: Go toolchain reinstall, server/.env +
   database/tools/.env recreation, TEST baseline verification.
+
+### 2026-12-10 — Rendered inspection at phone viewports + cross-device financial verification; one genuine contract defect found and fixed
+
+#### Status
+VERIFIED (live rendered inspection + cross-device parity; all gates green)
+
+#### Environment (the live verification stack)
+- Go server (1.27.4, .toolchain) healthy on :3001 against the isolated TEST
+  Supabase; server/.env + database/tools/.env recreated from the sandbox
+  recovery blocks (current R2 pair; pooler bounds). Vite (web) on :3002;
+  the Expo web export served on :8082. Test-owner re-provisioned through
+  the LIVE activation flow (owner-password-reset → onboarding/start →
+  mfa/send → dev-OTP → verify → password) — the recorded E2E password
+  restored.
+- The sandbox's own starter Next.js occupies :3000; the web dev server
+  runs on :3002 with the origin added to FUSIONONE_ALLOWED_ORIGINS.
+
+#### Rendered inspection (Expo web target, §79 viewports)
+- 393×852: the FULL session lifecycle live — access-state routing →
+  login (email+password) → the OTP six-cell challenge (resend countdown
+  live) → session established → the shell. The header shows the
+  CONFIGURED STORE NAME ("Fusion Gadgets"), icon-only Messages + Alerts
+  with the REAL count badge (11 active from the seeded baseline), fixed
+  56dp height. Bottom nav Home|Sales|FAB|Inventory|More; the FAB opens
+  the Create sheet (Create Sale / Create Purchase / Add Item with
+  explanations); Add Item routes DIRECTLY to /inventory/new.
+- Dashboard: the five sections load INDEPENDENTLY (summary,
+  business_activity, payment_overview immediately; stock + recent_activity
+  deferred) with REAL baseline figures — Sales ₹73,497/3 phones,
+  Purchases ₹59,000/3 phones, Receivables ₹32,998/2 invoices, Payables
+  ₹54,500/3 bills, Payment Overview 79.59% collected (₹58,498 of ₹73,497;
+  Received/Outstanding/Paid 2/Partial 1/Unpaid 0), Stock Overview 4
+  phones (Regular 3 · 75% / Trade-in 1 · 25%), Recent Activity with 5
+  real records. The visibility-deferred loading fires on REAL container
+  scroll (the native onLayout/measureInWindow hook + the ScrollView
+  wiring verified live: scrolling triggers exactly the stock +
+  recent_activity requests).
+- Sales register: paginated FlatList, server search, the seeded rows plus
+  the live-created sale. Sale detail: the compact-view data + payments
+  history. The Create Sale editor: full-screen, party picker (6 real
+  parties), device picker (server search /api/inventory/search),
+  provisional totals (Final Total ₹11,999; Balance Due), duplicate-safe
+  submit.
+- Inventory register (status filters + search) and the Add Item form
+  (the CORE validation live: invalid IMEI characters rejected as typed,
+  "3 / 15 digits" progress, RAM/ROM rules) — a real item created
+  end-to-end.
+- More workspace: the §41 groups exactly (Business/Management/Account).
+- Viewport stress: 320×640 (header 57px single-line, FAB 56dp centered),
+  412×915, 360×800 — the shell geometry stable everywhere.
+- One early test-command artifact documented: `agent-browser scroll`
+  scrolls the WINDOW (a no-op for RNW's inner ScrollView) — the app's
+  deferred loading was verified by scrolling the actual container; NOT an
+  app defect.
+
+#### THE DEFECT FOUND AND FIXED (the rendered inspection's real finding)
+- SYMPTOM (mobile): the sale detail showed "No devices on this invoice."
+  beside a ₹11,999 total — a FALSE empty state (the item existed in the
+  DB; verified by SQL).
+- ROOT CAUSE: the extracted core sale-detail contract CONFLATED the two
+  live server views. The Go API serves the COMPACT detail
+  (sales.SaleView: {sale, counts, actions, fy, document} — items and
+  trade-ins deliberately NEVER travel) and the EDIT view
+  (sales.SaleEditView: {sale, items, trade_ins, fy}). The batch-4a
+  extraction declared a single {sale, items, trade_ins, store, document}
+  shape (with an invented `store` field) that matches NEITHER; the web
+  page's `.items`/`.tradeIns` reads have been silently empty against the
+  live API ever since (masked on desktop because the PDF carries the
+  line-item list and the reads only fed cancelled-state copy).
+- FIX (the confirmed underlying cause, not the symptom):
+  - core/domains/sales/contracts.ts: the two live wire shapes declared
+    exactly (SaleDetailResponse = SaleView; SaleEditViewResponse =
+    SaleEditView), SaleCounts + SaleActions added, saleDetailFromBody
+    maps the compact view, NEW saleEditViewFromBody normalizes the edit
+    view (trade_ins → tradeIns); the invented `store` field removed.
+  - web: useSaleDetail/useSaleEditView map their actual views;
+    SaleDetailPage reads the compact counts (cancelled-note copy,
+    delete capability from the authoritative actions surface, trade-in
+    counts) instead of the always-empty arrays; EditSalePage types off
+    SaleEditDetail.
+  - mobile: the detail screen presents the compact view honestly — the
+    items card shows the real COUNT ("1 device on this invoice — see the
+    invoice PDF for the full list"), the trade-in summary from counts,
+    and Receive Payment gated by the AUTHORITATIVE actions.receive_payment
+    (never client-side reasoning). The dead row components removed.
+  - tests: the core sales contract tests rewritten against the live wire
+    shapes (compact + edit derivations).
+- VERIFICATION: typecheck 0 errors (web+core+mobile); core 23 files/307
+  tests PASS; web 58 files/549 tests PASS unchanged; build:web PASS;
+  expo export PASS; the re-served export rendered the corrected detail
+  live ("Items · 1 / 1 device on this invoice — see the invoice PDF...").
+
+#### Cross-device financial verification (§80 first scenarios, LIVE)
+- CREATE SALE through the MOBILE app: Aman Khan, Samsung Galaxy M14
+  (IMEI ...480), listed ₹11,999, paid ₹2,000 at creation → the backend
+  created SAL-2026-27-0004 with total 11,999.00 / paid 2,000.00 / due
+  9,999.00, status Partial, the canonical invoice PDF (version
+  jYWyBUGiqi4i7ulzqJN8yw) and the payment ledger row — SQL-verified.
+  The WEB application shows the same sale with the same figures
+  (Partial, Aman Khan, the invoice PDF rendering in the viewer).
+- ADD ITEM through the MOBILE app: OnePlus Nord CE 3, IMEI
+  987654321012345, 8/128, purchase ₹15,999 / selling ₹18,999 → POST
+  /api/inventory 201; visible in the WEB inventory register.
+- The mobile semantic invalidation fired on both writes (register +
+  alerts summary refetches observed).
+
+#### Next actions
+- Commit + push this batch (contract fix + inspection evidence); verify
+  remote CI.
+- Continue the complete business-parity batches (§47–63): the remaining
+  domains' mobile screens (purchases, parties, payments, accounts,
+  proformas, exchange, analytics, FY, messaging, alerts, settings/users,
+  profile) + the document/device adapters (§68–72), then the full
+  cross-device verification matrix (§80), native Android compilation CI
+  (§87), independent review (§84) and the v2.1.0 coordinated release.

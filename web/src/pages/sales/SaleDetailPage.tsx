@@ -38,18 +38,23 @@ export default function SaleViewPage() {
 
   // The sale detail — ONE cached query (shared with the list page's lazy ⋮
   // fetch and the edit page; refetched after mutations via invalidation).
+  // Compact-view contract (sales.SaleView): the record, the aggregate
+  // COUNTS, the authoritative ACTIONS and the record's FY context — the
+  // line items and trade-ins travel only on the edit view.
   const detailQuery = useSaleDetail(id)
   const sale = detailQuery.data?.sale ?? null
-  const items = detailQuery.data?.items ?? []
-  const tradeIns = detailQuery.data?.tradeIns ?? []
+  const counts = detailQuery.data?.counts
+  const actions = detailQuery.data?.actions ?? null
+  const itemCount = counts?.items ?? 0
+  const tradeInCount = counts?.trade_ins ?? 0
   // The invoice row is unresolved until the detail query delivers it. The
   // REAL page always renders: only the header's title/badge and the
   // sidebar's metadata VALUES are placeholder bars while `!sale`, and the
   // data-dependent actions are disabled — the smallest component waiting
   // for the data owns the loading state.
   const isRowUnresolved = !sale
-  const allInStock = tradeIns.every((ti: any) => ti.inventory_items?.status === 'in_stock')
-  const canDelete = !!sale && Number(sale.paid) === 0 && allInStock
+  const allInStock = tradeInCount === 0 || (counts?.trade_ins_in_stock ?? 0) === tradeInCount
+  const canDelete = !!sale && Number(sale.paid) === 0 && allInStock && (actions?.delete ?? false)
 
   // The invoice PDF — the EXISTING pipeline, presented in the viewer. The
   // document regenerates (background, current PDF kept visible) whenever the
@@ -439,10 +444,10 @@ export default function SaleViewPage() {
               </div>
             </div>
             <ul className="space-y-1.5 mb-6 pl-2">
-              {items.length > 0 && (
+              {itemCount > 0 && (
                 <li className="text-xs text-slate-600 flex items-center gap-2">
                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
-                  {items.length} phone{items.length > 1 ? 's' : ''} returned to stock
+                  {itemCount} phone{itemCount > 1 ? 's' : ''} returned to stock
                 </li>
               )}
               {Number(sale.paid) > 0 && (
@@ -451,10 +456,10 @@ export default function SaleViewPage() {
                   {f(sale.paid)} in received payments reversed in ledger
                 </li>
               )}
-              {tradeIns.length > 0 && (
+              {tradeInCount > 0 && (
                 <li className="text-xs text-slate-600 flex items-center gap-2">
                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
-                  {tradeIns.length} trade-in device{tradeIns.length > 1 ? 's' : ''} handled
+                  {tradeInCount} trade-in device{tradeInCount > 1 ? 's' : ''} handled
                 </li>
               )}
               <li className="text-xs text-slate-600 flex items-center gap-2">
@@ -489,8 +494,8 @@ export default function SaleViewPage() {
             </div>
             <div className="bg-slate-50 rounded-xl border border-slate-200 p-3 mb-5 space-y-1.5">
               <p className="text-[10px] font-bold uppercase text-slate-400 tracking-wider mb-2">Will be removed</p>
-              <p className="text-xs text-slate-600">• This invoice and all {items.length} line item{items.length !== 1 ? 's' : ''}</p>
-              {tradeIns.length > 0 && <p className="text-xs text-slate-600">• {tradeIns.length} trade-in device{tradeIns.length > 1 ? 's' : ''} and their purchase records</p>}
+              <p className="text-xs text-slate-600">• This invoice and all {itemCount} line item{itemCount !== 1 ? 's' : ''}</p>
+              {tradeInCount > 0 && <p className="text-xs text-slate-600">• {tradeInCount} trade-in device{tradeInCount > 1 ? 's' : ''} and their purchase records</p>}
               <p className="text-xs text-emerald-700 font-medium mt-2">✓ No payments were received — nothing else is affected</p>
             </div>
             <div className="bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 mb-5">

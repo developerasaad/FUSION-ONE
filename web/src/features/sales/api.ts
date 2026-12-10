@@ -25,18 +25,30 @@ import {
   SALES_PAGE_KEY,
   saleDetailFromBody,
   saleDetailPath,
+  saleEditViewFromBody,
   saleEditViewPath,
   salesListPath,
   type PaginatedResponse,
   type SaleDetail,
   type SaleDetailResponse,
-  type SaleEditView,
+  type SaleEditViewResponse,
   type SaleRow,
 } from '@fusion-one/core'
 
 // Stable re-exports (canonical definitions live in @fusion-one/core):
-export { SALES_PAGE_SIZE, SALES_PATH, saleDetailFromBody, saleDetailPath, saleEditViewPath, salesListPath } from '@fusion-one/core'
-export type { DocumentVersionRef, SaleDetail, SaleDetailResponse, SaleEditView, SaleRow, SaleTradeIn } from '@fusion-one/core'
+export { SALES_PAGE_SIZE, SALES_PATH, saleDetailFromBody, saleDetailPath, saleEditViewFromBody, saleEditViewPath, salesListPath } from '@fusion-one/core'
+export type {
+  DocumentVersionRef,
+  SaleActions,
+  SaleCounts,
+  SaleDetail,
+  SaleDetailItem,
+  SaleDetailResponse,
+  SaleEditDetail,
+  SaleEditViewResponse,
+  SaleRow,
+  SaleTradeIn,
+} from '@fusion-one/core'
 
 // ── Query keys ──────────────────────────────────────────────────────────────
 
@@ -92,18 +104,19 @@ export function useSaleDetail(saleId: string | null, enabled = true) {
 
 /**
  * Cached editable representation for the sale editor — fetched from the
- * route ID (the sale's own row owns its FY; no FY discovery gate). Same
- * body shape as the detail view (the canonical `SaleEditView` contract),
- * normalized to the same `SaleDetail` shape, but a separate cache key so
- * the editor never serves a stale detail payload (and vice versa).
+ * route ID (the sale's own row owns its FY; no FY discovery gate). The
+ * EDIT view is the one contract that carries the line items and the
+ * trade-ins (the compact detail deliberately omits them); normalized to
+ * `SaleEditDetail`, with a separate cache key so the editor never serves
+ * a stale detail payload (and vice versa).
  */
 export function useSaleEditView(saleId: string | null, enabled = true) {
   return useQuery({
     queryKey: ['sale-edit', saleId ?? ''],
     enabled: !!saleId && enabled,
     queryFn: async ({ signal }) => {
-      const body = await apiFetch<SaleEditView>(saleEditViewPath(saleId!), { signal })
-      return saleDetailFromBody(body)
+      const body = await apiFetch<SaleEditViewResponse>(saleEditViewPath(saleId!), { signal })
+      return saleEditViewFromBody(body)
     },
   })
 }

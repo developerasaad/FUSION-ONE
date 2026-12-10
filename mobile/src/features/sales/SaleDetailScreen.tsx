@@ -31,7 +31,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useQueryClient } from '@tanstack/react-query'
 import type { LucideIcon } from 'lucide-react-native'
 
-import type { SaleDetail, SaleTradeIn } from '@fusion-one/core'
+import type { SaleDetail } from '@fusion-one/core'
 import { BORDER, DANGER, FONT, RADIUS, SPACE, SURFACE_BACKGROUND, SURFACE_CARD, TEXT_DISABLED, TEXT_PRIMARY, TEXT_SECONDARY } from '@/theme/tokens'
 import { Button } from '@/ui/Button'
 import { MoneyText } from '@/ui/MoneyText'
@@ -79,50 +79,6 @@ function NextBatchRow({ label, icon: Icon }: { label: string; icon: LucideIcon }
   )
 }
 
-/** One device line-item of the sale. */
-function SaleItemRow({ item }: { item: SaleDetail['items'][number] }) {
-  const device = item.inventory_items
-  return (
-    <View style={styles.itemRow}>
-      <View style={styles.itemTextBlock}>
-        <Text numberOfLines={1} style={styles.itemTitle}>
-          {device?.brand ?? '—'} {device?.model ?? ''}
-        </Text>
-        <Text numberOfLines={1} style={styles.itemSpec}>
-          {device?.imei ?? '—'}
-          {device?.ram_rom != null && device.ram_rom !== '' ? ` · ${device.ram_rom}` : ''}
-          {device?.color != null && device.color !== '' ? ` · ${device.color}` : ''}
-        </Text>
-      </View>
-      <MoneyText value={item.sold_price} size="sm" />
-    </View>
-  )
-}
-
-/** One trade-in device of the sale (the transactional relationship + the
- *  received device, whose identity lives in Inventory). */
-function TradeInRow({ tradeIn }: { tradeIn: SaleTradeIn }) {
-  const device = tradeIn.inventory_items
-  return (
-    <View style={styles.itemRow}>
-      <View style={styles.itemTextBlock}>
-        <Text numberOfLines={1} style={styles.itemTitle}>
-          {(device?.brand ?? tradeIn.inventory_item_id) + (device?.model != null ? ` ${device.model}` : '')}
-        </Text>
-        <Text numberOfLines={1} style={styles.itemSpec}>
-          {device?.imei ?? '—'}
-          {device?.ram_rom != null && device.ram_rom !== '' ? ` · ${device.ram_rom}` : ''}
-          {device?.color != null && device.color !== '' ? ` · ${device.color}` : ''}
-        </Text>
-      </View>
-      <View style={styles.itemMoneyBlock}>
-        <Text style={styles.creditText}>−₹{formatMoney(tradeIn.credit_value)}</Text>
-        <Text style={styles.creditCaption}>Credit{tradeIn.mrp != null ? ` · MRP ₹${formatMoney(tradeIn.mrp)}` : ''}</Text>
-      </View>
-    </View>
-  )
-}
-
 // ── The screen ───────────────────────────────────────────────────────────────
 
 export function SaleDetailScreen() {
@@ -133,8 +89,14 @@ export function SaleDetailScreen() {
   const detailQuery = useSaleDetail(id)
   const detail: SaleDetail | undefined = detailQuery.data
   const sale = detail?.sale ?? null
-  const items = detail?.items ?? []
-  const tradeIns = detail?.tradeIns ?? []
+  // Compact-view contract (sales.SaleView): the aggregate COUNTS and the
+  // authoritative ACTIONS travel on the compact detail; the item and
+  // trade-in ARRAYS live only on the edit view. The mobile summary presents
+  // the counts honestly — never a false empty list.
+  const counts = detail?.counts
+  const actions = detail?.actions ?? null
+  const itemCount = counts?.items ?? 0
+  const tradeInCount = counts?.trade_ins ?? 0
   const document = detail?.document ?? null
 
   const paymentsQuery = useInvoicePayments('sale', id, !!sale)
@@ -148,10 +110,10 @@ export function SaleDetailScreen() {
       ]
     : null
   const due = sale != null ? Number(sale.due) : null
-  // Same availability rule as the web detail's PAY action: not cancelled,
-  // due > 0 — the payment itself is recorded in the open year (the backend
-  // authorizes the actual payment).
-  const canReceivePayment = !cancelled && (due ?? 0) > 0 && !!sale
+  // The AUTHORITATIVE capability surface gates the action (the server
+  // computes eligibility from resource/FY/payment state; the client never
+  // second-guesses).
+  const canReceivePayment = !!sale && !cancelled && (actions?.receive_payment ?? false)
 
   const [paySheetOpen, setPaySheetOpen] = useState(false)
   const openReceivePayment = () => {
@@ -257,34 +219,33 @@ export function SaleDetailScreen() {
           />
         ) : null}
 
-        {/* The items card — the sold devices at their sold prices. */}
+        {/* The items card — the sold-device count from the compact view's
+            aggregate counts. The full line-item list is on the invoice PDF
+            (the canonical document); a count of zero is the only honest
+            zero — never a fabricated empty list beside a non-zero total. */}
         <View style={styles.card}>
-          <SectionHeading title={`Items${items.length > 0 ? ` · ${items.length}` : ''}`} />
+          <SectionHeading title={`Items${itemCount > 0 ? ` · ${itemCount}` : ''}`} />
           {unresolved ? (
             <View style={styles.itemRowsSkeleton}>
               <Skeleton width="100%" height={40} />
               <Skeleton width="80%" height={40} />
             </View>
-          ) : items.length === 0 ? (
-            <Text style={styles.emptyNote}>No devices on this invoice.</Text>
           ) : (
-            <View style={styles.itemList}>
-              {items.map((item) => (
-                <SaleItemRow key={item.id} item={item} />
-              ))}
-            </View>
+            <Text style={styles.emptyNote}>
+              {itemCount > 0
+                ? `${itemCount} device${itemCount > 1 ? 's' : ''} on this invoice — see the invoice PDF for the full list.`
+                : 'No devices on this invoice.'}
+            </Text>
           )}
         </View>
 
-        {/* The trade-ins card (only when the sale has any). */}
-        {tradeIns.length > 0 ? (
+        {/* The trade-in summary (only when the sale has any). */}
+        {tradeInCount > 0 ? (
           <View style={styles.card}>
-            <SectionHeading title={`Trade-ins · ${tradeIns.length}`} />
-            <View style={styles.itemList}>
-              {tradeIns.map((tradeIn) => (
-                <TradeInRow key={tradeIn.id} tradeIn={tradeIn} />
-              ))}
-            </View>
+            <SectionHeading title={`Trade-ins · ${tradeInCount}`} />
+            <Text style={styles.emptyNote}>
+              {tradeInCount} trade-in device${tradeInCount > 1 ? 's' : ''} received on this invoice.
+            </Text>
           </View>
         ) : null}
 

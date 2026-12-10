@@ -20,7 +20,7 @@
  */
 
 import type { DocumentVersionRef } from '../../documents/contracts'
-import type { PaginatedResponse } from '../../query/pagination'
+import type { FYContext, PaginatedResponse } from '../../query/pagination'
 
 // ── Wire types ──────────────────────────────────────────────────────────────
 
@@ -66,48 +66,99 @@ export interface SaleTradeIn {
   } | null
 }
 
-/** The application's sale detail shape (server `trade_ins` normalized to
- *  the established `tradeIns`). */
+/** SaleCounts — the aggregate counts the read-only detail surface needs
+ *  for its dialogs and capability rules. The server computes them from the
+ *  ONE aggregate; the full arrays stay on the editable representation
+ *  only (the compact view NEVER carries them).
+ *  Corrected against the live Go contract (sales.SaleCounts). */
+export interface SaleCounts {
+  items: number
+  trade_ins: number
+  trade_ins_in_stock: number
+}
+
+/** SaleActions — the AUTHORITATIVE action-capability surface the server
+ *  computes from the resource state, the record's FY state, the payment
+ *  state and the business invariants (presentation only — every action
+ *  endpoint independently revalidates; never client-side reasoning).
+ *  Corrected against the live Go contract (sales.SaleActions). */
+export interface SaleActions {
+  edit: boolean
+  cancel: boolean
+  delete: boolean
+  receive_payment: boolean
+  payments: boolean
+  reminder: boolean
+}
+
+/** One line item of the editable representation (the sold device at its
+ *  sold price, with the device embed for display). */
+export interface SaleDetailItem {
+  id: string
+  sold_price: number
+  inventory_item_id: string
+  inventory_items?: {
+    brand: string | null
+    model: string | null
+    imei: string | null
+    ram_rom: string | null
+    color: string | null
+    base_selling_price: number | null
+  } | null
+}
+
+/** The application's normalized COMPACT sale detail — the read-only view
+ *  (GET /api/sales/{id}): the record, the aggregate counts, the
+ *  authoritative capabilities, the record's FY context and the canonical
+ *  document version. The line items and trade-ins are NOT part of this
+ *  view (they live on the editable representation). */
 export interface SaleDetail {
   sale: (SaleRow & { parties?: { name: string | null; number: string | null; address: string | null } | null }) | null
+  counts: SaleCounts
+  actions: SaleActions
+  fy: FYContext
   document: DocumentVersionRef | null
-  items: Array<{
-    id: string
-    sold_price: number
-    inventory_item_id: string
-    inventory_items?: {
-      brand: string | null
-      model: string | null
-      imei: string | null
-      ram_rom: string | null
-      color: string | null
-      base_selling_price: number | null
-    } | null
-  }>
-  tradeIns: SaleTradeIn[]
-  store: Record<string, unknown> | null
 }
 
 /**
- * The GET /api/sales/{id} response body — the server names the trade-in
- * array `trade_ins`; `saleDetailFromBody` normalizes it to `SaleDetail`.
+ * The GET /api/sales/{id} response body — the compact read-only detail
+ *  view (the Go sales.SaleView wire shape, verified against the live API
+ *  2026-12-10: `{sale, counts, actions, fy, document}` and NOTHING else).
  */
 export interface SaleDetailResponse {
   sale: SaleDetail['sale']
-  items: SaleDetail['items']
-  trade_ins: SaleTradeIn[]
-  store: Record<string, unknown> | null
+  counts: SaleCounts
+  actions: SaleActions
+  fy: FYContext
   document: DocumentVersionRef | null
+}
+
+/**
+ * The application's normalized EDITABLE sale representation — the editor
+ *  view (GET /api/sales/{id}/edit): the record, the line items, the
+ *  trade-ins (server `trade_ins` normalized to the established
+ *  `tradeIns`) and the record's FY context.
+ */
+export interface SaleEditDetail {
+  sale: SaleDetail['sale']
+  items: SaleDetailItem[]
+  tradeIns: SaleTradeIn[]
+  fy: FYContext
 }
 
 /**
  * The GET /api/sales/{id}/edit response body — the editable representation
- * the sale editor consumes. Byte-identical wire shape to the detail body
- * (the backend derives the FY from the sale row, so no `?fy=` and no FY
- * discovery gate), so it is the SAME contract under its established name —
- * a type alias, not a second declaration.
+ *  the sale editor consumes (the Go sales.SaleEditView wire shape: the
+ *  line items and trade-ins the compact detail deliberately omits; the
+ *  backend derives the FY from the sale row — no `?fy=`, no FY discovery
+ *  gate).
  */
-export type SaleEditView = SaleDetailResponse
+export interface SaleEditViewResponse {
+  sale: SaleDetail['sale']
+  items: SaleDetailItem[]
+  trade_ins: SaleTradeIn[]
+  fy: FYContext
+}
 
 // ── Create sale (normal mode) ───────────────────────────────────────────────
 
@@ -354,18 +405,33 @@ export const PURCHASE_RECOVERY_BILLS_PATH = '/api/purchases/recovery-bills'
 // ── Pure response derivations ───────────────────────────────────────────────
 
 /**
- * Normalize a sale detail/edit response body to the application's
- * `SaleDetail` — the ONE canonical derivation (server `trade_ins` →
- * `tradeIns`; a missing document settles to null), so no application
- * target re-implements it.
+ * Normalize the compact sale detail body to the application's
+ * `SaleDetail` — the ONE canonical derivation (a missing document
+ * settles to null), so no application target re-implements it.
  */
 export function saleDetailFromBody(body: SaleDetailResponse): SaleDetail {
+  // The compact view maps 1:1 — the counts/actions/fy fields carry the
+  // read-only surface's data (the items/trade-ins arrays deliberately do
+  // NOT travel on this view).
+  return {
+    sale: body.sale,
+    counts: body.counts,
+    actions: body.actions,
+    fy: body.fy,
+    document: body.document ?? null,
+  }
+}
+
+/**
+ * Normalize the editable representation — the one view that carries the
+ * line items and the trade-ins (server `trade_ins` → `tradeIns`).
+ */
+export function saleEditViewFromBody(body: SaleEditViewResponse): SaleEditDetail {
   return {
     sale: body.sale,
     items: body.items,
     tradeIns: body.trade_ins,
-    store: body.store,
-    document: body.document ?? null,
+    fy: body.fy,
   }
 }
 

@@ -4,7 +4,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useSaleEditView } from '@/features/sales/api';
-import type { SaleDetail, SaleTradeIn } from '@/features/sales/api';
+import type { SaleEditDetail, SaleTradeIn } from '@/features/sales/api';
 import { updateSale } from '@/features/sales/mutations';
 import { parseMoney } from '@fusion-one/core';
 import { useFieldErrors, focusFirstInvalid } from '@/features/validation/use-field-errors';
@@ -45,8 +45,8 @@ interface TradeInDisplay {
   inventory_items?: SaleTradeIn['inventory_items'];
 }
 
-/** Map the shared sale-detail rows to the page's editable item rows. */
-function toEditableItems(items: SaleDetail['items']): SaleItem[] {
+/** Map the shared sale-edit-view rows to the page's editable item rows. */
+function toEditableItems(items: SaleEditDetail['items']): SaleItem[] {
   return items.map((row) => ({
     sale_item_id: row.id,
     inventory_item_id: row.inventory_item_id,
