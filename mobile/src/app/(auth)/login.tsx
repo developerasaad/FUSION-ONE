@@ -31,7 +31,7 @@ import { useRouter } from 'expo-router'
 
 import { validateEmail } from '@fusion-one/core'
 import { login } from '@/features/auth/api'
-import { authErrorCopy } from '@/features/auth/error-copy'
+import { authErrorCopy, authErrorDiagnostics } from '@/features/auth/error-copy'
 import { Button } from '@/ui/Button'
 import { Card } from '@/ui/Card'
 import { Field } from '@/ui/Field'
@@ -50,6 +50,10 @@ export default function LoginScreen() {
   const [emailError, setEmailError] = useState<string | null>(null)
   const [passwordError, setPasswordError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  // The safe diagnostic line (HTTP status · code · request id) captured
+  // beside the deliberate copy — never request material (see
+  // error-copy.ts). Cleared with the copy on every new attempt.
+  const [formDiagnostics, setFormDiagnostics] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const passwordRef = useRef<ComponentRef<typeof TextInput> | null>(null)
 
@@ -77,6 +81,7 @@ export default function LoginScreen() {
   const handleContinue = async () => {
     if (isLoading) return
     setFormError(null)
+    setFormDiagnostics(null)
     if (!validate()) return
 
     setIsLoading(true)
@@ -103,8 +108,10 @@ export default function LoginScreen() {
       router.replace('/setup-store')
     } catch (err) {
       // The deliberate product copy for the stable machine code (blocked /
-      // no-access / invalid credentials / rate limits …) — never internals.
+      // no-access / invalid credentials / rate limits …) — never internals —
+      // with the SAFE diagnostic line beneath it for support correlation.
       setFormError(authErrorCopy(err))
+      setFormDiagnostics(authErrorDiagnostics(err))
     } finally {
       setIsLoading(false)
     }
@@ -160,6 +167,9 @@ export default function LoginScreen() {
                 {formError}
               </Text>
             ) : null}
+            {formError != null && formDiagnostics != null ? (
+              <Text style={styles.formDiagnostics}>{formDiagnostics}</Text>
+            ) : null}
           </View>
 
           <Button
@@ -197,5 +207,11 @@ const styles = StyleSheet.create({
     fontSize: FONT.caption,
     color: DANGER,
     textAlign: 'center',
+  },
+  formDiagnostics: {
+    fontSize: FONT.caption,
+    color: TEXT_SECONDARY,
+    textAlign: 'center',
+    marginTop: SPACE.xs,
   },
 })

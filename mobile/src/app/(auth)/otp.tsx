@@ -36,7 +36,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 
 import { publishSessionEstablished } from '@/platform/api/client'
 import { cooldownSeconds, isPreauthInvalid, resendOtp, verifyOtp } from '@/features/auth/api'
-import { authErrorCopy } from '@/features/auth/error-copy'
+import { authErrorCopy, authErrorDiagnostics } from '@/features/auth/error-copy'
 import { Button } from '@/ui/Button'
 import { Card } from '@/ui/Card'
 import {
@@ -92,6 +92,9 @@ export default function OtpScreen() {
 
   const [code, setCode] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
+  // The safe diagnostic line (HTTP status · code · request id) captured
+  // beside the deliberate copy — never request material (error-copy.ts).
+  const [formDiagnostics, setFormDiagnostics] = useState<string | null>(null)
   const [verifying, setVerifying] = useState(false)
   const [sending, setSending] = useState(false)
 
@@ -131,6 +134,7 @@ export default function OtpScreen() {
     }
     if (verifying || sending) return
     setFormError(null)
+    setFormDiagnostics(null)
     setVerifying(true)
     try {
       const body = await verifyOtp(trimmed)
@@ -139,6 +143,7 @@ export default function OtpScreen() {
       publishSessionEstablished(body.user)
     } catch (err) {
       setFormError(authErrorCopy(err))
+      setFormDiagnostics(authErrorDiagnostics(err))
     } finally {
       setVerifying(false)
     }
@@ -160,6 +165,7 @@ export default function OtpScreen() {
     if (sending || verifying || remaining > 0) return
     setSending(true)
     setFormError(null)
+    setFormDiagnostics(null)
     try {
       const status = await resendOtp()
       setDestinationMask(status.destinationMask ?? destinationMask)
@@ -176,6 +182,7 @@ export default function OtpScreen() {
         return
       }
       setFormError(authErrorCopy(err))
+      setFormDiagnostics(authErrorDiagnostics(err))
     } finally {
       setSending(false)
     }
@@ -226,6 +233,7 @@ export default function OtpScreen() {
           onChange={(next) => {
             setCode(next)
             if (formError != null) setFormError(null)
+            if (formDiagnostics != null) setFormDiagnostics(null)
           }}
           invalid={formError != null}
           disabled={busy}
@@ -237,6 +245,9 @@ export default function OtpScreen() {
             <Text accessibilityRole="alert" style={styles.formError}>
               {formError}
             </Text>
+          ) : null}
+          {formError != null && formDiagnostics != null ? (
+            <Text style={styles.formDiagnostics}>{formDiagnostics}</Text>
           ) : null}
         </View>
 
@@ -471,6 +482,12 @@ const styles = StyleSheet.create({
     fontSize: FONT.caption,
     color: DANGER,
     textAlign: 'center',
+  },
+  formDiagnostics: {
+    fontSize: FONT.caption,
+    color: TEXT_SECONDARY,
+    textAlign: 'center',
+    marginTop: SPACE.xs,
   },
   resendRow: {
     alignSelf: 'center',

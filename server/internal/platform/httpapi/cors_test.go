@@ -308,3 +308,113 @@ func splitComma(s string) []string {
 	}
 	return out
 }
+
+// TestCSRFNativeClientIdentity is the native-transport seam regression of
+// the unsafe-method gate: a request carrying the FIRST-PARTY NATIVE client
+// marker (origin.FirstPartyClient) passes exactly like a trusted-origin
+// request, while every non-first-party variant still fails closed. The
+// marker is the React Native transport's ONLY gate credential — the gate
+// must never regress back to rejecting the native app (the operator's
+// HTTP 403 CSRF_ORIGIN_REJECTED login failure class).
+func TestCSRFNativeClientIdentity(t *testing.T) {
+	trusted, err := origin.NewTrustedOrigins("http://localhost:3000")
+	if err != nil {
+		t.Fatalf("NewTrustedOrigins: %v", err)
+	}
+	check := OriginValidation(trusted)
+	pass := func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }
+	wrapped := check(pass)
+
+	do := func(method, clientIdentity string) int {
+		r := httptest.NewRequest(method, "/api/auth/login", nil)
+		if clientIdentity != "" {
+			r.Header.Set(origin.ClientIdentityHeader, clientIdentity)
+		}
+		w := httptest.NewRecorder()
+		wrapped(w, r)
+		return w.Code
+	}
+
+	// The first-party native platforms pass the gate on every unsafe
+	// method WITHOUT any Origin/Referer header (the native transport
+	// sends neither — that is the defect being corrected).
+	for _, platform := range []string{"android", "ios"} {
+		for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
+			if got := do(method, platform); got != http.StatusOK {
+				t.Errorf("%s with first-party client %q: %d, want 200", method, platform, got)
+			}
+		}
+	}
+
+	// Values outside the closed vocabulary are NOT first-party clients.
+	for _, value := range []string{"web", "browser", "Android", "native", "electron"} {
+		if got := do(http.MethodPost, value); got != http.StatusForbidden {
+			t.Errorf("POST with client identity %q: %d, want 403 (closed vocabulary)", value, got)
+		}
+	}
+
+	// A marker request may also carry an Origin header (the transport
+	// sends the marker alone, but composition must be safe): browsers
+	// cannot construct this request — custom headers require a preflight
+	// grant the server never gives — so the Origin value on a
+	// marker-bearing request carries no browser evidence and the
+	// marker's classification decides.
+	r := httptest.NewRequest(http.MethodPost, "/api/auth/login", nil)
+	r.Header.Set(origin.ClientIdentityHeader, "android")
+	r.Header.Set("Origin", "https://evil.example")
+	w := httptest.NewRecorder()
+	wrapped(w, r)
+	if w.Code != http.StatusOK {
+		t.Errorf("POST first-party client + untrusted Origin: %d, want 200 (browsers cannot attach the marker)", w.Code)
+	}
+
+	// No marker, no Origin/Referer: STILL fails closed (the correction
+	// must not weaken the browser gate for everyone else).
+	if got := do(http.MethodPost, ""); got != http.StatusForbidden {
+		t.Errorf("POST without any first-party evidence: %d, want 403 (fail closed unchanged)", got)
+	}
+
+	// Safe methods keep passing without any evidence.
+	if got := do(http.MethodGet, ""); got != http.StatusOK {
+		t.Errorf("GET without evidence: %d, want 200 (safe method)", got)
+	}
+}
+
+// TestCORSNeverGrantsClientIdentityHeader pins the BROWSER DEFENSE of the
+// native client seam: the CORS preflight answer must NEVER list the
+// client-identity header in Access-Control-Allow-Headers (and never use a
+// wildcard). A hostile page can only attach custom headers when the
+// preflight grants them; without the grant the browser blocks the actual
+// request, so browser-mediated requests keep the full Origin requirement
+// and the marker stays native-only by construction.
+func TestCORSNeverGrantsClientIdentityHeader(t *testing.T) {
+	server := corsTestServer(t, "http://localhost:3000")
+
+	// A trusted-origin preflight explicitly REQUESTING the marker header:
+	// the answer must keep the fixed allowlist without it.
+	r := httptest.NewRequest(http.MethodOptions, "/api/sales", nil)
+	r.Header.Set("Origin", "http://localhost:3000")
+	r.Header.Set("Access-Control-Request-Method", http.MethodPost)
+	r.Header.Set("Access-Control-Request-Headers", "content-type, x-fusionone-client")
+	w := httptest.NewRecorder()
+	server.ServeHTTP(w, r)
+
+	if got := w.Header().Get("Access-Control-Allow-Headers"); got != "Content-Type, If-None-Match" {
+		t.Errorf("Allow-Headers = %q, want the fixed allowlist without the client-identity header", got)
+	}
+	if got := w.Header().Get("Access-Control-Allow-Headers"); got == "*" {
+		t.Errorf("Allow-Headers must never be a wildcard, got %q", got)
+	}
+
+	// The actual-request path (a trusted-origin fetch a browser could
+	// construct) must not echo any permission for the marker either:
+	// permission headers are only granted on preflight answers, and the
+	// marker is never among them (asserted above).
+	r = httptest.NewRequest(http.MethodPost, "/api/sales", nil)
+	r.Header.Set("Origin", "http://localhost:3000")
+	w = httptest.NewRecorder()
+	server.ServeHTTP(w, r)
+	if got := w.Header().Get("Access-Control-Allow-Headers"); got != "" {
+		t.Errorf("actual-request Allow-Headers = %q, want none (preflight-only permission)", got)
+	}
+}

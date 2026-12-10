@@ -159,3 +159,45 @@ func TestRequestTrustedOriginAndReferer(t *testing.T) {
 		t.Error("no Origin and no Referer must fail closed")
 	}
 }
+
+func TestFirstPartyClient(t *testing.T) {
+	// The closed vocabulary: each first-party native platform passes.
+	for _, value := range []string{"android", "ios"} {
+		r := httptest.NewRequest("POST", "/api/auth/login", nil)
+		r.Header.Set(ClientIdentityHeader, value)
+		if !FirstPartyClient(r) {
+			t.Errorf("FirstPartyClient with %q: false, want true (first-party native platform)", value)
+		}
+	}
+
+	// Unknown values are NOT first-party native clients — the vocabulary is
+	// closed (an attacker-chosen or future value must not ride the seam
+	// until this repository deliberately admits it).
+	for _, value := range []string{"web", "browser", "android-native", "Android", "ANDROID", "native", "electron", "curl", "x"} {
+		r := httptest.NewRequest("POST", "/api/auth/login", nil)
+		r.Header.Set(ClientIdentityHeader, value)
+		if FirstPartyClient(r) {
+			t.Errorf("FirstPartyClient with %q: true, want false (outside the closed vocabulary)", value)
+		}
+	}
+
+	// Absent header: not a native client (browsers and plain HTTP clients
+	// send nothing here — the origin/referer routes are their only paths).
+	r := httptest.NewRequest("POST", "/api/auth/login", nil)
+	if FirstPartyClient(r) {
+		t.Error("FirstPartyClient without the header: true, want false")
+	}
+
+	// Empty value: same as absent.
+	r = httptest.NewRequest("POST", "/api/auth/login", nil)
+	r.Header.Set(ClientIdentityHeader, "")
+	if FirstPartyClient(r) {
+		t.Error("FirstPartyClient with an empty value: true, want false")
+	}
+
+	// The canonical header name is part of the wire contract shared with
+	// the React Native transport (mobile/src/platform/api/client.ts).
+	if ClientIdentityHeader != "X-FusionOne-Client" {
+		t.Errorf("ClientIdentityHeader = %q, want X-FusionOne-Client", ClientIdentityHeader)
+	}
+}

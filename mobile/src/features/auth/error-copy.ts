@@ -11,6 +11,7 @@
  * the mobile application flows through here.
  */
 import { ApiError } from '@/platform/api/client'
+import { apiErrorDiagnostics } from '@fusion-one/core'
 
 /** Deliberate product copy for a stable backend code. */
 const CODE_COPY: Record<string, string> = {
@@ -33,6 +34,8 @@ const CODE_COPY: Record<string, string> = {
   SESSION_NOT_FOUND: 'That session no longer exists.',
   PASSWORD_ALREADY_SET: 'A password already exists. Use reset password instead.',
   API_REQUEST_INVALID: 'Please check your details and try again.',
+  CSRF_ORIGIN_REJECTED:
+    'The server blocked this request as a security check. This app and the server may need matching updates — please try again after updating FUSION ONE.',
 }
 
 /** Human copy for any error: the deliberate mapping when the backend code
@@ -44,4 +47,18 @@ export function authErrorCopy(err: unknown): string {
     if (copy) return copy
   }
   return 'Something went wrong. Please try again.'
+}
+
+/**
+ * The SAFE diagnostic line for a failed authentication request (null when
+ * the failure is not a classified ApiError): the shared core's
+ * safe-fields-only contract — HTTP status · stable code · request id.
+ * Deliberately carries NOTHING about the request itself (no passwords,
+ * OTPs, cookies, tokens, bodies or identifiers); the request id is the
+ * server's own support-correlation key, returned in every error envelope
+ * and exposed to clients by design. Screens surface it as a small muted
+ * line BESIDE the deliberate copy so a failure can be reported precisely.
+ */
+export function authErrorDiagnostics(err: unknown): string | null {
+  return apiErrorDiagnostics(err)
 }

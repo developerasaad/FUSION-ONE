@@ -317,7 +317,7 @@ Production environment settings:
 | `FUSIONONE_HTTP_HOST` | `127.0.0.1` |
 | `FUSIONONE_HTTP_PORT` | `6547` |
 | `FUSIONONE_LOG_LEVEL` | `info` recommended |
-| `FUSIONONE_ALLOWED_ORIGINS` | Exact trusted client origins; no wildcards |
+| `FUSIONONE_ALLOWED_ORIGINS` | Exact trusted BROWSER/Tauri client origins; no wildcards. The first-party ANDROID/iOS apps do NOT need an entry: the native transports identify themselves on the `X-FusionOne-Client` header (a closed `android`/`ios` vocabulary the server accepts on unsafe methods and never grants to browsers — see server/internal/platform/origin). Adding the API's own origin for a native client is WRONG (the previous, retired seam). |
 | `FUSIONONE_APP_ORIGIN` | Canonical frontend origin, if explicitly set; must be trusted |
 | `FUSIONONE_COOKIE_SAMESITE` | Match actual client topology; `lax` for same-site production domains |
 | `SUPABASE_DB_URL` | Least-privileged runtime PostgreSQL role, TLS required |

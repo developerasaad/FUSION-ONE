@@ -31,6 +31,8 @@ const CODE_COPY: Record<string, string> = {
   SESSION_NOT_FOUND: 'That session no longer exists.',
   PASSWORD_ALREADY_SET: 'A password already exists. Use reset password instead.',
   API_REQUEST_INVALID: 'Please check your details and try again.',
+  CSRF_ORIGIN_REJECTED:
+    'The server blocked this request as a security check. This app and the server may need matching updates — please try again after updating FUSION ONE.',
 }
 
 /** Human copy for any error: the deliberate mapping when the backend code

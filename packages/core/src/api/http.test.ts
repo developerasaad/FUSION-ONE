@@ -14,6 +14,7 @@ import {
   DEFAULT_UPLOAD_TIMEOUT_MS,
   DEFAULT_WRITE_TIMEOUT_MS,
   SESSION_EXPIRED_EVENT,
+  apiErrorDiagnostics,
   defaultFetchTimeoutMs,
   filenameFromDisposition,
   parseApiError,
@@ -125,5 +126,50 @@ describe('filenameFromDisposition — Content-Disposition contract', () => {
     expect(filenameFromDisposition(null)).toBeNull()
     expect(filenameFromDisposition('inline')).toBeNull()
     expect(filenameFromDisposition('attachment; size=12')).toBeNull()
+  })
+})
+
+describe('apiErrorDiagnostics — the safe diagnostic line', () => {
+  it('formats exactly the safe fields: status, code, requestId', () => {
+    const err = parseApiError({
+      status: 403,
+      statusText: 'Forbidden',
+      requestId: null,
+      body: {
+        error: {
+          code: 'CSRF_ORIGIN_REJECTED',
+          message: 'Request blocked: the request did not originate from the application.',
+          requestId: 'req_7628dc122d3a9515',
+        },
+      },
+    })
+    expect(apiErrorDiagnostics(err)).toBe('HTTP 403 · CSRF_ORIGIN_REJECTED · req_7628dc122d3a9515')
+  })
+
+  it('omits the requestId segment when the server did not provide one', () => {
+    const err = new ApiError('The server returned HTTP 502', 'API_ERROR', 502, null)
+    expect(apiErrorDiagnostics(err)).toBe('HTTP 502 · API_ERROR')
+  })
+
+  it('returns null for non-ApiError failures — diagnostics are never invented', () => {
+    expect(apiErrorDiagnostics(new Error('network request failed'))).toBeNull()
+    expect(apiErrorDiagnostics('HTTP 500')).toBeNull()
+    expect(apiErrorDiagnostics(undefined)).toBeNull()
+  })
+
+  it('never carries request material: the line is built only from classified safe fields', () => {
+    const err = parseApiError({
+      status: 401,
+      statusText: 'Unauthorized',
+      requestId: 'req-9',
+      body: { error: { code: 'API_AUTH_REQUIRED', message: 'Sign in to continue.' } },
+    })
+    const line = apiErrorDiagnostics(err) ?? ''
+    expect(line).not.toContain('password')
+    expect(line).not.toContain('cookie')
+    expect(line).not.toContain('Authorization')
+    expect(line).toContain('HTTP 401')
+    expect(line).toContain('API_AUTH_REQUIRED')
+    expect(line).toContain('req-9')
   })
 })

@@ -91,6 +91,29 @@ export function parseApiError(input: ApiErrorResponseInput): ApiError {
 }
 
 /**
+ * The safe diagnostic line for a failed request: the ONLY fields
+ * deliberately safe for user-visible support correlation — the HTTP
+ * status, the stable machine error code, and the server's request id
+ * (designed to be shared; the backend exposes it to clients and includes
+ * it in every error envelope and its own logs). NEVER anything about the
+ * request itself: no passwords, no OTPs, no cookies or session
+ * credentials, no authorization tokens, no request bodies, no URLs with
+ * query parameters, no user identifiers.
+ *
+ * Returns null when the failure is not a classified ApiError (a network
+ * throw, a programming error) — no diagnostics are invented. Each
+ * application target decides where (and whether) to surface the line;
+ * passing it alongside an operation label is the supported pattern
+ * (e.g. `Sign in failed · HTTP 403 · CSRF_ORIGIN_REJECTED · req_...`).
+ */
+export function apiErrorDiagnostics(err: unknown): string | null {
+  if (!(err instanceof ApiError)) return null
+  const parts: string[] = [`HTTP ${err.status}`, err.code]
+  if (err.requestId) parts.push(err.requestId)
+  return parts.join(' · ')
+}
+
+/**
  * Per-call request options for one authenticated API operation. The
  * timeout bound combines with the caller's abort signal at the transport
  * layer; the DEFAULTS below are the product contract.

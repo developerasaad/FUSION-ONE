@@ -200,17 +200,26 @@ NONE OPEN for the release. Historical/residual notes:
   restored; the baseline intact — no reseed needed). The DB-backed
   suites then ran GREEN against it.
 - RELEASE REQUIREMENTS (operator actions, recorded before the tag):
-  1. PRODUCTION FUSIONONE_ALLOWED_ORIGINS must include the API origin
-     `https://fusionone-backend.fusiongadgets.in` — the native client
-     declares this origin on unsafe requests (the CSRF seam); without
-     it the native app cannot authenticate in production.
+  1. THE NATIVE LOGIN CORRECTION (2026-12-10): the corrected backend
+     binary MUST be deployed before the corrected Android APK can
+     authenticate — the native transport now identifies itself on the
+     X-FusionOne-Client header (the first-party seam; see the journal
+     entry below) and the deployed binary predates it. NO origin
+     configuration change is needed or wanted: the earlier requirement
+     to add the API origin `https://fusionone-backend.fusiongadgets.in`
+     to FUSIONONE_ALLOWED_ORIGINS is RETIRED (the declared-Origin seam
+     it belonged to is the mechanism this correction replaced);
+     FUSIONONE_ALLOWED_ORIGINS stays the browser/Tauri authority
+     exactly as configured.
   2. The Android PRODUCTION signing requires the operator's release
      keystore (never in this repository; the CI keystore is a documented
      throwaway). The release-prep provides the signing-parameterized
      workflow; the operator sets the repository secrets and runs it.
-  3. The authenticated mobile flows on a physical device (the smoke
-     proves the unauthenticated lifecycle + login rendering; the
-     operator's device walkthrough is the final acceptance step).
+  3. The operator's MANUAL authentication acceptance on a physical
+     device (login, real email OTP, protected navigation, a mutation,
+     restart persistence, logout) is the FINAL release gate — the smoke
+     proves only the unauthenticated lifecycle; the v2.1.0 tag and the
+     stable release wait for it.
 - Environmental (historical): the Supabase session-pooler idle-severing
   (mitigated by the bounded pool parameters in server/.env; the auth
   suite is green with them). The identityOverride retire-effect race
@@ -2952,3 +2961,210 @@ path → invariants re-verified.
   mobile/** + packages/** changes, the script is scripts/**). When all
   are green at this revision, the annotated tag v2.1.0 follows, and the
   tag-driven release workflows publish.
+
+### 2026-12-10 — THE NATIVE LOGIN FAILURE: root cause established from live evidence; the authentication transport corrected at the CSRF seam (the first-party client identity); diagnostics + regression gates; artifacts prepared for the operator's manual acceptance
+
+#### Status
+CORRECTION COMPLETE AND LOCALLY VERIFIED — one remote verification set
+triggered by the delivery push below; the operator's MANUAL login
+acceptance is the release gate (no automated login exists or is added).
+
+#### Session start reconciliation (actual evidence, not assumption)
+- Working tree CLEAN at `c9b4eff` (the v2.1.0 release-prep commit);
+  `origin/main` HEAD = `c9b4eff` — local and remote identical.
+- ALL FOUR workflows at `c9b4eff` COMPLETE AND GREEN: Web CI #28, Server
+  CI #20, Android CI #11, AND Android Startup Smoke #8 — the previous
+  session's final state reconciled exactly (smoke #8: install, cold
+  launch, splash dismissal, login rendering, no fatal exceptions, offline
+  recovery, network restoration, warm restart — all green on the
+  emulator with the release-prep revision).
+- The supplied `fusionone-login-failure-diagnosis.md` report is NOT
+  present in this sandbox (no upload artifact); its recorded findings
+  (HTTP 403 CSRF_ORIGIN_REJECTED; the native transport sends no Origin;
+  device connectivity/DNS/TLS functional; production reachable; the
+  generic login error display; the OTP/upload/mutation blast radius)
+  were taken from the mandate and RE-ESTABLISHED INDEPENDENTLY from the
+  tree + live probes below — nothing was relied on that this sandbox
+  could not verify.
+
+#### The operator's device evidence and the actual root cause
+The operator installed the CI's standalone APK (launch + login render
+verified by smoke #7/#8), attempted to sign in, and received the generic
+failure. Established from LIVE PRODUCTION PROBES (empty bodies, no
+credentials — transport-gate diagnostics only, no login automation):
+- The production backend is ALIVE and matches the repository gate
+  exactly (`/health/live` + `/health/ready` contract byte-comparable;
+  POST with a trusted origin reaches validation with 400
+  API_REQUEST_INVALID).
+- Production CORS preflight discovery: the trusted-origin set answered
+  by the deployed backend is EXACTLY {http://localhost:3000,
+  http://tauri.localhost} — probed across the API origin, the public web
+  origins, both Tauri schemes, and a control evil origin (untrusted
+  origins receive no CORS echo).
+- POST /api/auth/login with NO Origin → **403 CSRF_ORIGIN_REJECTED**
+  (the fail-closed gate is active).
+- POST with the C-1 declared origin
+  (`Origin: https://fusionone-backend.fusiongadgets.in` — exactly what
+  every CI-built APK attaches, EXPO_PUBLIC_API_BASE_URL) → **403
+  CSRF_ORIGIN_REJECTED**: production does NOT trust the API origin.
+- ROOT CAUSE: the prior session's C-1 seam (the native transport
+  declaring the API origin, requiring the operator to register that
+  origin in every environment's FUSIONONE_ALLOWED_ORIGINS in lockstep
+  with the API base) was implemented correctly but the production
+  configuration line was never added — recorded then as release
+  requirement #2. The operator's test hit exactly that coupling: a
+  correctly built app rejected by a correctly configured-for-browsers
+  backend. The failure extends to EVERY unsafe method (OTP
+  verify/resend, all mutations, uploads, logout) — the login is merely
+  the first one reached.
+- The missing error mapping made it undiagnosable in the field:
+  CSRF_ORIGIN_REJECTED had NO deliberate copy on either target — the
+  login form showed the generic "Something went wrong. Please try
+  again." (the diagnosis report's exact observation).
+
+#### The architectural correction (the four-lens evaluation, then the decision)
+OpenCode's custom-header proposal was evaluated against the browser
+threat model, CORS preflight enforcement, cookie semantics and the
+native session transport — and ADOPTED, replacing the declared-Origin
+seam:
+1. BROWSER THREAT MODEL: the unsafe-method Origin check exists to stop
+   hostile SITES driving the user's BROWSER (ambient cookie authority).
+   A native app is not a browser-mediated requester; for non-browser
+   clients the Origin header carries no evidence (any HTTP client can
+   set any value) and such clients hold none of the user's browser
+   cookies — CSRF does not apply to them. The declared-Origin seam
+   provided zero security while demanding per-environment allowlist
+   lockstep with the API base: the exact fragility that produced this
+   failure.
+2. CORS PREFLIGHT ENFORCEMENT: a page may only attach non-safelisted
+   headers when the server's preflight answer lists them (or "*"). This
+   API's preflight allowlist is exactly "Content-Type, If-None-Match" —
+   now PINNED by regression test — so a hostile site cannot construct a
+   request carrying the marker ("no-cors" forbids custom headers
+   entirely). Browser-mediated requests keep the FULL Origin requirement.
+3. COOKIE SEMANTICS: the marker is NOT a credential and NOT proof of
+   authentication — the HttpOnly opaque server-owned fusion_session
+   cookie remains the ONLY authentication; session validation, expiry,
+   revocation and every permission gate run after and independently
+   (pinned by an integration regression: marker + no session → 401
+   API_AUTH_REQUIRED, never acceptance).
+4. NATIVE SESSION TRANSPORT: the marker is attached in the ONE mobile
+   transport adapter on every unsafe method — login, OTP
+   verification/resend, every authenticated mutation, uploads,
+   password/email management and logout all ride the same seam by
+   construction (grep-audited: zero raw-fetch bypasses in mobile/src).
+
+#### Changes completed
+- server/internal/platform/origin/origin.go: `ClientIdentityHeader`
+  ("X-FusionOne-Client") + the CLOSED first-party vocabulary
+  {"android","ios"} + `FirstPartyClient(r)` — the full four-lens
+  security analysis recorded on the declaration.
+- server/internal/platform/httpapi/origin.go: the central unsafe-method
+  gate accepts EITHER a trusted browser/Tauri Origin/Referer OR the
+  first-party native marker; fail-closed for everything else — one
+  middleware change covers EVERY domain (all 14 route registrations pass
+  through it).
+- mobile/src/platform/api/client.ts: the native-only
+  `X-FusionOne-Client: <Platform.OS>` header on every unsafe method
+  (apiFetch + apiUpload), replacing the declared-Origin seam; the Expo
+  web target never sends it (browser CORS + Origin enforcement
+  unchanged); the doc comment records the corrected contract.
+- packages/core api/http.ts: `apiErrorDiagnostics(err)` — the ONE
+  safe-fields-only diagnostic line (HTTP status · stable code · request
+  id; NEVER request material: no passwords, OTPs, cookies, tokens,
+  bodies or identifiers).
+- mobile/src/features/auth/error-copy.ts: CSRF_ORIGIN_REJECTED gains
+  deliberate product copy ("The server blocked this request as a
+  security check. This app and the server may need matching updates —
+  please try again after updating FUSION ONE.") + the diagnostics
+  binding; the login and OTP screens render the muted safe diagnostic
+  line beside the deliberate copy (cleared with the copy on every new
+  attempt). The web errorCopy gains the same CSRF mapping (copy parity).
+- INFRASTRUCTURE.md: the FUSIONONE_ALLOWED_ORIGINS row now documents
+  the native seam explicitly (browser/Tauri origins only; the
+  API-origin entry for native clients is the RETIRED, WRONG pattern).
+- NO production configuration, deployment, Tauri-origin, development
+  origin, CORS, session, cookie or authorization semantics were touched.
+
+#### Security regression coverage (all NEW, all passing)
+- origin package: TestFirstPartyClient — the closed vocabulary (android/
+  ios pass; web/browser/Android/native/electron/x rejected), absent and
+  empty headers, and the canonical header-name pin.
+- httpapi: TestCSRFNativeClientIdentity — every unsafe method passes
+  with the marker and NO Origin; the closed-vocabulary rejections;
+  marker + untrusted Origin composition (browsers cannot construct it);
+  no-marker/no-origin STILL 403; safe methods unchanged.
+- httpapi: TestCORSNeverGrantsClientIdentityHeader — a trusted-origin
+  preflight explicitly REQUESTING x-fusionone-client is answered with
+  the fixed allowlist WITHOUT it and never a wildcard (THE browser
+  defense pin); the actual-request path grants no permission headers.
+- authentication (integration, real router + real session service +
+  TEST DB): TestHTTPNativeClientIdentityIsNotAuthentication — the
+  marker passes the gate AND authorization still demands a session
+  (401 API_AUTH_REQUIRED, not 403, never acceptance); the same endpoint
+  without marker or origin still fails closed 403; the native login
+  request with an empty body reaches VALIDATION (400
+  API_REQUEST_INVALID — the pre-fix production 403 path, now passing).
+
+#### Local verification (all executed this session)
+- Go: gofmt clean; go mod verify OK; build + vet clean; origin +
+  httpapi packages PASS; the new authentication integration regression
+  PASS against the live TEST DB (1.9s).
+- LIVE TRANSPORT-GATE PROBES against the corrected binary booted on
+  :3001 (server/.env with NO native-origin entries — the correction
+  needs ZERO origin configuration):
+  1. POST login, marker=android, no Origin → 400 API_REQUEST_INVALID
+     (THE CORRECTION — previously 403).
+  2. POST login, no marker, no Origin → 403 CSRF_ORIGIN_REJECTED
+     (fail-closed unchanged).
+  3. POST login, marker + untrusted Origin → 400 (composition safe).
+  4. POST login, marker=web → 403 (closed vocabulary).
+  5. POST login, trusted browser Origin → 400 (browser path
+     unchanged).
+  6. Trusted-origin preflight requesting x-fusionone-client → NOT
+     granted (Allow-Headers stays "Content-Type, If-None-Match").
+- TypeScript: typecheck web + core + mobile → 0 errors; test:core 23
+  files / 319 PASS (4 new diagnostics tests); test:web 58 files / 550
+  PASS unchanged (incl. the web transport's client.test.ts — browser
+  behavior untouched); lint:web 0 errors / 31 pre-existing warnings
+  (the recorded baseline); the Expo web export PASS (the marker branch
+  compiles on every route).
+
+#### Browser + Tauri compatibility (explicitly verified)
+The web transport is UNTOUCHED (the 550-test suite incl. its transport
+tests green); browsers keep the full Origin/CORS contract; Tauri's
+WebView2 origin (http://tauri.localhost — probed TRUSTED on production)
+is untouched and needs no change; no legitimate Tauri or development
+origin was removed anywhere.
+
+#### The corrected artifacts for the operator's MANUAL test (§6 of the mandate)
+- The corrected APK REQUIRES the updated backend binary: the deployed
+  production binary predates the marker and would keep rejecting the
+  native transport with 403. Config-only CANNOT fix it (probed: the API
+  origin is not trusted there, and adding it is the retired pattern).
+- Backend: `scripts/build-linux-amd64.sh` from THIS verified revision →
+  dist/backend/fusionone-linux-amd64 + .sha256 (the production-class
+  Linux artifact; both checksum-verified and copied to the sandbox
+  delivery directory).
+- APK: the Android CI run at THIS revision uploads the standalone
+  release-variant APK (embedded Hermes bundle asserted, arm64-v8a,
+  CI-debug-signed for installation) as the workflow artifact
+  `fusion-one-android-apk` — the exact artifact class the operator
+  installs; download location recorded in the next entry with the run
+  link.
+- Both artifacts originate from the SAME verified source revision.
+- MANUAL VERIFICATION INSTRUCTIONS (handed to the operator, not
+  automated): deploy the updated backend binary (same env, no
+  origin-config change needed) → install the corrected APK → sign in
+  with real credentials → receive the real email OTP → verify → confirm
+  the authenticated workspace loads → exercise a protected mutation →
+  restart the app and confirm session persistence → sign out. THE
+  v2.1.0 TAG AND THE STABLE RELEASE REMAIN GATED ON THIS ACCEPTANCE.
+
+#### Delivery
+- Commit immediately after this entry (server + mobile + core + web +
+  docs in ONE coherent verified batch); the push auto-triggers Web CI +
+  Server CI + Android CI + the Android Startup Smoke — each EXACTLY ONE
+  run at the new revision (every path filter legitimately matches; the
+  queue was inspected: zero queued/running runs at push time — all four
+  c9b4eff runs completed). Results recorded in the next entry.

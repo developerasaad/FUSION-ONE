@@ -28,7 +28,7 @@
 
 import { Platform } from 'react-native'
 
-import { API_BASE, apiUrl } from './config'
+import { apiUrl } from './config'
 import { publishEvent } from '../events'
 import type { ApiFetchOptions } from '@fusion-one/core'
 import {
@@ -56,44 +56,53 @@ function publishSessionExpired(): void {
 }
 
 /**
- * THE NATIVE CLIENT'S DECLARED ORIGIN (the CSRF seam the independent
- * security review's C-1 correction):
+ * THE FIRST-PARTY NATIVE CLIENT IDENTITY (the corrected CSRF seam — the
+ * 2026-12-10 native login-failure correction):
  *
  * React Native's fetch is NOT a browser — on Android/iOS it sends
  * neither `Origin` nor `Referer`, and the server's fail-closed
- * unsafe-method Origin check would reject EVERY mutating request
- * (403 CSRF_ORIGIN_REJECTED — live-verified against the production
- * backend) before authentication even runs. A native application is
- * not a browser-mediated requester (CSRF is a browser attack class;
- * the check exists to stop hostile SITES driving the user's browser),
- * so the native transport DECLARES its origin explicitly on every
- * unsafe method: the API's own origin, derived from the ONE resolved
- * API base — never a second, drifting configuration source. The
- * SERVER stays authoritative: this declared origin is only ever
- * accepted when the operator registers it in FUSIONONE_ALLOWED_ORIGINS
- * (the deployment requirement recorded with this change) — an
- * undeclared/unknown origin is rejected exactly as before, and the
- * browser targets are untouched (their Origin is browser-enforced
- * and cannot be scripted — this header is native-only, never set on
- * the web target).
+ * unsafe-method Origin check rejected EVERY mutating request
+ * (403 CSRF_ORIGIN_REJECTED — the operator's live device evidence)
+ * before authentication even ran. The earlier seam (declaring the API
+ * origin and requiring the operator to register it in
+ * FUSIONONE_ALLOWED_ORIGINS) provided no security for a non-browser
+ * client while coupling every environment's origin configuration to
+ * the API base in lockstep — the exact fragility that produced the
+ * login failure on a correctly built app.
+ *
+ * The CORRECT contract: this transport identifies itself as the
+ * FIRST-PARTY NATIVE client on the canonical `X-FusionOne-Client`
+ * header (the platform identifier), and the server accepts exactly that
+ * closed vocabulary on unsafe methods — NEVER granting it to browsers:
+ * a page can only attach custom headers when the server's CORS
+ * preflight answer lists them, and this API's preflight allowlist is
+ * exactly "Content-Type, If-None-Match" (pinned by server regression
+ * tests), so hostile sites cannot construct a request that carries it.
+ * Browser-mediated requests keep the FULL Origin requirement.
+ *
+ * This header is NOT a credential and NOT proof of authentication: the
+ * HttpOnly opaque server-owned session cookie remains the ONLY
+ * authentication, and the server still enforces every session,
+ * expiry, revocation and permission gate after the CSRF check. It is
+ * attached HERE, in the ONE transport adapter, on every unsafe method
+ * — so login, OTP verification and resend, every authenticated
+ * mutation, uploads, password and email management, and logout all
+ * ride the same seam by construction (no per-screen wiring exists).
+ * The Expo WEB target never sends it (a browser's Origin is
+ * browser-enforced and subject to CORS exactly as before).
  */
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
-const NATIVE_REQUEST_ORIGIN = (() => {
-  if (!API_BASE) return null
-  try {
-    return new URL(API_BASE.base).origin
-  } catch {
-    return null
-  }
-})()
+/** The closed native-platform vocabulary the server accepts
+ * (server/internal/platform/origin — FirstPartyClient). */
+const NATIVE_CLIENT_PLATFORMS = new Set(['android', 'ios'])
 
-/** The native-only Origin declaration for unsafe methods (empty on web). */
-function nativeOriginHeaders(method: string): Record<string, string> {
-  if (Platform.OS === 'web') return {}
+/** The first-party native client identity for unsafe methods (empty on
+ * web and on safe methods). */
+function nativeClientHeaders(method: string): Record<string, string> {
+  if (!NATIVE_CLIENT_PLATFORMS.has(Platform.OS)) return {}
   if (!UNSAFE_METHODS.has(method.toUpperCase())) return {}
-  if (!NATIVE_REQUEST_ORIGIN) return {}
-  return { Origin: NATIVE_REQUEST_ORIGIN }
+  return { 'X-FusionOne-Client': Platform.OS }
 }
 
 /**
@@ -175,7 +184,7 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
       credentials: 'include',
       headers: {
         Accept: 'application/json',
-        ...nativeOriginHeaders(method),
+        ...nativeClientHeaders(method),
         ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       },
       ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
@@ -230,7 +239,7 @@ export async function apiUpload<T>(
     res = await fetch(apiUrl(path), {
       method: 'POST',
       credentials: 'include',
-      headers: { Accept: 'application/json', ...nativeOriginHeaders('POST') },
+      headers: { Accept: 'application/json', ...nativeClientHeaders('POST') },
       body: form,
       signal: bound.signal,
     })

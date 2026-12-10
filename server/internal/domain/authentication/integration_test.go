@@ -617,3 +617,72 @@ func mustTrusted(t *testing.T, origins string) *origin.TrustedOrigins {
 	}
 	return trusted
 }
+
+// TestHTTPNativeClientIdentityIsNotAuthentication is the native-transport
+// seam regression of the 2026-12-10 login-failure correction: the
+// first-party client marker (X-FusionOne-Client) passes the unsafe-method
+// CSRF gate WITHOUT any Origin/Referer header — and proves, on the real
+// router with the real session service, that the marker is NOT
+// authentication: authorization still rejects the request without a
+// valid session (401 API_AUTH_REQUIRED), never a silent acceptance.
+// Requests with neither marker nor trusted origin still fail closed 403
+// CSRF_ORIGIN_REJECTED (the browser gate unchanged).
+func TestHTTPNativeClientIdentityIsNotAuthentication(t *testing.T) {
+	pool := connectPool(t)
+
+	sessions := authorization.NewSessionService(pool.Pool)
+	service := NewService(pool, sessions, []byte("test-otp-hmac-key-32-bytes-long!xy"),
+		NewDevCaptureDelivery(func(format string, args ...any) {}), nil, nil)
+	handler := NewHandler(service, CookieConfigFor(false, "lax"))
+	router := httpapi.NewRouter()
+	originCheck := httpapi.OriginValidation(mustTrusted(t, "http://localhost:3000"))
+	requireSession := authorization.RequireSession(sessions)
+	optionalSession := authorization.OptionalSession(sessions)
+	handler.RegisterRoutes(router, requireSession, optionalSession, originCheck, false)
+
+	// 1. The marker passes the CSRF gate and authorization still
+	//    demands a real session: 401 API_AUTH_REQUIRED (not 403, not
+	//    acceptance).
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/password/change",
+		strings.NewReader(`{"currentPassword":"x","newPassword":"y"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(origin.ClientIdentityHeader, "android")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("marker without a session: %d %s, want 401 (the marker is not authentication)", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "API_AUTH_REQUIRED") {
+		t.Fatalf("marker without a session: body %s, want the API_AUTH_REQUIRED envelope", rec.Body.String())
+	}
+
+	// 2. The same endpoint with neither marker nor Origin: fail closed
+	//    exactly as before (the browser gate must not weaken).
+	req = httptest.NewRequest(http.MethodPost, "/api/auth/password/change",
+		strings.NewReader(`{"currentPassword":"x","newPassword":"y"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("no marker, no Origin: %d %s, want 403 CSRF_ORIGIN_REJECTED", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "CSRF_ORIGIN_REJECTED") {
+		t.Fatalf("no marker, no Origin: body %s, want the CSRF_ORIGIN_REJECTED envelope", rec.Body.String())
+	}
+
+	// 3. The pre-fix production failure path, now passing the gate: the
+	//    native login request reaches VALIDATION (400 API_REQUEST_INVALID
+	//    for an empty body — the same answer production gives a trusted
+	//    Tauri request), never the CSRF 403 the operator's device hit.
+	req = httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(origin.ClientIdentityHeader, "android")
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("native login with an empty body: %d %s, want 400 (gate passed, validation ran)", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "API_REQUEST_INVALID") {
+		t.Fatalf("native login with an empty body: body %s, want the API_REQUEST_INVALID envelope", rec.Body.String())
+	}
+}
