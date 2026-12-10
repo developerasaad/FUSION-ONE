@@ -3776,3 +3776,69 @@ retrieved, no accounts touched by this session)
   Android run is the CRITICAL native gate: it compiles the five new native
   modules through prebuild+gradle and runs the KVM emulator startup smoke.
   Results recorded below.
+
+### 2026-12-11 — THE INTEGRATED REMOTE VERIFICATION COMPLETE: Android #48631263042 and Desktop #48631270555 GREEN (test=true, publish=false); the new native stack compiled, the emulator startup smoke passed, the artifacts checksum-verified
+
+#### Android #48631263042 (the native document batch's CRITICAL gate) — GREEN
+- verify-mobile SUCCESS at the resolved `09d75db` (the reference-resolution
+  contract resolved the LIVE main head — the dispatch preceded the final
+  MoneyText push by minutes, so the run verified the COMPLETE integrated
+  update: all four batches): mobile typecheck (the full native document
+  code + the shell/chart/typography corrections), the shared-core
+  contract suite, the Expo production web export.
+- native-startup-smoke SUCCESS on the KVM x86_64 emulator: install → cold
+  launch → splash dismissal → login surface rendered → NO fatal native or
+  JavaScript startup exceptions → offline recovery → warm restart — with
+  the FIVE new native modules compiled in (expo-file-system's new
+  File/Directory API stack, expo-sharing, expo-print, react-native-pdf
+  7.0.5 + pdfiumandroid, react-native-blob-util 1.2.0). The evidence
+  artifact (login/offline/recovered screenshots + logcat) is retained.
+- build-android-standalone SUCCESS: `FUSION-ONE-build-09d75db-android-arm64.apk`
+  (43,227,113 bytes) + `.sha256` — verified locally: a valid Android
+  package (APK, gradle app-metadata), 1,232 entries, the arm64-v8a
+  native set PRESENT INCLUDING libpdfium.so + libpdfiumandroid.so (the
+  PDF renderer compiled), the embedded Hermes bundle asserted, and the
+  SHA-256 companion verified OK (7cc9fd97…). react-native-blob-util 1.2.0
+  ships NO .so by design (a pure-Kotlin module — its classes live in the
+  dex; its absence from lib/ is expected, confirmed from its package
+  layout).
+- The startup smoke validates the unauthenticated lifecycle only (the
+  mandate's honesty boundary): the authenticated document actions (the
+  PDF viewer, Save As, Share, Print) remain the operator's device
+  acceptance — nothing in these runs logs in or touches accounts.
+
+#### Desktop #48631270555 — GREEN at the resolved `a584047`
+- verify-frontend SUCCESS (web typecheck, lint, the complete Vitest suite
+  — 550 tests including the corrected dashboard contract — the shared-core
+  contract tests) + build-windows-x64 SUCCESS:
+  `FUSION-ONE-build-a584047-windows-x64-setup.exe` (3,659,890 bytes) +
+  `.sha256` — verified locally (8eec54fc…).
+- The Windows artifact's web+core revision (a584047) is byte-identical
+  in content to 09d75db (the intervening commit is mobile-only — the
+  MoneyText component; the mobile changes are verified by the Android
+  run's own gate). No duplicate desktop dispatch for the same web
+  content — the no-duplicate-build discipline.
+
+#### Publication gating + no-trigger facts (verified from the live runs)
+- publish=false everywhere: every publication step (the tag fetch, the
+  release checkout verification, the Android signing gate, the publish)
+  SKIPPED in both runs; nothing published, no release created, no tag
+  pushed, nothing deployed. The newest release remains v2.0.13.
+- Both runs are workflow_dispatch; the pushes of the batches triggered
+  NOTHING (no push/tag triggers exist in fact).
+- No duplicate builds: exactly ONE verification set after the integrated
+  push (Android + Desktop; Server NOT dispatched — no backend change in
+  any batch, and no backend artifact is required by the mandate for a
+  frontend/mobile-only update).
+
+#### Session state / handover
+- main == origin/main at 09d75db, clean tree, commits authored exclusively
+  as developerasaad <developer.asaad@gmail.com>, no force-push, no
+  history rewrite, no AI co-author attribution.
+- The archive is refreshed at the session head into /home/sync/repo.tar
+  (the boot-restored slot, outside the repository root).
+- Remaining operator-owned: the authenticated device acceptance of the
+  native document actions (viewer, Save As, Share, Print), the physical
+  refresh-rate feel, and the v2.1.0 coordinated release (the stable
+  publication gate — an existing version tag + the operator's Android
+  release-keystore secrets).
