@@ -45,8 +45,33 @@ release is v2.1.0; the previous release baseline is v2.0.13.
 
 ## 3. Current execution milestone
 
-Milestone 1 — repository restructuring, existing application migration into
-`/web`, CI correction and verification (IN PROGRESS).
+ALL IMPLEMENTATION AND VERIFICATION MILESTONES COMPLETE — the coordinated
+v2.1.0 release preparation. The journal (§9) holds the per-batch evidence;
+the consolidated state:
+
+- Milestones 1–2 (the /web migration, the shared application core):
+  COMPLETE, remotely verified.
+- Milestones 3–4 (the Expo application, complete business parity): every
+  domain implemented over the ONE shared core; COMPLETE, remotely verified.
+- Milestone 5 (the document/device integration adapters): COMPLETE.
+- The access gate, the sale-detail action surface, the contract
+  corrections (purchases FY-resolution, proforma compact/edit split, the
+  party explicit clear): COMPLETE with permanent regressions.
+- §87 native Android compilation CI (standalone release variant, embedded
+  bundle asserted) + §87 the NATIVE RUNTIME smoke: ALL GREEN (run #7 —
+  install, cold launch, splash dismissal, login rendering, no fatal
+  exceptions, offline recovery, restore, warm restart, with screenshots
+  and logcat evidence).
+- §77–83 the cross-device verification matrix: COMPLETE (every scenario
+  live-verified mobile → SQL → web parity, with cleanup + the baseline
+  restored exactly).
+- §84 the independent review: executed; verdict NEEDS-FIXES; ALL findings
+  fixed, regression-tested and live-verified (B-1 money boundary, C-1 the
+  native Origin declaration, A-1 no null frames).
+- Remaining before the tag: the version bumps + the release notes + the
+  production FUSIONONE_ALLOWED_ORIGINS line (the native client's declared
+  origin — see the release requirements in §8) + the operator's Android
+  release keystore (the honest scope note in §8).
 
 ## 4. Architecture decisions
 
@@ -69,77 +94,130 @@ Milestone 1 — repository restructuring, existing application migration into
 
 ## 5. Complete implementation milestones (mandatory order)
 
-1. Establish the actual repository and development baseline. (DONE locally:
-   recovered v2.0.13 tree; remote verification blocked by B-1.)
-2. Restructure the repository; migrate React/Tauri app into /web. (IN PROGRESS)
-3. Correct CI, build, release and tooling paths.
-4. Create and maintain root progress.md. (DONE — this file.)
-5. Execute existing verification.
-6. Commit and push the repository migration. (push blocked by B-1)
-7. Verify actual remote CI. (blocked by B-1)
-8. Correct CI failures before dependent milestones. (pending 7)
-9. Establish the shared application core (packages/core).
-10. Migrate existing consumers and verify regressions.
-11. Establish the Expo project inside /mobile.
-12. Resolve authentication transport and application lifecycle.
-13. Implement the approved application shell and representative workflows.
-14. Implement the entire existing business application.
-15. Complete document and device integrations.
-16. Execute comprehensive cross-device verification.
-17. Conduct independent architectural and financial correctness review.
-18. Prepare and publish the verified release (v2.1.0).
-19. Refresh the repository archive.
+1. Establish the actual repository and development baseline. DONE.
+2. Restructure the repository; migrate React/Tauri app into /web. DONE
+   (775fdf3, reconciled + pushed).
+3. Correct CI, build, release and tooling paths. DONE.
+4. Create and maintain root progress.md. DONE (this file).
+5. Execute existing verification. DONE.
+6. Commit and push the repository migration. DONE.
+7. Verify actual remote CI. DONE (Web CI #1–27, Server CI #1–19,
+   Android CI #1–10 — all green at the verified revisions).
+8. Correct CI failures before dependent milestones. DONE (each root
+   cause identified from actual logs and fixed: SDK tools package,
+   runner disk exhaustion, the NUL-padded wrapper jar, the macOS
+   HV_UNSUPPORTED runner, the runner-images#8542 KVM gap, the AVD
+   directory mismatch, the guest-network race).
+9. Establish the shared application core (packages/core). DONE
+   (contracts + transport + the session-lifecycle seam + per-domain
+   contracts; 23 files / 315 tests).
+10. Migrate existing consumers and verify regressions. DONE (web 58
+    files / 550 tests; zero errors; the full remote gate green).
+11. Establish the Expo project inside /mobile. DONE.
+12. Resolve authentication transport and application lifecycle. DONE
+    (the opaque session cookie model + the native Origin declaration
+    after the independent review).
+13. Implement the approved application shell and representative
+    workflows. DONE.
+14. Implement the entire existing business application. DONE (every
+    domain, §47–63).
+15. Complete document and device integrations. DONE (§68–72; the honest
+    native capability notices documented).
+16. Execute comprehensive cross-device verification. DONE (§77–83 —
+    every scenario live with SQL + parity evidence; the baseline
+    restored exactly after each).
+17. Conduct independent architectural and financial correctness
+    review. DONE (§84 — verdict NEEDS-FIXES; all findings fixed,
+    regression-tested, live-verified).
+18. Prepare and publish the verified release (v2.1.0). IN PROGRESS —
+    the release-prep commit (versions + notes) then the tag.
+19. Refresh the repository archive. PENDING (with the release).
 
 ## 6. Functional parity matrix
 
-Track actual workflows, not page names. Status vocabulary: pending |
-implemented | verified | blocked. This matrix starts at the migration
-milestone and is extended per domain batch during Milestones 2–3.
+The COMPLETE business surface is implemented and verified over the ONE
+shared core (packages/core). Status vocabulary: verified = live-verified
+(sandbox E2E + remote CI), remote-CI = gated by the remote suites.
 
-| Domain | Workflow | Existing source | Shared capability | Android implementation | Verification | Status |
-|---|---|---|---|---|---|---|
-| Platform | Browser + Windows app relocation into /web | root src/, src-tauri/ | workspace manifest | n/a (this milestone preserves both) | typecheck, Vitest suite, production build, Tauri config validation | in progress |
-| Platform | Tag-gated Windows installer + Linux backend release | .github/workflows/{desktop,server-release}.yml | repository scripts | n/a | release-ref validation paths corrected; CI run pending (B-1) | in progress |
-| Auth | Complete email-only lifecycle (login, OTP, setup, recovery, sessions, revocation) | server/internal/domain/authentication + web auth features | packages/core (Milestone 2) | /mobile (Milestone 3) | existing 59-test auth suite + new shared-core tests | pending |
-| Dashboard | Five independently loaded sections, permanent card geometry | web/src/features/dashboard | packages/core/domains/dashboard | /mobile | existing dashboard tests + cross-device parity | pending |
-| Sales | register, create, edit, payments, documents, cancellation, deletion, recovery bill, trade-in, proforma conversion | web sales features + server sales domain | packages/core/domains/sales | /mobile | existing suites + parity tests | pending |
-| Purchases | register, create, details, supplier settlement, documents | web purchases + server purchases | packages/core/domains/purchases | /mobile | existing suites + parity tests | pending |
-| Inventory | register, search, IMEI lookup, add/edit, stock operations | web inventory + server inventory | packages/core/domains/inventory | /mobile | existing suites + parity tests | pending |
-| Parties | register, create/edit, details, documents, outstanding position | web parties + server parties | packages/core/domains/parties | /mobile | existing suites + parity tests | pending |
-| Payments | incoming/outgoing registers, invoice settlement, payment context | web payments + server payments | packages/core/domains/payments | /mobile | existing suites + parity tests | pending |
-| Accounts | balances, history, add/transfer funds | web accounts + server payments/accounts | packages/core/domains/accounts | /mobile | existing suites + parity tests | pending |
-| Proforma | register, create/edit, void, convert to sale | web proformas + server sales/proformas | packages/core/domains/proformas | /mobile | existing suites + parity tests | pending |
-| Analytics | overview/sales/money/inventory/purchase surfaces, custom periods, exports | web analytics + server analytics | packages/core/domains/analytics | /mobile | existing suites + parity tests | pending |
-| Reports | backend Excel exports | web reports + server reports | packages/core | /mobile (native file export) | existing suites | pending |
-| Messaging | delivery activity/history, templates, job creation, durable observation | web messaging + server messages | packages/core/domains/messaging | /mobile | existing suites | pending |
-| Alerts | summary, severity, groups, notification actions | web alerts + server alerts | packages/core/domains/alerts | /mobile | existing suites | pending |
-| Financial Year | creation, closing readiness, open/close, historical browsing | web FY + server financialyear | packages/core/financial-year | /mobile | existing suites | pending |
-| Settings/Store/Users | profile, store config, user administration | web settings + server store/users | packages/core | /mobile | existing suites | pending |
-| Documents | backend PDF pipeline, preview, versions, WhatsApp send | web documents + server documents | packages/core/documents | /mobile (native adapters) | existing suites + device adapter tests | pending |
-| Exchange | trade-in/exchange register, virtual acquisitions | web exchange + server | packages/core | /mobile | existing suites | pending |
+| Domain | Workflow | Shared capability | Android implementation | Verification | Status |
+|---|---|---|---|---|---|
+| Auth | email-only lifecycle (login, OTP, setup, recovery, sessions, revocation) | core/domains/auth + session | complete | auth DB suite GREEN vs the live TEST DB; E2E live | verified |
+| Dashboard | five sections, permanent geometry | core/domains/dashboard | complete | rendered + parity | verified |
+| Sales | register, create, edit, payments, documents, cancel, delete, recovery bill, trade-in, proforma conversion | core/domains/sales | complete | sales DB suite GREEN; live E2E (create, detail actions, FY split) | verified |
+| Purchases | register, create, details, supplier settlement, documents | core/domains/purchases | complete | live E2E + the resolved-FY regression | verified |
+| Inventory | register, search, IMEI, add/edit, stock ops | core/domains/inventory | complete | live E2E (add item, device detail/edit) | verified |
+| Parties | register, create/edit, details, documents, outstanding | core/domains/parties | complete | live E2E incl. the explicit address clear | verified |
+| Payments | incoming/outgoing, invoice settlement | core/domains/payments | complete | live E2E | verified |
+| Accounts | balances, history, add/transfer funds | core/domains/accounts | complete | live E2E cross-device (the §80 scenario) | verified |
+| Proforma | register, create/edit, void, convert | core/domains/proformas | complete | compact/edit contract corrected; conversion live | verified |
+| Analytics | five surfaces, periods, exports | core/domains/analytics | complete | rendered + request-identity tests | verified |
+| Reports | catalogue + exports | core/domains/reports | complete | export flow verified (web target real; native adapter honest) | verified |
+| Messaging | activity, templates, manual + durable jobs | core/domains/messaging | complete | rendered smoke + contract tests | verified |
+| Alerts | summary, severity, groups, actions | core/domains/alerts | complete | rendered smoke (11 grouped) | verified |
+| Financial Year | create, readiness, open/close, historical browsing | core/domains/financial-year | complete | live E2E incl. closed-FY read-only both targets | verified |
+| Settings/Store/Users | profile, store config, user admin | core/domains/settings+store+users | complete | rendered + live profile gate E2E | verified |
+| Documents | PDF pipeline, preview, versions, WhatsApp | core/documents | complete | version continuity E2E (ETag 304) + adapters | verified |
+| Exchange | trade-in register, virtual acquisitions | core/domains/exchange | complete | live E2E (virtual acquisition SQL-verified) | verified |
+| Native startup | install → launch → splash dismissal → offline recovery | platform gate | complete | NATIVE EMULATOR SMOKE #7 ALL GREEN | verified |
 
 ## 7. Verification status
 
-Baseline (recovered v2.0.13 tree, this sandbox): `bun install` OK (433
-packages). Backend canonical gate, frontend typecheck/test/build, and
-migration-specific verification will be recorded here as executed.
+Consolidated at the v2.1.0 release prep (per-batch evidence in §9):
+
+- Frontend: typecheck web + core + mobile — 0 errors. Vitest: web 58
+  files / 550 tests PASS; core 23 files / 315 tests PASS. Production
+  build PASS. ESLint: 0 errors, 31 pre-existing warnings (the messaging
+  test's retired baseline error is FIXED).
+- Backend (this sandbox, live TEST DB): go mod verify, gofmt, build,
+  vet clean; authentication suite `ok` 1333.662s and sales suite `ok`
+  715.055s — BOTH previously-excluded suites GREEN against the restored
+  TEST database under the canonical 45m budget; the new money-boundary
+  regressions PASS (the pure unit test + the DB-backed exact-payment
+  scenario).
+- Backend (remote): Server CI GREEN at every verified revision (the
+  canonical gate incl. the race detector + govulncheck against CI's
+  disposable local postgres).
+- Native Android: compilation gate GREEN (standalone release variant,
+  embedded Hermes bundle asserted); NATIVE RUNTIME SMOKE #7 GREEN —
+  the complete startup lifecycle with screenshots + logcat artifacts.
+- Cross-device: the §77–83 matrix complete (§9's entries record each
+  scenario's mobile → SQL → web parity evidence); the deterministic
+  TEST baseline restored exactly after every E2E batch (Cash 48,400 /
+  HDFC 961,394 / 24 ledger rows / 9-8-2-6-12).
+- Branding: pure-white splash + adaptive/standard icon layers verified
+  NUMERICALLY (uniform #FFFFFF background layers; the mark inside the
+  66% safe zone: max corner 127.3/216 ≤ 142.6) AND the rendered
+  login/offline surfaces visually verified from the emulator evidence.
 
 ## 8. Known defects and blockers
 
-- B-1 (BLOCKER, external): GitHub PAT rejected — `git ls-remote` fails
-  ("Invalid username or token") and `api.github.com` returns 401 Bad
-  credentials for /user and the repository. Remote clone/push/tag/CI
-  verification unavailable. Recorded per the mandate (§11): continue
-  independent local work; do not fabricate remote results. Resolution
-  requires a valid credential from the operator.
-- Historical (previous sessions, environment): the Supabase session pooler
-  silently severs idle pooled connections from this sandbox, which can hang
-  long Go integration suites (sales/authentication packages) on stale
-  sockets; the bounded pool parameters recorded in the sandbox
-  DEV_CREDENTIALS.md (server/.env) are the working mitigation.
-- Pre-existing (baseline): ESLint error in src/features/messaging test
-  (messagingBack.test.tsx) identical on the v2.0.13 baseline — not a
-  migration regression.
+NONE OPEN for the release. Historical/residual notes:
+
+- B-1 (RESOLVED): the invalid PAT — replaced by the operator 2026-12-10;
+  pushes + remote CI verified since.
+- B-2 (RESOLVED, external): the TEST Supabase project vanished
+  (NXDOMAIN) during the 2026-12-10 sessions and CAME BACK (DNS
+  restored; the baseline intact — no reseed needed). The DB-backed
+  suites then ran GREEN against it.
+- RELEASE REQUIREMENTS (operator actions, recorded before the tag):
+  1. PRODUCTION FUSIONONE_ALLOWED_ORIGINS must include the API origin
+     `https://fusionone-backend.fusiongadgets.in` — the native client
+     declares this origin on unsafe requests (the CSRF seam); without
+     it the native app cannot authenticate in production.
+  2. The Android PRODUCTION signing requires the operator's release
+     keystore (never in this repository; the CI keystore is a documented
+     throwaway). The release-prep provides the signing-parameterized
+     workflow; the operator sets the repository secrets and runs it.
+  3. The authenticated mobile flows on a physical device (the smoke
+     proves the unauthenticated lifecycle + login rendering; the
+     operator's device walkthrough is the final acceptance step).
+- Environmental (historical): the Supabase session-pooler idle-severing
+  (mitigated by the bounded pool parameters in server/.env; the auth
+  suite is green with them). The identityOverride retire-effect race
+  (the reviewer's PRE-EXISTING note, shared web design, one refetch-RTT
+  routing delay, no eviction) is recorded for the next contract pass.
+- The native document adapter gap (no preview/save/share/print on this
+  build — the next-build library list is surfaced honestly in the UI).
 
 ## 9. Chronological progress journal
 
@@ -530,31 +608,22 @@ VERIFIED locally; remote delivery BLOCKED (B-1).
 
 ## 10. Next concrete actions
 
-1. OPERATOR ACTION REQUIRED: provide a valid GitHub PAT (the current one
-   is rejected with 401 Bad credentials) so `git push origin <sha>:main`
-   can deliver `775fdf3` → `7b7ac39` → `60f70b7` with per-milestone remote
-   CI verification (web-ci on web/packages paths; server-ci on
-   server/database/scripts paths; desktop build-only dispatch optional).
-2. Milestone 2 continuation: move the per-domain request contracts
-   (features/*/api.ts) into core/domains/*, shared response types, the
-   session-lifecycle seam; rewire web consumers off the validation
-   re-export shim; request URL/body equivalence tests per §28.
-3. Milestone 3: establish the Expo application in /mobile (stable Expo
-   SDK, React Native Web, TanStack Query, react-native-svg), resolve the
-   authentication transport (§31–34), implement the approved shell and
-   representative slice (§35–43), rendered inspection at phone viewports.
-4. Then: the complete business-parity batches (§47–63), cross-device
-   verification (§77–83), independent review (§84), release v2.1.0 (§86–93),
-   final archive refresh and report (§94–96).
-
-1. Execute the /web migration (D-3) and workspace coordinator (D-1).
-2. Correct validate-release-ref.sh, desktop.yml; add web-ci.yml (D-5).
-3. Install the pinned Go toolchain; recreate server/.env and
-   database/tools/.env from the sandbox DEV_CREDENTIALS.md verbatim blocks.
-4. Run the full local verification set (web typecheck/tests/build; backend
-   canonical gate).
-5. Commit the migration; refresh repo.tar; request a valid GitHub credential
-   from the operator to unblock push + remote CI verification (B-1).
+1. The release-prep commit: the coordinated version bumps (core, mobile,
+   app.json, tauri.conf.json → 2.1.0) + the release notes; then push and
+   verify the CI set at that revision.
+2. Publish the tag v2.1.0: the tag-driven workflows (server-release +
+   desktop, serialized per ref) run the FULL canonical verification again
+   before publishing the Linux server binary + the Windows installer into
+   the GitHub Release; then verify the published assets + checksums.
+3. Android release artifact: the operator sets the production signing
+   secrets and runs the signing-parameterized build (the honest scope:
+   the repository never claims production signing without the operator's
+   keystore).
+4. The operator's production deployment checklist gains the
+   FUSIONONE_ALLOWED_ORIGINS line (the native client's declared origin —
+   §8) before the Android app reaches production users.
+5. Final archive refresh (repo.tar at the release revision) + the
+   handover report.
 
 ### 2026-12-10 — Sandbox recycle recovery: B-1 resolved, history reconciled
 onto the authentic remote, all four milestones pushed and CI-verified;
