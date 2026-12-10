@@ -20,9 +20,19 @@
 # skips the call entirely when the operator secrets are absent).
 #
 # Ref policy (repository-wide, enforced together with
-# scripts/validate-release-ref.sh and release-server.sh): a release is
-# published ONLY for an existing version tag (vMAJOR.MINOR.PATCH). main,
-# branches and bare commit SHAs are refused here as well.
+# scripts/resolve-ref.sh's resolve-release gate and release-server.sh): a
+# release is published ONLY for an existing version tag
+# (vMAJOR.MINOR.PATCH). main, branches and bare commit SHAs are refused
+# here as well.
+#
+# DRAFT-STAGED COORDINATED RELEASES: a release that does not exist yet is
+# created as a DRAFT, so the server / desktop / Android publishers can
+# stage their assets into one coordinated release without prematurely
+# advertising an incomplete stable release. The operator publishes the
+# draft from the GitHub UI once every platform's assets have landed. A
+# release that already exists (draft or published) is never re-flagged:
+# only this script's own two asset names are ever replaced, and the
+# release body follows the append-only policy below.
 #
 # The release body policy matches release-server.sh exactly: never clobber
 # another workflow's body — set only when empty, else append our short
@@ -111,7 +121,7 @@ gh_find_or_create() {
     fi
     err="$(gh release view "$TAG" --repo "$REPO_SLUG" 2>&1 || true)"
     if printf '%s' "$err" | grep -qiE '404|not found'; then
-      if gh release create "$TAG" --repo "$REPO_SLUG" \
+      if gh release create "$TAG" --repo "$REPO_SLUG" --draft \
           --title "FUSION ONE $TAG" \
           --notes "$ANDROID_SECTION" \
           --target "$COMMIT_SHA" 2>"$TMP/create.err"; then
@@ -208,17 +218,17 @@ for a in d.get("assets") or []:
   esac
 }
 
-json_create_payload() { # TAG TARGET NAME BODY
+json_create_payload() { # TAG TARGET NAME BODY — DRAFT (coordinated staging)
   case "$JSON_TOOL" in
     jq)
       jq -n --arg t "$1" --arg g "$2" --arg n "$3" --arg b "$4" \
-        '{tag_name: $t, target_commitish: $g, name: $n, body: $b, draft: false, prerelease: false}'
+        '{tag_name: $t, target_commitish: $g, name: $n, body: $b, draft: true, prerelease: false}'
       ;;
     python3)
       python3 -c 'import json,sys
 print(json.dumps({"tag_name": sys.argv[1], "target_commitish": sys.argv[2],
                   "name": sys.argv[3], "body": sys.argv[4],
-                  "draft": False, "prerelease": False}))' "$1" "$2" "$3" "$4"
+                  "draft": True, "prerelease": False}))' "$1" "$2" "$3" "$4"
       ;;
   esac
 }
@@ -345,4 +355,5 @@ else
 fi
 
 echo "── published: $APK_NAME + $SHA_NAME into FUSION ONE $TAG"
+echo "── staging: newly created releases are DRAFTS — the operator publishes the complete coordinated release"
 echo "OK"

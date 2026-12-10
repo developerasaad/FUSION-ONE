@@ -601,6 +601,74 @@ Outstanding verification, not current infrastructure failures:
 
 Keep the private network architecture and dedicated service identities intact. Use `fusion-ssh` for administration and `deploy.sh` for artifact deployment. Build on the workstation or trusted CI, never expose production secrets in source control, and explicitly request restarts only when ready to activate a release. Maintain the current configuration records and encrypted recovery material after meaningful changes. No additional deployment platform is required for this single-VM architecture.
 
+## 15. Repository CI and release workflows
+
+Recorded on 11 December 2026 (the seven-workflow consolidation; see
+`progress.md` for the delivery evidence):
+
+```
+.github/workflows/
+├── server.yml    (Server CI + Server Release)
+├── desktop.yml   (Web CI + Windows installer)
+└── android.yml   (Android CI + Android Startup Smoke + Android Release)
+```
+
+All three workflows are **manual `workflow_dispatch` only** — no push or tag
+triggers exist anywhere in the repository. Each takes the same three inputs:
+
+| Input    | Type    | Default         | Meaning |
+|---|---|---|---|
+| `ref`    | string  | (empty = the branch selected for the dispatch) | The ref to build: an existing branch, tag, or commit SHA |
+| `test`   | boolean | `false` | Run the platform's verification gate before building |
+| `publish`| boolean | `false` | Publish the built artifacts into the GitHub Release of an existing version tag |
+
+| test | publish | Execution |
+|---|---|---|
+| false | false | Build only |
+| true  | false | Test and build |
+| false | true  | Build and publish |
+| true  | true  | Test, build and publish (failed tests block the build, so nothing can publish) |
+
+**Reference-resolution contract.** Every dispatch resolves its ref through
+`scripts/resolve-ref.sh` before anything is checked out or built: the ref is
+validated to EXIST on the remote (branch / tag / commit SHA), resolved to the
+immutable commit SHA, and the workflow checks out that exact revision.
+`verify-checkout` gates every build (HEAD == resolved SHA, clean tree);
+`verify-release-checkout` additionally gates publications (the tag, the
+checkout and the platform's version declarations — desktop
+`tauri.conf.json`/`Cargo.toml`/`Cargo.lock`, android `mobile/app.json` — must
+agree). A ref that does not exist fails at resolution with a precise message
+instead of inside `actions/checkout`'s fetch retries (the 10 December
+`2.1.0`/`v2.1.0` dispatch failures). `scripts/verify-release-contract.sh`
+verifies the whole gating contract in isolation — no publication is possible
+in it.
+
+**Publication discipline.** Publication is never automatic: it requires
+`publish=true`, an existing version tag (`vMAJOR.MINOR.PATCH`), a matching
+checkout, and — for Android — the operator's release keystore secrets; a
+publication request without them fails clearly. Every successful build
+uploads its artifacts and verified SHA-256 checksums to GitHub Actions
+Artifacts even when `publish=false`. Publications targeting the same release
+tag are serialized across the three workflows (queue semantics, nothing
+discarded); build-only runs always run concurrently. Newly created releases
+are **drafts** so a coordinated release is never advertised incomplete; the
+operator publishes the complete draft from the GitHub UI. Each publisher
+replaces only its own asset names and appends its release-body section once.
+
+**Canonical scripts** (`scripts/`): `resolve-ref.sh` (the reference
+contract), `android-build.sh` (the one Expo prebuild + standalone APK
+architecture; ABI- and signing-parameterized), `build-linux-amd64.sh`
+(server build + checksum), `verify-server.sh` (the server verification
+gate), `ci-bootstrap-db.sh` (the CI database), `stage-artifacts.sh`
+(artifact staging + checksum verification), `release-server.sh` /
+`release-desktop.sh` / `release-android.sh` (the three publication twins),
+`verify-release-contract.sh` (the isolated gating verification).
+
+**Deployment independence.** These workflows never deploy anything to
+production. Backend deployment stays the operator's explicit
+`deploy.sh` transaction (§10); the workflows only produce and publish
+artifacts.
+
 ---
 
 **Record basis:** configuration commands, observed terminal output and retained transport/deployment scripts from the Fusion One setup on 6–8 December 2026. This is a documentation handover, not a fresh OCI API inventory or independent live security audit. Exact current cloud identifiers and unrecorded settings must be obtained from the protected OCI mapping and console.

@@ -12,10 +12,19 @@
 #   dist/backend/fusionone-linux-amd64.sha256 → release asset
 #
 # Ref policy (repository-wide, enforced together with
-# scripts/validate-release-ref.sh): a release is published ONLY for an
-# existing version tag (vMAJOR.MINOR.PATCH). main, branches and bare
-# commit SHAs are refused here as well — even a manual invocation can
-# never publish a non-version-tag release.
+# scripts/resolve-ref.sh's resolve-release gate): a release is published
+# ONLY for an existing version tag (vMAJOR.MINOR.PATCH). main, branches
+# and bare commit SHAs are refused here as well — even a manual invocation
+# can never publish a non-version-tag release.
+#
+# DRAFT-STAGED COORDINATED RELEASES: a release that does not exist yet is
+# created as a DRAFT, so the server / desktop / Android publishers can
+# stage their assets into one coordinated release without prematurely
+# advertising an incomplete stable release. The operator publishes the
+# draft from the GitHub UI once every platform's assets have landed. A
+# release that already exists (draft or published) is never re-flagged:
+# only this script's own two asset names are ever replaced, and the
+# release body follows the append-only policy below.
 #
 # The Windows desktop workflow (.github/workflows/desktop.yml) publishes its
 # installer into the SAME versioned release; this script is idempotent and
@@ -165,7 +174,7 @@ gh_find_or_create() {
       # No release for this tag yet → create it (title/body conventions match
       # the desktop workflow's releaseName so the release reads consistently
       # regardless of which side creates it).
-      if gh release create "$TAG" --repo "$REPO_SLUG" \
+      if gh release create "$TAG" --repo "$REPO_SLUG" --draft \
           --title "FUSION ONE $TAG" \
           --notes "$BACKEND_SECTION" \
           --target "$COMMIT_SHA" \
@@ -272,17 +281,17 @@ for a in d.get("assets") or []:
   esac
 }
 
-json_create_payload() { # TAG TARGET NAME BODY
+json_create_payload() { # TAG TARGET NAME BODY — DRAFT (coordinated staging)
   case "$JSON_TOOL" in
     jq)
       jq -n --arg t "$1" --arg g "$2" --arg n "$3" --arg b "$4" \
-        '{tag_name: $t, target_commitish: $g, name: $n, body: $b, draft: false, prerelease: false}'
+        '{tag_name: $t, target_commitish: $g, name: $n, body: $b, draft: true, prerelease: false}'
       ;;
     python3)
       python3 -c 'import json,sys
 print(json.dumps({"tag_name": sys.argv[1], "target_commitish": sys.argv[2],
                   "name": sys.argv[3], "body": sys.argv[4],
-                  "draft": False, "prerelease": False}))' "$1" "$2" "$3" "$4"
+                  "draft": True, "prerelease": False}))' "$1" "$2" "$3" "$4"
       ;;
   esac
 }
@@ -412,3 +421,4 @@ echo "  release  : $RELEASE_URL"
 echo "  tag      : $TAG (commit $COMMIT_SHA)"
 echo "  assets   : $BIN_NAME, $SHA_NAME (only these are ever replaced)"
 echo "  checksum : verified locally before upload (sha256sum -c)"
+echo "  staging  : newly created releases are DRAFTS — the operator publishes the complete coordinated release"

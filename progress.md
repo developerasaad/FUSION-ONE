@@ -3252,3 +3252,164 @@ retrieved, no accounts touched by this session)
 - repo.tar refreshed at this revision (the archive excludes
   credentials, server/.env, .auth/ and signing materials by
   construction — git archive of the tracked tree only).
+
+### 2026-12-11 — THE CI/CD CONSOLIDATION: seven workflows → three, one reference-resolution contract, publication discipline with draft staging; the 2.1.0/v2.1.0 checkout failures corrected at the architecture
+
+#### Session start reconciliation (actual evidence, not assumption)
+- Working tree CLEAN at the unpushed local `6b08d6f` ("wip: resolve-ref"
+  — the interrupted session's interim commit containing only
+  scripts/resolve-ref.sh, explicitly labeled for repackaging before push);
+  `origin/main` = `5cefcc7`; local exactly 1 unpushed commit ahead.
+- ALL FOUR push-triggered workflows green at `86fd2ab` (Web CI #29,
+  Server CI #21, Android CI #12, Android Startup Smoke #9 — the
+  authentication-correction delivery recorded in the previous entry).
+- The operator's two manual release dispatches at `5cefcc7` FAILED
+  during checkout, before compilation — root causes established from the
+  ACTUAL downloaded logs, not assumptions:
+  - Windows run 48588824315 ("Build Windows installer", dispatch ref
+    `2.1.0`): `actions/checkout` was handed the raw input ref and fetched
+    `+refs/heads/2.1.0* +refs/tags/2.1.0*` → git exit 1, an opaque fetch
+    failure after the workspace checkout.
+  - Server run 48588613012 ("Server release", dispatch ref `v2.1.0`):
+    the same blind-fetch defect; the v2.1.0 tag does not exist (it is
+    gated on the operator's manual authentication acceptance).
+  - Confirmed architecture flaws, not two isolated bugs: the build-only
+    dispatch path passed the raw ref input straight into actions/checkout
+    with no existence validation anywhere; the old android-release.yml
+    VALIDATED the requested ref for publication but never checked out the
+    resolved revision (a publish dispatch built the dispatched BRANCH
+    instead of the tag); the old publishing path checked out the TAG NAME
+    rather than the immutable resolved commit SHA.
+
+#### The consolidated architecture (three workflows, dispatch-only)
+- `.github/workflows/` now contains EXACTLY `server.yml` (Server CI +
+  Server Release), `desktop.yml` (Web CI + the Windows installer) and
+  `android.yml` (Android CI + Android Startup Smoke + Android Release).
+  Six superseded workflow files removed (server-ci, server-release,
+  web-ci, android-ci, android-smoke, android-release); no new workflow
+  files beyond the mandated three; `.github/scripts/smoke-wait-for-text.sh`
+  kept (the smoke's text waiter).
+- ALL push and tag triggers REMOVED — every workflow is manual
+  workflow_dispatch with the identical input contract: `ref` (string,
+  default = the branch selected for the dispatch), `test` (boolean,
+  default false), `publish` (boolean, default false). The execution
+  matrix: false/false build only; true/false test and build; false/true
+  build and publish; true/true test, build and publish — with the last one
+  structurally incapable of publishing through failed tests (the build
+  jobs need the verification jobs' success or contract-skipped result).
+- Server, Web/Tauri and Expo remain COMPLETELY independent: three
+  workflows, three job graphs, no shared jobs, no merged build lifecycles.
+- Concurrency: publications targeting the same release tag are SERIALIZED
+  across all three workflows (the shared `release-<tag>` group,
+  cancel-in-progress FALSE — queue semantics, a pending publication is
+  never discarded); every build-only run gets a run-unique group so
+  independent platform builds always run concurrently.
+
+#### The reference-resolution contract (scripts/resolve-ref.sh, the root fix)
+- THE one resolver for every workflow mode. Order: validate the ref EXISTS
+  on the remote (branch → tag, annotated tags peeled via the tag object →
+  commit SHA) → resolve the IMMUTABLE full commit SHA → the workflow
+  checks out THAT EXACT SHA (never the mutable name) → verify-checkout
+  gates every build (HEAD == resolved SHA + clean tree) and
+  verify-release-checkout gates every publication (the tag resolves to
+  the same commit AND the platform's version declarations — desktop
+  tauri.conf.json/Cargo.toml/Cargo.lock, android mobile/app.json — carry
+  the tag's version; the server's identity is the revision stamp).
+- The publishing checkout fetches the tag object explicitly as
+  verification data; a repointed tag between resolution and checkout dies
+  at verify-checkout instead of shipping the wrong revision.
+- Charset-gated, pure-bash percent-encoding (no python3 dependency — the
+  Windows runner's Git Bash has none), precise one-glance refusal copy:
+  "ref 'v2.1.0' does not exist on the remote — checked refs/heads/v2.1.0,
+  refs/tags/v2.1.0. Nothing was checked out and nothing was built."
+  The two incident refs now die HERE, in seconds, before any checkout.
+- Supersedes and REMOVES scripts/validate-release-ref.sh (no consumer
+  remained after the superseded workflows were deleted; the three release
+  scripts now cite resolve-ref.sh's resolve-release gate).
+
+#### Canonical scripts (duplicated infrastructure eliminated)
+- scripts/android-build.sh — THE one Expo prebuild + standalone APK
+  architecture, parameterized (`--abi x86_64|arm64-v8a`,
+  `--signing ci-debug|operator`), carrying verbatim every established
+  correction: prebuild --no-install, the deterministic wrapper-jar
+  replacement (b35053a), the RELEASE variant, the embedded-Hermes-bundle
+  assert (the startup-defect regression), the CI throwaway keystore
+  (installable verification artifact) and the operator-keystore release
+  signing. The smoke (x86_64) and the device build (arm64-v8a) share it;
+  emulator tooling is installed only in the smoke job, which runs only
+  when test=true.
+- scripts/stage-artifacts.sh — canonical artifact staging + SHA-256
+  checksum + immediate verification (desktop and android; the server keeps
+  its proven build-linux-amd64.sh, whose checksum contract is identical).
+- scripts/release-desktop.sh — the NEW Windows publication twin
+  (tauri-action dropped): find-or-create, replace-only-own-assets,
+  append-only release body — the same transport discipline as
+  release-server.sh/release-android.sh, with an installer checksum asset
+  the tauri-action path never produced.
+- scripts/verify-release-contract.sh — the ISOLATED publication-gating
+  contract verification: 37 cases, ALL PASSING (existing/malformed ref
+  resolution against the real remote; resolve-release refusals; the
+  exact-revision and version-declaration gates against a clean fixture
+  repository with committed drifts; all three release scripts' own ref
+  gates; the checksum tamper detection). NO publication is attempted or
+  possible anywhere in it.
+
+#### Publication discipline (the mandate's matrix, enforced)
+- A successful build or test NEVER authorizes publication: publication
+  requires publish=true AND an existing version tag AND the matching
+  checkout (verify-release-checkout), and for Android ALSO the operator's
+  release keystore — an explicitly requested Android publication without
+  the keystore secrets now FAILS CLEARLY at the signing gate BEFORE the
+  expensive build (the old workflow completed green with a notice; that
+  silent-success path is gone).
+- Every successful build uploads its artifacts + verified checksums to
+  GitHub Actions Artifacts even when publish=false: server
+  `fusionone-server-linux-amd64`, desktop `fusionone-windows-installer`,
+  android `fusion-one-android-apk` (the operator's known artifact name —
+  the CI-debug-signed installable APK for the manual authentication
+  acceptance is unchanged in name and class).
+- DRAFT-STAGED COORDINATED RELEASES: all three release scripts create a
+  missing release as a DRAFT (never re-flagging an existing one),
+  preserving unrelated assets and the append-only body; the operator
+  publishes the complete coordinated draft from the GitHub UI. No stable
+  release is advertised incomplete.
+- No Docker images, no production deployment, no automatic backend
+  anything: the workflows produce and publish artifacts only.
+
+#### Desktop specifics
+- ONE canonical Vite/Tauri/NSIS path: the frontend is compiled exactly
+  ONCE (`bun run build` in web/), Tauri consumes web/dist
+  (frontendDist; no beforeBuildCommand exists), `tauri build` produces
+  the NSIS bundle with the repository's custom installer template —
+  application identity and installer branding untouched.
+- The Web CI verification suite is preserved verbatim (web typecheck,
+  the complete Vitest suite, the shared-core contract tests) plus the
+  newly-gated web lint, running ONLY when test=true.
+
+#### Android specifics
+- The unauthenticated startup smoke (install → cold launch → splash
+  dismissal + login rendering → no fatal exceptions → offline recovery →
+  network restoration → warm restart, with screenshots + logcat) is
+  preserved VERBATIM from the nine-time-green gate (KVM assert, pinned
+  ANDROID_AVD_HOME, bounded liveness-checked boot, guest-network settle,
+  evidence capture) and runs only when test=true; authentication remains
+  the operator's MANUAL verification — nothing logs in, enters
+  credentials, intercepts or submits OTPs, or touches accounts.
+- The white splash, white launcher/adaptive icon backgrounds and the
+  original FUSION ONE logo are untouched (zero asset or app.json changes).
+
+#### Local verification (executed this session)
+- bash -n clean on every workflow script; actionlint 1.7.7 clean on all
+  three workflows; the YAML parses with the exact mandated structure
+  (dispatch-only; ref/test/publish defaults).
+- scripts/verify-release-contract.sh: 37 passed, 0 failed.
+- android-build.sh argument validation refuses missing/invalid --abi and
+  --signing loudly.
+
+#### Delivery
+- The interim WIP commit repackaged into ONE coherent verified batch
+  (never-pushed history only); commit + push as
+  developerasaad <developer.asaad@gmail.com> immediately after this
+  entry. THE PUSH TRIGGERS NOTHING BY CONSTRUCTION (no push triggers
+  remain); the remote verification dispatches follow it (one set, no
+  duplicates), results recorded in the next entry.

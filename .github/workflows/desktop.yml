@@ -1,52 +1,73 @@
 # Copyright (c) 2026 developerasaad
 # All rights reserved.
 
-name: Build Windows installer
+name: Desktop
 
-# Windows-only desktop build, ONE run per release.
+# FUSION ONE — the ONE web/desktop workflow (Web CI + the Windows
+# installer, consolidated). Manual workflow_dispatch only: no push and no
+# tag triggers exist anywhere in the repository anymore.
 #
-# Triggers on v* tags only: pushing a tag builds and publishes the GitHub
-# Release (validated first by scripts/validate-release-ref.sh — see the
-# publication gating below). Ordinary commits to main do NOT build (that
-# previously produced a duplicate run for every release, because main and
-# the tag both matched).
+# THE REFERENCE-RESOLUTION CONTRACT (runs 48588824315 / 48588613012, fixed
+# at the architecture): every dispatch resolves its requested ref through
+# scripts/resolve-ref.sh FIRST — validate remote existence → resolve the
+# immutable commit SHA → check out that EXACT revision → verify the
+# checkout (and, on publication, the tag/checkout/version-declaration
+# agreement) — all BEFORE any toolchain setup or compilation. A ref that
+# does not exist ("2.1.0", "v2.1.0" before its tag was pushed) dies at
+# resolution with a precise message instead of inside checkout's fetch.
 #
-# Publication gating (the permanent fix shared with server-release.yml):
-#   * tag push              → validate the pushed tag, publish;
-#   * dispatch publish=true → the ref input must be an EXISTING version tag
-#                             (validated BEFORE the release checkout; main,
-#                             a branch, or a bare SHA is refused) → publish;
-#   * dispatch publish=false (default) → manual NON-RELEASE build of the
-#                             requested ref: the installer is built, NOTHING
-#                             is published (no release, no tag, no upload).
-# Before this gate a dispatched run would have asked tauri-action to
-# publish a release tagged with github.ref_name (i.e. "main" — the default
-# branch name as a release tag), because tauri-action defaults tagName to
-# v<tauri.conf.json version> when it is not given explicitly.
+# INPUT MATRIX (identical in server.yml / desktop.yml / android.yml):
+#   test    publish   execution
+#   false   false     build only            (no tests, no publication)
+#   true    false     test and build        (no publication)
+#   false   true      build and publish     (publication = explicit authorization)
+#   true    true      test, build, publish  (failed tests block the build,
+#                                            so nothing can publish)
+#
+# ONE canonical Vite/Tauri/NSIS build path: the frontend is compiled
+# exactly ONCE (bun run build in web/), Tauri consumes web/dist
+# (frontendDist; no beforeBuildCommand exists), and the NSIS bundle is
+# produced by `tauri build` with the repository's custom installer
+# template (the FUSION ONE installer branding is untouched). There is no
+# second frontend compilation anywhere in the repository.
+#
+# ALWAYS produced on every successful build, published or not: the
+# Windows x64 NSIS installer + its verified SHA-256 checksum, uploaded to
+# GitHub Actions Artifacts.
+#
+# The Web CI verification suite (typecheck, the complete Vitest suite, the
+# shared-core contract tests, linting) is preserved verbatim and runs only
+# when test=true — never in build-only runs.
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Build target. With publish=true it must be an existing version tag (vMAJOR.MINOR.PATCH); with publish=false any ref builds without publishing.'
+        description: 'Ref to build (branch, tag, or commit SHA). Empty = the branch selected for this dispatch. With publish=true it must be an existing version tag (vMAJOR.MINOR.PATCH).'
         required: false
+        default: ''
         type: string
-      publish:
-        description: 'Publish the Windows installer into the GitHub Release of an existing version tag (build-only when false).'
+      test:
+        description: 'Run the frontend verification gate (web typecheck, lint, the complete Vitest suite, the shared-core contract tests) before building.'
         required: false
-        type: boolean
         default: false
+        type: boolean
+      publish:
+        description: 'Publish the installer + checksum into the GitHub Release of an existing version tag (draft-staged).'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
 
 concurrency:
-  # SAME group as the server release workflow for a given ref: backend and
-  # desktop publication for one tag are SERIALIZED, so neither side can
-  # ever clobber the other's assets or release metadata. cancel-in-progress
-  # is deliberately FALSE: nothing is killed mid-upload, retries and reruns
-  # queue safely behind the in-flight run, and different refs still run in
-  # parallel.
-  group: release-${{ github.ref }}
+  # Publication operations targeting the same release tag are SERIALIZED
+  # across all three workflows (the shared "release-<tag>" group) with
+  # queue semantics: cancel-in-progress is deliberately FALSE, so a pending
+  # publication is never discarded. Build-only runs get a run-unique group:
+  # independent builds run concurrently, never blocking each other.
+  group: ${{ inputs.publish && format('release-{0}', inputs.ref || github.ref_name) || format('build-{0}', github.run_id) }}
   cancel-in-progress: false
 
 env:
@@ -54,47 +75,105 @@ env:
   VITE_API_BASE_URL: https://fusionone-backend.fusiongadgets.in
 
 jobs:
-  windows:
-    name: windows-x64
-    runs-on: windows-latest
-    permissions:
-      contents: write # required to create the GitHub Release
-    steps:
-      - name: Check out the repository (workspace; never an unvalidated release ref)
-        uses: actions/checkout@v4
-        # NO ref: for a tag push this is the pushed tag (which exists by
-        # push semantics); for a dispatch run it is the dispatched branch.
+  # ── Optional verification (test=true): the frontend gate (Web CI, verbatim) ──
+  verify-frontend:
+    name: verify-frontend
+    if: ${{ inputs.test == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
 
-      - name: Validate the release ref (before the release checkout)
-        # The publishing gate: the installer is released only from an
-        # existing version tag. Fails loudly for main/SHA/branch refs and
-        # for a version tag that does not exist on the remote.
-        if: ${{ github.event_name == 'push' || github.event.inputs.publish == 'true' }}
-        shell: bash
+    steps:
+      - name: Resolve the build ref (remote validation, immutable commit)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash scripts/validate-release-ref.sh resolve "${{ github.event.inputs.ref || github.ref_name }}"
+          REQUESTED_REF: ${{ inputs.ref || github.ref }}
+        run: |
+          echo "requested ref: $REQUESTED_REF"
+          bash scripts/resolve-ref.sh resolve "$REQUESTED_REF"
 
-      - name: Check out the validated release tag
-        if: ${{ github.event_name == 'push' || github.event.inputs.publish == 'true' }}
+      - name: Check out the resolved revision
         uses: actions/checkout@v4
         with:
-          ref: ${{ env.VALIDATED_TAG }}
+          ref: ${{ env.RESOLVED_SHA }}
 
-      - name: Check out the requested build-only ref (dispatch, no publication)
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.publish != 'true' && github.event.inputs.ref != '' }}
-        uses: actions/checkout@v4
+      - name: Verify the checkout is the resolved revision
+        run: bash scripts/resolve-ref.sh verify-checkout "$RESOLVED_SHA"
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          ref: ${{ github.event.inputs.ref }}
+          bun-version: latest
 
-      - name: Verify tag, checkout and installer version agree
-        # The release tag and the checked-out commit must be one and the
-        # same, and the desktop version declarations (tauri.conf.json,
-        # Cargo.toml, Cargo.lock) must carry the tag's version — a v2.0.9
-        # release can never ship a 2.0.8-labelled installer.
-        if: ${{ github.event_name == 'push' || github.event.inputs.publish == 'true' }}
+      - name: Install workspace dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck (web)
+        working-directory: web
+        run: bun run typecheck
+
+      - name: Lint (web)
+        working-directory: web
+        run: bun run lint
+
+      - name: Typecheck (shared core)
+        working-directory: packages/core
+        run: bun run typecheck
+
+      - name: Test (shared core contracts)
+        working-directory: packages/core
+        run: bun run test
+
+      - name: Test (the complete web Vitest suite)
+        working-directory: web
+        run: bun run test
+
+  # ── The build (always): the canonical Windows installer ─────────────────────
+  build-windows:
+    name: build-windows-x64
+    needs: verify-frontend
+    # Runs on test=false, or after a successful frontend verification on
+    # test=true. A failed or cancelled verification never builds (and
+    # therefore can never publish).
+    if: ${{ always() && !cancelled() && (needs.verify-frontend.result == 'success' || needs.verify-frontend.result == 'skipped') }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write # required only by the explicitly requested publish step
+    defaults:
+      run:
         shell: bash
-        run: bash scripts/validate-release-ref.sh verify-checkout "$VALIDATED_TAG" "$VALIDATED_COMMIT"
+
+    steps:
+      - name: Resolve the ref (publish = an existing version tag; otherwise any existing ref)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISH: ${{ inputs.publish }}
+          REQUESTED_REF: ${{ inputs.ref || github.ref }}
+        run: |
+          echo "requested ref: $REQUESTED_REF (publish=$PUBLISH)"
+          if [ "$PUBLISH" = "true" ]; then
+            # The publication gate: an EXISTING strict version tag only.
+            bash scripts/resolve-ref.sh resolve-release "$REQUESTED_REF"
+          else
+            bash scripts/resolve-ref.sh resolve "$REQUESTED_REF"
+          fi
+
+      - name: Check out the resolved immutable revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RESOLVED_SHA }}
+
+      - name: Fetch the release tag object (publication verification data)
+        if: ${{ inputs.publish == true }}
+        run: git fetch --no-tags origin "+refs/tags/${RESOLVED_TAG}:refs/tags/${RESOLVED_TAG}"
+
+      - name: Verify the checkout is the resolved revision (build integrity)
+        if: ${{ inputs.publish != true }}
+        run: bash scripts/resolve-ref.sh verify-checkout "$RESOLVED_SHA"
+
+      - name: Verify the release checkout (tag == checkout == installer version)
+        if: ${{ inputs.publish == true }}
+        run: bash scripts/resolve-ref.sh verify-release-checkout "$RESOLVED_TAG" "$RESOLVED_SHA" desktop
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -114,43 +193,69 @@ jobs:
       - name: Install workspace dependencies (root lockfile covers web/)
         run: bun install --frozen-lockfile
 
-      - name: Build frontend (web workspace)
+      # ONE canonical frontend compilation — the production Vite build that
+      # Tauri consumes (frontendDist ../dist). The tauri.conf.json defines
+      # no beforeBuildCommand, so `tauri build` never recompiles it.
+      - name: Build the frontend (the ONE compilation)
         working-directory: web
         run: bun run build
 
-      - name: Build Tauri app and publish the release
-        if: ${{ github.event_name == 'push' || github.event.inputs.publish == 'true' }}
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          args: ''
-          # src-tauri/ now lives inside web/ — point the action at the
-          # relocated project; the frontend is prebuilt by the step above.
-          projectPath: web
-          tagName: ${{ env.VALIDATED_TAG }}
-          releaseName: ${{ format('FUSION ONE {0}', env.VALIDATED_TAG) }}
-          releaseBody: |
-            FUSION ONE desktop — Windows x64 (NSIS installer).
-
-            Download the setup executable from **Assets** below.
-
-            The installer and its uninstaller share the same FUSION ONE
-            branding. Setup places a shortcut on the Desktop and in the Start
-            Menu, both removed on uninstall.
-
-            Requirements: Windows 10/11 x64 with the WebView2 runtime
-            (preinstalled on Windows 11; the setup bundles the bootstrapper).
-            Window size, position and maximised state are restored between
-            launches.
-          releaseDraft: false
-          prerelease: false
-
-      - name: Build the Windows installer (no publication)
-        # Manual non-release build: produces the installer locally and
-        # verifies the build; NOTHING is published (no release, no tag,
-        # no upload).
-        if: ${{ !(github.event_name == 'push' || github.event.inputs.publish == 'true') }}
-        shell: bash
+      - name: Build the Windows installer (canonical Vite/Tauri/NSIS path)
         working-directory: web
         run: bunx tauri build
+
+      # Mandatory artifact integrity (every build, regardless of flags):
+      # the resolved revision (verified above), the installer identity and
+      # the SHA-256 checksum (staged + verified below).
+      - name: Assert exactly one NSIS installer was produced
+        run: |
+          EXE="$(find web/src-tauri/target/release/bundle/nsis -maxdepth 1 -name '*.exe' -print -quit)"
+          if [ -z "$EXE" ]; then
+            echo "FATAL: the NSIS bundle directory holds no .exe installer" >&2
+            ls -R web/src-tauri/target/release/bundle >&2 || true
+            exit 1
+          fi
+          echo "installer: $EXE ($(du -h "$EXE" | cut -f1))"
+          echo "INSTALLER_PATH=$EXE" >> "$GITHUB_ENV"
+
+      - name: Stage the installer + verified SHA-256 checksum
+        run: |
+          if [ -n "${RESOLVED_TAG:-}" ]; then
+            LABEL="$RESOLVED_TAG"
+          else
+            LABEL="build-$(git rev-parse --short HEAD)"
+          fi
+          bash scripts/stage-artifacts.sh desktop \
+            "FUSION-ONE-${LABEL}-windows-x64-setup.exe" "$INSTALLER_PATH"
+
+      - name: Upload the installer + checksum (every successful build, published or not)
+        uses: actions/upload-artifact@v4
+        with:
+          name: fusionone-windows-installer
+          path: dist/desktop/*
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Publish into the GitHub Release of the tag (explicitly requested only)
+        if: ${{ inputs.publish == true }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/release-desktop.sh "$RESOLVED_TAG"
+
+      - name: Run summary
+        if: ${{ always() }}
+        run: |
+          echo "::group::Desktop run outcome"
+          echo "mode      : test=${{ inputs.test }} publish=${{ inputs.publish }}"
+          echo "revision  : ${RESOLVED_SHA:-<not resolved>} (${RESOLVED_REF:-})"
+          echo "build     : one frontend compilation -> tauri build (NSIS, the repository's custom installer template)"
+          echo "artifacts : staged installer + .sha256 (verified, uploaded as the workflow artifact 'fusionone-windows-installer')"
+          if [ "${{ inputs.publish }}" = "true" ]; then
+            echo "publish   : requested — release-desktop.sh staged '${RESOLVED_TAG:-}' (newly created releases are DRAFTS; the operator publishes the complete coordinated release)"
+          else
+            echo "publish   : NOT requested (publish=false) — nothing was published; no release, tag or upload was touched."
+          fi
+          if [ "${{ inputs.test }}" != "true" ]; then
+            echo "tests     : NOT requested (test=false) — the frontend verification job was skipped by contract."
+          fi
+          echo "::endgroup::"

@@ -1,0 +1,629 @@
+# Copyright (c) 2026 developerasaad
+# All rights reserved.
+
+name: Android
+
+# FUSION ONE — the ONE Android workflow (Android CI + Android Startup
+# Smoke + Android Release, consolidated). Manual workflow_dispatch only:
+# no push and no tag triggers exist anywhere in the repository anymore.
+#
+# THE REFERENCE-RESOLUTION CONTRACT (runs 48588824315 / 48588613012, fixed
+# at the architecture): every dispatch resolves its requested ref through
+# scripts/resolve-ref.sh FIRST — validate remote existence → resolve the
+# immutable commit SHA → check out that EXACT revision → verify the
+# checkout (and, on publication, the tag/checkout/version-declaration
+# agreement) — all BEFORE any toolchain setup or compilation. This also
+# repairs the old android-release.yml defect: it validated the requested
+# ref but never checked out the resolved revision, so a publish dispatch
+# built the dispatched BRANCH instead of the tag.
+#
+# INPUT MATRIX (identical in server.yml / desktop.yml / android.yml):
+#   test    publish   execution
+#   false   false     build only            (no tests, no publication)
+#   true    false     test and build        (no publication)
+#   false   true      build and publish     (publication = explicit authorization)
+#   true    true      test, build, publish  (failed tests block the build,
+#                                            so nothing can publish)
+#
+# ONE canonical Expo prebuild + standalone APK compilation architecture:
+# scripts/android-build.sh (repository-owned) carries the prebuild, the
+# deterministic gradle-wrapper hardening, the ABI scoping, the signing
+# configuration and the embedded-bundle assert. The smoke (x86_64 emulator
+# ABI) and the device build (arm64-v8a) are the SAME path with different
+# --abi/--signing arguments. Emulator dependencies are installed ONLY in
+# the smoke job, and the smoke runs ONLY when test=true — a build-only
+# dispatch never installs emulator tooling or compiles an
+# emulator-specific APK.
+#
+# SIGNING HONESTY: build-only (publish=false) APKs are signed with the CI
+# throwaway debug keystore so they install on a device (the operator's
+# verification artifact — never the distribution signing). Publication
+# (publish=true) REQUIRES the operator's release keystore (repository
+# secrets); when the secrets are absent an explicitly requested
+# publication FAILS CLEARLY — it never silently succeeds unsigned, and a
+# debug-signed artifact is never published.
+#
+# ALWAYS produced on every successful build, published or not: the
+# standalone arm64-v8a release APK (embedded Hermes bundle asserted) + its
+# verified SHA-256 checksum, uploaded to GitHub Actions Artifacts.
+#
+# The unauthenticated startup smoke (install → cold launch → splash
+# dismissal → login surface → offline recovery → warm restart) is the
+# native runtime gate. Authentication itself remains the operator's
+# MANUAL verification: nothing in this workflow logs in, enters
+# credentials, intercepts or submits OTPs, or touches accounts.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Ref to build (branch, tag, or commit SHA). Empty = the branch selected for this dispatch. With publish=true it must be an existing version tag (vMAJOR.MINOR.PATCH).'
+        required: false
+        default: ''
+        type: string
+      test:
+        description: 'Run the mobile verification gate (mobile typecheck, the shared-core contract tests, the Expo web export) and the unauthenticated emulator startup smoke before building.'
+        required: false
+        default: false
+        type: boolean
+      publish:
+        description: 'Build with the operator keystore and publish the APK + checksum into the GitHub Release of an existing version tag (draft-staged; requires the Android signing secrets).'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  # Publication operations targeting the same release tag are SERIALIZED
+  # across all three workflows (the shared "release-<tag>" group) with
+  # queue semantics: cancel-in-progress is deliberately FALSE, so a
+  # pending publication is never discarded. Build-only runs get a
+  # run-unique group: independent builds run concurrently.
+  group: ${{ inputs.publish && format('release-{0}', inputs.ref || github.ref_name) || format('build-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+env:
+  # The same non-secret public backend origin the gates inline into the
+  # Metro JS bundle (the smoke's session probe gets a REAL 401 from it).
+  VITE_API_BASE_URL: https://fusionone-backend.fusiongadgets.in
+  EXPO_PUBLIC_API_BASE_URL: https://fusionone-backend.fusiongadgets.in
+  # Expo's prebuild/export are pure computations — no interactive prompts.
+  CI: 'true'
+
+jobs:
+  # ── Optional verification (test=true): the mobile application gate ──────────
+  verify-mobile:
+    name: verify-mobile
+    if: ${{ inputs.test == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Resolve the build ref (remote validation, immutable commit)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUESTED_REF: ${{ inputs.ref || github.ref }}
+        run: |
+          echo "requested ref: $REQUESTED_REF"
+          bash scripts/resolve-ref.sh resolve "$REQUESTED_REF"
+
+      - name: Check out the resolved revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RESOLVED_SHA }}
+
+      - name: Verify the checkout is the resolved revision
+        run: bash scripts/resolve-ref.sh verify-checkout "$RESOLVED_SHA"
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install workspace dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck (mobile application)
+        working-directory: mobile
+        run: bun run typecheck
+
+      # The mobile application's test surface: it rides the ONE shared
+      # application core (packages/core) — its contract suite is the
+      # mobile test gate. The mobile workspace itself carries no unit
+      # tests by design; native behavior is proven by the startup smoke.
+      - name: Test (the shared application-core contract suite)
+        working-directory: packages/core
+        run: bun run test
+
+      - name: Expo web verification (production web export)
+        working-directory: mobile
+        run: bunx --bun expo export --platform web
+
+  # ── Optional verification (test=true): the unauthenticated startup smoke ────
+  # The complete native runtime lifecycle of the previously green smoke
+  # runs (#1–#9), preserved verbatim: install → cold launch → splash
+  # dismissal + login rendering → no fatal exceptions → offline recovery
+  # → network restoration → warm restart, with screenshots + logcat.
+  startup-smoke:
+    name: native-startup-smoke
+    if: ${{ inputs.test == true }}
+    needs: verify-mobile
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      # The AVD directory PINNED for every step (the run-5 root cause:
+      # avdmanager and the emulator disagree on the AVD directory under
+      # ANDROID_SDK_HOME — ONE explicit ANDROID_AVD_HOME fixes it).
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+
+    steps:
+      - name: Resolve the build ref (remote validation, immutable commit)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUESTED_REF: ${{ inputs.ref || github.ref }}
+        run: |
+          echo "requested ref: $REQUESTED_REF"
+          bash scripts/resolve-ref.sh resolve "$REQUESTED_REF"
+
+      - name: Check out the resolved revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RESOLVED_SHA }}
+
+      - name: Verify the checkout is the resolved revision
+        run: bash scripts/resolve-ref.sh verify-checkout "$RESOLVED_SHA"
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install workspace dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-gradle-${{ runner.os }}-${{ hashFiles('bun.lock', 'mobile/package.json') }}
+          restore-keys: |
+            android-gradle-${{ runner.os }}-
+
+      # The same headroom recovery as the compile gate (the run-2 root
+      # cause was disk exhaustion mid-native-compile): the preinstalled
+      # emulator images/NDK/toolchains are removed; the exact emulator
+      # image + NDK the smoke needs are (re)installed below. KVM itself
+      # is a device node, not disk.
+      - name: Free runner disk space for the native toolchain
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android/sdk/system-images \
+                       /usr/local/lib/android/sdk/emulator \
+                       /usr/share/dotnet \
+                       /usr/local/.ghcup \
+                       /opt/ghc \
+                       /usr/local/share/boost \
+                       /usr/local/lib/android/sdk/ndk \
+                       /usr/local/lib/android/sdk/cmake
+          sudo apt-get clean
+          df -h /
+
+      # HARD ACCELERATION IS MANDATORY (the run-4 root cause: the runner
+      # user is not in the kvm group — actions/runner-images#8542). The
+      # standard ephemeral-runner KVM permission step makes the device
+      # usable; a still-unusable /dev/kvm fails THIS step loudly (with
+      # `auto` acceleration the emulator would fall back to TCG, boot for
+      # 30+ minutes and waste the run — the opposite of fail-fast).
+      - name: Assert KVM hardware acceleration
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo "FATAL: /dev/kvm is not available on this runner — the Android emulator cannot run hardware-accelerated" >&2
+            exit 1
+          fi
+          if [ ! -w /dev/kvm ]; then
+            echo "/dev/kvm exists but is not writable by $(whoami) — applying the standard ephemeral-runner KVM permission step"
+            echo "before: $(ls -l /dev/kvm)"
+            sudo gpasswd -a "$USER" kvm 2>/dev/null || true
+            sudo chmod 666 /dev/kvm 2>/dev/null || true
+            echo "after: $(ls -l /dev/kvm)"
+          fi
+          if [ ! -w /dev/kvm ]; then
+            echo "FATAL: /dev/kvm remains unusable — the Android emulator cannot run hardware-accelerated" >&2
+            exit 1
+          fi
+          echo "KVM available: $(ls -l /dev/kvm)"
+
+      # The canonical build (the SAME scripts/android-build.sh as the
+      # device artifact), scoped to the EMULATOR's ABI so the smoke APK
+      # runs on the x86_64 emulator below. (The run-3 runner defect —
+      # macOS HV_UNSUPPORTED — is why this gate runs on ubuntu + KVM.)
+      - name: Build the smoke APK (canonical prebuild + assemble, emulator ABI)
+        run: bash scripts/android-build.sh --abi x86_64 --signing ci-debug
+
+      # ── The real device: an x86_64 emulator with KVM acceleration ─────────
+      - name: Install the emulator system image (x86_64)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platform-tools" "emulator" "system-images;android-36;google_apis;x86_64" >/dev/null
+
+      - name: Create the AVD
+        run: |
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+            -n fusion-smoke -k "system-images;android-36;google_apis;x86_64" -d pixel_7
+          echo "AVD dir after creation: $(ls -la "$ANDROID_AVD_HOME")"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
+
+      # Bounded, liveness-checked boot (the run-3 fix): MANDATORY KVM
+      # acceleration (`-accel on`: no KVM → a loud immediate failure,
+      # never the silent TCG crawl), the PID proven alive immediately, and
+      # EVERY wait bounded. A dead emulator dumps its log and fails in
+      # seconds — the unbounded 47-minute adb hang is structurally
+      # impossible.
+      - name: Boot the emulator
+        timeout-minutes: 30
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ANDROID_HOME/emulator/emulator" -avd fusion-smoke -no-window -no-audio \
+            -no-boot-anim -gpu swiftshader_indirect -accel on -no-snapshot \
+            -dns-server 8.8.8.8,1.1.1.1 \
+            > /tmp/emulator.log 2>&1 &
+          EMU_PID=$!
+          echo "emulator pid: $EMU_PID"
+          sleep 15
+          if ! kill -0 "$EMU_PID" 2>/dev/null; then
+            echo "FATAL: the emulator process died at launch — its log:" >&2
+            cat /tmp/emulator.log >&2
+            exit 1
+          fi
+          if ! timeout 120 "$ADB" wait-for-device; then
+            echo "FATAL: adb saw no device within 120s — the emulator never registered" >&2
+            if ! kill -0 "$EMU_PID" 2>/dev/null; then
+              echo "the emulator process has DIED — its log:" >&2
+            else
+              echo "the emulator process is alive but adb never registered it — its log:" >&2
+            fi
+            cat /tmp/emulator.log >&2
+            kill "$EMU_PID" 2>/dev/null || true
+            exit 1
+          fi
+          for i in $(seq 1 90); do
+            if ! kill -0 "$EMU_PID" 2>/dev/null; then
+              echo "FATAL: the emulator process died during boot — its log:" >&2
+              cat /tmp/emulator.log >&2
+              exit 1
+            fi
+            BOOTED=$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            if [ "$BOOTED" = "1" ]; then echo "emulator booted after $((i*10))s"; exit 0; fi
+            sleep 10
+          done
+          echo "emulator did not boot within the bounded window — its log:" >&2
+          tail -100 /tmp/emulator.log >&2
+          exit 1
+
+      - name: Install the APK
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ADB" install -r \
+            mobile/android/app/build/outputs/apk/release/app-release.apk
+
+      # Guest network evidence + the settle window (the run-6 lesson): the
+      # guest answers sys.boot_completed=1 BEFORE VirtWifi actually
+      # connects; the smoke waits for REAL outbound connectivity before
+      # judging the app and captures the network evidence either way.
+      - name: Wait for the guest network (bounded, with evidence)
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          echo "runner-side backend reachability: $(curl -sS -o /dev/null -w '%{http_code} in %{time_total}s' https://fusionone-backend.fusiongadgets.in/api/status) (401 = the backend answers)"
+          CONNECTED=no
+          for i in $(seq 1 24); do
+            if "$ADB" shell ping -c 1 8.8.8.8 >/dev/null 2>&1; then
+              echo "guest raw connectivity after $((i*5))s"
+              CONNECTED=yes
+              break
+            fi
+            sleep 5
+          done
+          if [ "$CONNECTED" != "yes" ]; then
+            echo "WARNING: the guest never gained raw outbound connectivity within 120s — the app probe cannot succeed; continuing to capture evidence"
+          fi
+          echo "guest DNS resolution attempt:"
+          "$ADB" shell ping -c 1 fusionone-backend.fusiongadgets.in 2>&1 | head -3 || true
+          "$ADB" shell getprop | grep -iE "net\.dns|dhcp" | head -6 || true
+
+      # ── Scenario 1: cold install → launch → login screen renders ───────────
+      # A first-launch transport failure is INDETERMINATE by the app's own
+      # contract (the recoverable surface) — the smoke relaunches ONCE
+      # (a fresh cold start, exactly what a user tapping Try Again gets)
+      # before judging; on failure it captures the FULL logcat + a
+      # screenshot (the run-6 gap).
+      - name: Launch and verify the unauthenticated startup surface
+        working-directory: mobile
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ADB" logcat -c
+          "$ADB" shell am start -W -n com.fusiongadgets.fusionone/.MainActivity
+          if bash "$GITHUB_WORKSPACE/.github/scripts/smoke-wait-for-text.sh" "Sign in to access your business." 90; then
+            "$ADB" exec-out screencap -p > /tmp/smoke-login.png
+            echo "login screen rendered; the splash was dismissed"
+            exit 0
+          fi
+          echo "first launch did not reach the login surface — capturing the surface state, then relaunching once (the user's Try Again equivalent)"
+          "$ADB" exec-out screencap -p > /tmp/smoke-launch-retry-before.png
+          sleep 10
+          "$ADB" shell am force-stop com.fusiongadgets.fusionone
+          "$ADB" shell am start -W -n com.fusiongadgets.fusionone/.MainActivity
+          if bash "$GITHUB_WORKSPACE/.github/scripts/smoke-wait-for-text.sh" "Sign in to access your business." 90; then
+            "$ADB" exec-out screencap -p > /tmp/smoke-login.png
+            echo "login screen rendered on the fresh launch; the splash was dismissed"
+            exit 0
+          fi
+          echo "FATAL: the login surface never rendered — full logcat + screenshot captured below" >&2
+          "$ADB" exec-out screencap -p > /tmp/smoke-launch-failed.png
+          "$ADB" logcat -d > /tmp/smoke-launch-failed.logcat
+          grep -E "ReactNativeJS|OkHttp|UnknownHost|SocketTimeout|SSLException|FATAL" /tmp/smoke-launch-failed.logcat | tail -40 || true
+          exit 1
+
+      - name: Assert no fatal startup exceptions
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ADB" logcat -d > /tmp/smoke-startup.logcat
+          if grep -E "FATAL EXCEPTION" /tmp/smoke-startup.logcat; then
+            echo "FATAL: a native/JS fatal exception occurred during startup" >&2
+            exit 1
+          fi
+          if grep -E "ReactNativeJS.*(TypeError|ReferenceError|Cannot read prop)" /tmp/smoke-startup.logcat; then
+            echo "FATAL: a JS startup exception occurred" >&2
+            exit 1
+          fi
+          echo "startup log clean"
+
+      # ── Scenario 2: offline → the recoverable error screen, never a dead splash
+      - name: Offline — verify the recoverable error surface
+        working-directory: mobile
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ADB" shell svc wifi disable
+          "$ADB" shell svc data disable
+          sleep 5
+          "$ADB" shell am force-stop com.fusiongadgets.fusionone
+          "$ADB" logcat -c
+          "$ADB" shell am start -W -n com.fusiongadgets.fusionone/.MainActivity
+          bash "$GITHUB_WORKSPACE/.github/scripts/smoke-wait-for-text.sh" "Cannot reach FUSION ONE" 90
+          "$ADB" exec-out screencap -p > /tmp/smoke-offline.png
+          echo "offline: the recoverable error screen rendered (never a dead splash)"
+
+      # ── Scenario 3: network restored → recovery to the login surface ──────
+      - name: Network restored — verify the recovery
+        working-directory: mobile
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ADB" shell svc wifi enable
+          "$ADB" shell svc data enable
+          sleep 5
+          "$ADB" shell am force-stop com.fusiongadgets.fusionone
+          "$ADB" logcat -c
+          "$ADB" shell am start -W -n com.fusiongadgets.fusionone/.MainActivity
+          bash "$GITHUB_WORKSPACE/.github/scripts/smoke-wait-for-text.sh" "Sign in to access your business." 90
+          "$ADB" exec-out screencap -p > /tmp/smoke-recovered.png
+          echo "recovered: the login screen rendered after connectivity returned"
+
+      # ── Scenario 4: WARM start — the process stays alive (home + resume) ──
+      - name: Warm start (background + resume, process alive) — the surface re-renders
+        working-directory: mobile
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          # Background the app WITHOUT killing the process (a genuine warm
+          # start: the launcher home, then the activity recreated from the
+          # live process).
+          "$ADB" shell input keyevent KEYCODE_HOME
+          sleep 2
+          "$ADB" shell am start -W -n com.fusiongadgets.fusionone/.MainActivity
+          bash "$GITHUB_WORKSPACE/.github/scripts/smoke-wait-for-text.sh" "Sign in to access your business." 90
+          "$ADB" exec-out screencap -p > /tmp/smoke-warm-restart.png
+          echo "warm start: the login screen rendered again from the live process"
+
+      - name: Upload the runtime evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: fusion-one-startup-smoke-evidence
+          path: |
+            /tmp/smoke-*.png
+            /tmp/smoke-*.logcat
+            /tmp/emulator.log
+          retention-days: 14
+          if-no-files-found: warn
+
+  # ── The build (always): the standalone device APK ────────────────────────────
+  build-android:
+    name: build-android-standalone
+    needs: [verify-mobile, startup-smoke]
+    # Runs on test=false, or after successful verification + smoke on
+    # test=true. A failed or cancelled verification or smoke never builds
+    # (and therefore can never publish).
+    if: ${{ always() && !cancelled() && (needs.verify-mobile.result == 'success' || needs.verify-mobile.result == 'skipped') && (needs.startup-smoke.result == 'success' || needs.startup-smoke.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # required only by the explicitly requested publish step
+
+    steps:
+      - name: Resolve the ref (publish = an existing version tag; otherwise any existing ref)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISH: ${{ inputs.publish }}
+          REQUESTED_REF: ${{ inputs.ref || github.ref }}
+        run: |
+          echo "requested ref: $REQUESTED_REF (publish=$PUBLISH)"
+          if [ "$PUBLISH" = "true" ]; then
+            # The publication gate: an EXISTING strict version tag only.
+            bash scripts/resolve-ref.sh resolve-release "$REQUESTED_REF"
+          else
+            bash scripts/resolve-ref.sh resolve "$REQUESTED_REF"
+          fi
+
+      - name: Check out the resolved immutable revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RESOLVED_SHA }}
+
+      - name: Fetch the release tag object (publication verification data)
+        if: ${{ inputs.publish == true }}
+        run: git fetch --no-tags origin "+refs/tags/${RESOLVED_TAG}:refs/tags/${RESOLVED_TAG}"
+
+      - name: Verify the checkout is the resolved revision (build integrity)
+        if: ${{ inputs.publish != true }}
+        run: bash scripts/resolve-ref.sh verify-checkout "$RESOLVED_SHA"
+
+      - name: Verify the release checkout (tag == checkout == app version)
+        if: ${{ inputs.publish == true }}
+        run: bash scripts/resolve-ref.sh verify-release-checkout "$RESOLVED_TAG" "$RESOLVED_SHA" android
+
+      # THE PUBLICATION SIGNING GATE: an explicitly requested publication
+      # (publish=true) REQUIRES the operator's release keystore. Missing
+      # secrets FAIL this run clearly, BEFORE the expensive build — an
+      # explicitly requested publication never silently succeeds
+      # unsigned, and a debug-signed artifact is never published.
+      - name: Publication signing gate (the operator's keystore is mandatory)
+        if: ${{ inputs.publish == true }}
+        env:
+          HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        run: |
+          if [ "$HAS_KEYSTORE" != 'true' ]; then
+            echo "::error::Android publication was explicitly requested (publish=true), but the operator's release keystore secrets are not configured. Refusing to build an unsigned publication. Set the repository secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD, then re-dispatch this workflow with the same tag and publish=true." >&2
+            exit 1
+          fi
+          echo "operator release keystore configured — building the operator-signed artifact."
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install workspace dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-gradle-${{ runner.os }}-${{ hashFiles('bun.lock', 'mobile/package.json') }}
+          restore-keys: |
+            android-gradle-${{ runner.os }}-
+
+      # The native compile needs more disk than the runner's default free
+      # space (run #2 died at ~35 minutes with "No space left on
+      # device"). The preinstalled emulator system images and unused
+      # language toolchains are dead weight for a compile gate.
+      - name: Free runner disk space for the native toolchain
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android/sdk/system-images \
+                       /usr/local/lib/android/sdk/emulator \
+                       /usr/share/dotnet \
+                       /usr/local/.ghcup \
+                       /opt/ghc \
+                       /usr/local/share/boost \
+                       /usr/local/lib/android/sdk/ndk \
+                       /usr/local/lib/android/sdk/cmake
+          sudo apt-get clean
+          df -h /
+
+      # The canonical build: scripts/android-build.sh carries the prebuild,
+      # the deterministic wrapper hardening (b35053a), the ABI scoping and
+      # the embedded-bundle assert (the startup-defect regression). The
+      # signing mode follows the publication request: the operator's
+      # keystore when publishing, the CI throwaway (installable
+      # verification artifact) for build-only runs.
+      - name: Build the standalone release APK (canonical path, arm64-v8a)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ inputs.publish == true && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ inputs.publish == true && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          ANDROID_KEY_ALIAS: ${{ inputs.publish == true && secrets.ANDROID_KEY_ALIAS || '' }}
+          ANDROID_KEY_PASSWORD: ${{ inputs.publish == true && secrets.ANDROID_KEY_PASSWORD || '' }}
+        run: |
+          if [ "${{ inputs.publish }}" = "true" ]; then
+            bash scripts/android-build.sh --abi arm64-v8a --signing operator
+          else
+            bash scripts/android-build.sh --abi arm64-v8a --signing ci-debug
+          fi
+
+      # Mandatory artifact integrity (every build, regardless of flags):
+      # the resolved revision (verified above), the embedded bundle
+      # (asserted by the build script), the signature actually on the
+      # artifact, and the SHA-256 checksum (staged + verified below).
+      - name: Stage the APK + verified SHA-256 checksum + signature audit
+        run: |
+          APK="mobile/android/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK" ]; then
+            echo "FATAL: the assembled APK is missing at $APK" >&2
+            exit 1
+          fi
+          if [ -n "${RESOLVED_TAG:-}" ]; then
+            LABEL="$RESOLVED_TAG"
+          else
+            LABEL="build-$(git rev-parse --short HEAD)"
+          fi
+          bash scripts/stage-artifacts.sh android \
+            "FUSION-ONE-${LABEL}-android-arm64.apk" "$APK"
+          # The signature actually on the artifact (the operator's key when
+          # publishing; the honest CI-debug audit line otherwise).
+          keytool -printcert -jarfile "dist/android/FUSION-ONE-${LABEL}-android-arm64.apk" 2>/dev/null \
+            | grep -E "Owner:|Issuer:|Valid" | head -6 || true
+
+      - name: Upload the APK + checksum (every successful build, published or not)
+        uses: actions/upload-artifact@v4
+        with:
+          name: fusion-one-android-apk
+          path: dist/android/*
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Publish into the GitHub Release of the tag (explicitly requested only)
+        if: ${{ inputs.publish == true }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/release-android.sh "$RESOLVED_TAG"
+
+      - name: Run summary
+        if: ${{ always() }}
+        run: |
+          echo "::group::Android run outcome"
+          echo "mode      : test=${{ inputs.test }} publish=${{ inputs.publish }}"
+          echo "revision  : ${RESOLVED_SHA:-<not resolved>} (${RESOLVED_REF:-})"
+          echo "build     : canonical prebuild -> arm64-v8a standalone release APK (embedded Hermes bundle asserted)"
+          echo "artifacts : staged APK + .sha256 (verified, uploaded as the workflow artifact 'fusion-one-android-apk')"
+          if [ "${{ inputs.publish }}" = "true" ]; then
+            echo "publish   : requested — operator-keystore-signed, release-android.sh staged '${RESOLVED_TAG:-}' (newly created releases are DRAFTS; the operator publishes the complete coordinated release)"
+          else
+            echo "publish   : NOT requested (publish=false) — nothing was published; the APK is CI-debug-signed (the installable verification artifact, never the distribution signing)."
+          fi
+          if [ "${{ inputs.test }}" != "true" ]; then
+            echo "tests     : NOT requested (test=false) — the verification and startup-smoke jobs were skipped by contract (no emulator tooling was installed)."
+          fi
+          echo "::endgroup::"

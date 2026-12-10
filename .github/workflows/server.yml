@@ -1,0 +1,238 @@
+# Copyright (c) 2026 developerasaad
+# All rights reserved.
+
+name: Server
+
+# FUSION ONE — the ONE backend workflow (Server CI + Server Release,
+# consolidated). Manual workflow_dispatch only: no push and no tag
+# triggers exist anywhere in the repository anymore.
+#
+# THE REFERENCE-RESOLUTION CONTRACT (runs 48588824315 / 48588613012, fixed
+# at the architecture): every dispatch — build-only, test or publication —
+# resolves its requested ref through scripts/resolve-ref.sh FIRST:
+#   validate the ref EXISTS on the remote (branch / tag / commit SHA)
+#     → resolve the IMMUTABLE commit SHA
+#       → check out that EXACT revision
+#         → verify the checkout (and, on publication, that the tag, the
+#           checkout and the version declarations agree) — all BEFORE any
+#           toolchain setup or compilation.
+# A ref that does not exist ("2.1.0", "v2.1.0" before its tag was pushed)
+# dies at resolution with a precise message, in seconds, instead of deep
+# inside actions/checkout's fetch retries.
+#
+# INPUT MATRIX (identical in server.yml / desktop.yml / android.yml):
+#   test    publish   execution
+#   false   false     build only            (no tests, no publication)
+#   true    false     test and build        (no publication)
+#   false   true      build and publish     (publication = explicit authorization)
+#   true    true      test, build, publish  (failed tests block the build,
+#                                            so nothing can publish)
+# Publication additionally requires an EXISTING version tag
+# (vMAJOR.MINOR.PATCH) and a matching checkout; a successful build or test
+# NEVER authorizes publication by itself.
+#
+# ALWAYS produced on every successful build, published or not: the native
+# Linux AMD64 executable + its verified SHA-256 checksum, uploaded to
+# GitHub Actions Artifacts.
+#
+# No Docker images are built and NOTHING is ever deployed to production.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Ref to build (branch, tag, or commit SHA). Empty = the branch selected for this dispatch. With publish=true it must be an existing version tag (vMAJOR.MINOR.PATCH).'
+        required: false
+        default: ''
+        type: string
+      test:
+        description: 'Run the full verification gate (PostgreSQL provisioning, migrations, integration tests, race detection, linting, vulnerability checks) before building.'
+        required: false
+        default: false
+        type: boolean
+      publish:
+        description: 'Publish the built artifacts into the GitHub Release of an existing version tag (draft-staged; with test=true the verification must pass first).'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  # Publication operations targeting the same release tag are SERIALIZED
+  # across all three workflows (the shared "release-<tag>" group) with
+  # queue semantics: cancel-in-progress is deliberately FALSE, so a pending
+  # publication is never discarded — it waits behind the in-flight one.
+  # Build-only runs get a run-unique group: independent builds run
+  # concurrently, never blocking each other.
+  group: ${{ inputs.publish && format('release-{0}', inputs.ref || github.ref_name) || format('build-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  # ── Optional verification (test=true): the canonical server gate ────────────
+  verify:
+    name: verify-server
+    if: ${{ inputs.test == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    # Database integration target: a disposable PostgreSQL 17 service,
+    # provisioned into the verified baseline-seeded state by
+    # scripts/ci-bootstrap-db.sh (platform shim + canonical chain +
+    # runtime role + fixtures + the deterministic baseline through the
+    # REAL application API).
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+      # The privileged migration DSN is NOT an environment variable: the
+      # migration runner (database/tools/apply.ts) takes the DSN only
+      # through an explicitly supplied environment file, which
+      # scripts/ci-bootstrap-db.sh generates as a securely permissioned
+      # temporary file and removes afterwards. Nothing here names a
+      # database credential.
+
+    steps:
+      - name: Resolve the build ref (remote validation, immutable commit)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUESTED_REF: ${{ inputs.ref || github.ref }}
+        run: |
+          echo "requested ref: $REQUESTED_REF"
+          bash scripts/resolve-ref.sh resolve "$REQUESTED_REF"
+
+      - name: Check out the resolved revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RESOLVED_SHA }}
+
+      - name: Verify the checkout is the resolved revision
+        run: bash scripts/resolve-ref.sh verify-checkout "$RESOLVED_SHA"
+
+      - name: Set up the Go toolchain (version pinned by server/go.mod)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache: true
+          cache-dependency-path: server/go.sum
+
+      - name: Set up Bun (database migration tooling)
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install database tooling dependencies
+        working-directory: database/tools
+        run: bun install --frozen-lockfile
+
+      - name: Provision the CI database (shim + chain + baseline)
+        run: bash scripts/ci-bootstrap-db.sh
+
+      - name: Verify the server (migrations-applied integration, unit, race, lint, vulnerability)
+        run: bash scripts/verify-server.sh
+
+  # ── The build (always): Linux AMD64 executable + checksum + artifacts ───────
+  build:
+    name: build-linux-amd64
+    needs: verify
+    # Runs on test=false, or after a successful verify on test=true.
+    # A failed or cancelled verification never builds (and therefore can
+    # never publish).
+    if: ${{ always() && !cancelled() && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # required only by the explicitly requested publish step
+
+    steps:
+      - name: Resolve the ref (publish = an existing version tag; otherwise any existing ref)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISH: ${{ inputs.publish }}
+          REQUESTED_REF: ${{ inputs.ref || github.ref }}
+        run: |
+          echo "requested ref: $REQUESTED_REF (publish=$PUBLISH)"
+          if [ "$PUBLISH" = "true" ]; then
+            # The publication gate: an EXISTING strict version tag only.
+            bash scripts/resolve-ref.sh resolve-release "$REQUESTED_REF"
+          else
+            bash scripts/resolve-ref.sh resolve "$REQUESTED_REF"
+          fi
+
+      - name: Check out the resolved immutable revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RESOLVED_SHA }}
+
+      - name: Fetch the release tag object (publication verification data)
+        if: ${{ inputs.publish == true }}
+        run: git fetch --no-tags origin "+refs/tags/${RESOLVED_TAG}:refs/tags/${RESOLVED_TAG}"
+
+      - name: Verify the checkout is the resolved revision (build integrity)
+        if: ${{ inputs.publish != true }}
+        run: bash scripts/resolve-ref.sh verify-checkout "$RESOLVED_SHA"
+
+      - name: Verify the release checkout (tag == checkout == revision identity)
+        if: ${{ inputs.publish == true }}
+        run: bash scripts/resolve-ref.sh verify-release-checkout "$RESOLVED_TAG" "$RESOLVED_SHA" server
+
+      - name: Set up the Go toolchain (version pinned by server/go.mod)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache: true
+          cache-dependency-path: server/go.sum
+
+      - name: Build the native Linux AMD64 executable + verified SHA-256 checksum
+        run: bash scripts/build-linux-amd64.sh
+
+      - name: Upload the artifacts + checksum (every successful build, published or not)
+        uses: actions/upload-artifact@v4
+        with:
+          name: fusionone-server-linux-amd64
+          path: |
+            dist/backend/fusionone-linux-amd64
+            dist/backend/fusionone-linux-amd64.sha256
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Publish into the GitHub Release of the tag (explicitly requested only)
+        if: ${{ inputs.publish == true }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/release-server.sh "$RESOLVED_TAG"
+
+      - name: Run summary
+        if: ${{ always() }}
+        run: |
+          echo "::group::Server run outcome"
+          echo "mode      : test=${{ inputs.test }} publish=${{ inputs.publish }}"
+          echo "revision  : ${RESOLVED_SHA:-<not resolved>} (${RESOLVED_REF:-})"
+          echo "artifacts : fusionone-linux-amd64 + .sha256 (verified at build, uploaded as the workflow artifact 'fusionone-server-linux-amd64')"
+          if [ "${{ inputs.publish }}" = "true" ]; then
+            echo "publish   : requested — release-server.sh staged '${RESOLVED_TAG:-}' (newly created releases are DRAFTS; the operator publishes the complete coordinated release)"
+          else
+            echo "publish   : NOT requested (publish=false) — nothing was published; no release, tag or deployment was touched."
+          fi
+          if [ "${{ inputs.test }}" != "true" ]; then
+            echo "tests     : NOT requested (test=false) — the verification job was skipped by contract."
+          fi
+          echo "::endgroup::"
