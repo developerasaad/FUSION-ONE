@@ -2593,3 +2593,42 @@ recommendations — ALL applied this entry:
 - Commit immediately after this entry; the push again auto-triggers
   EXACTLY ONE workflow (the smoke — the only path filter match).
   Runtime evidence recorded next.
+
+### 2026-12-10 — Smoke run #5: the KVM gap bridged and the full x86_64 build green — the boot fail-fast caught the last environmental gap (the AVD directory mismatch); ANDROID_AVD_HOME pinned
+
+#### The actual evidence (run 48558601691, job 149189831768)
+- The run-4 KVM correction WORKED: "Assert KVM hardware acceleration"
+  SUCCEEDED, and the whole build pipeline then went green on
+  ubuntu-latest — prebuild, the deterministic wrapper replacement, the
+  x86_64 keystore override, `assembleRelease`, the embedded-bundle
+  assert, the x86_64 image install and the AVD creation.
+- "Boot the emulator" failed 15 SECONDS in (the fail-fast design did
+  its job — the previous hang class is gone) and its log holds the root
+  cause: `Unknown AVD name [fusion-smoke] … there is no file
+  fusion-smoke.ini in $HOME/.android/avd … Directories are searched in
+  the order $ANDROID_AVD_HOME, $ANDROID_SDK_HOME/avd and
+  $HOME/.android/avd`.
+- Root cause: the runner image sets ANDROID_SDK_HOME, and the two tools
+  disagree where AVDs live — avdmanager WRITES under
+  `$ANDROID_SDK_HOME/.android/avd`, the emulator SEARCHES
+  `$ANDROID_SDK_HOME/avd` and `$HOME/.android/avd` (a known upstream
+  directory-resolution inconsistency). Creation succeeded; lookup could
+  never find it.
+
+#### The correction (targeted; no unchanged retry)
+- `ANDROID_AVD_HOME` is now PINNED in the workflow's top-level env
+  (one explicit directory for every step) — avdmanager and the emulator
+  agree by construction; the mismatch class cannot reappear.
+- The create step now also runs `emulator -list-avds` (the emulator's
+  OWN resolution — the proof the AVD will be found at launch, not just
+  that creation exited 0) and echoes the AVD directory contents.
+
+#### Local workspace regression gates (this session, the pushed tree)
+- typecheck (web + core + mobile): 0 errors. test:web: 58 files /
+  550 tests PASS. test:core: 23 files / 315 tests PASS. lint:web:
+  0 errors / 31 pre-existing warnings — identical to the recorded
+  baseline state.
+
+#### Delivery
+- Commit immediately after this entry; the push auto-triggers EXACTLY
+  ONE smoke run. Runtime evidence recorded next.

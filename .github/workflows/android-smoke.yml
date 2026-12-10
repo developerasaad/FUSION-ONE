@@ -68,6 +68,14 @@ env:
   VITE_API_BASE_URL: https://fusionone-backend.fusiongadgets.in
   EXPO_PUBLIC_API_BASE_URL: https://fusionone-backend.fusiongadgets.in
   CI: 'true'
+  # The AVD directory PINNED for every step (the run-5 root cause:
+  # avdmanager created the AVD but the emulator could not find it —
+  # with ANDROID_SDK_HOME set on the runner image, avdmanager writes
+  # under $ANDROID_SDK_HOME/.android/avd while the emulator searches
+  # $ANDROID_SDK_HOME/avd and $HOME/.android/avd: two tools, two
+  # directories. ONE explicit ANDROID_AVD_HOME makes them agree by
+  # construction — both read and write exactly here).
+  ANDROID_AVD_HOME: /home/runner/.android/avd
 
 jobs:
   startup-smoke:
@@ -235,8 +243,11 @@ jobs:
 
       - name: Create the AVD
         run: |
+          mkdir -p "$ANDROID_AVD_HOME"
           echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
             -n fusion-smoke -k "system-images;android-36;google_apis;x86_64" -d pixel_7
+          echo "AVD dir after creation: $(ls -la "$ANDROID_AVD_HOME")"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
 
       # Bounded, liveness-checked boot — the run-3 fix: the emulator is
       # started with MANDATORY KVM acceleration (`-accel on`: no KVM → a
