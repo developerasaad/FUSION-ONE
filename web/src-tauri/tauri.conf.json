@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "FUSION ONE",
-  "version": "2.0.13",
+  "version": "2.1.0",
   "identifier": "com.fusiongadgets.fusionone",
   "build": {
     "frontendDist": "../dist",
@@ -51,7 +51,9 @@
         "uninstallerHeaderImage": "installer/nsis-header.bmp",
         "sidebarImage": "installer/nsis-sidebar.bmp",
         "installerHooks": "./windows/hooks.nsh",
-        "languages": ["English"],
+        "languages": [
+          "English"
+        ],
         "displayLanguageSelector": false
       }
     }

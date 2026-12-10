@@ -2903,3 +2903,52 @@ path → invariants re-verified.
 - Recorded in this entry; the verification-tools additions
   (database/tools baseline-invariant + §80 checkers, scripts/serve-static)
   committed with the review batch. repo.tar refresh follows this entry.
+
+### 2026-12-10 — The v2.1.0 release preparation: the coordinated version bumps, the honest Android release pipeline, the release requirements recorded
+
+#### The coordinated version bumps (one release, one version, every target)
+- packages/core/package.json, mobile/package.json, mobile/app.json,
+  web/src-tauri/tauri.conf.json, web/src-tauri/Cargo.toml and the "app"
+  entry in web/src-tauri/Cargo.lock: 2.0.13 → **2.1.0** (the version the
+  release workflows' verify-checkout gate enforces on the desktop side).
+- Local gates on the bumped tree: typecheck:mobile 0 errors; the Expo
+  export PASS; the release-prep entry recorded with this batch.
+
+#### The Android release pipeline (§86–93, honest scope by construction)
+- scripts/release-android.sh — the Android publication twin of
+  release-server.sh: the SAME ref policy (version tags only, refused
+  otherwise — verified locally: main and empty refs are rejected), the
+  SAME release-body append-only policy with its own marker, checksum
+  verification of the artifact before publication, and the SAME serialized
+  release group as the backend + desktop workflows (release-<ref>,
+  cancel-in-progress false — three publishers, one tag, no clobbering).
+- .github/workflows/android-release.yml — tag-driven (plus the same
+  dispatch publish/build-only gating as the other two): the standalone
+  arm64 release APK with the embedded-bundle assert, published through
+  the script ONLY when signed with the OPERATOR'S keystore (the four
+  repository secrets the operator configures). Without the secrets the
+  build still runs and the verified artifact lands as a workflow
+  artifact, but NOTHING is published — a prominent OPERATOR ACTION
+  notice explains exactly how to publish (set the secrets, re-dispatch
+  on the same tag). The CI throwaway keystore is never used for
+  distribution; an unsigned/debug-signed artifact is NEVER published.
+- The publication honesty summary step prints the outcome either way
+  (PUBLISHED / NOT PUBLISHED + why / BUILD-ONLY).
+
+#### The release requirements recorded (before the tag)
+1. The operator sets the four Android signing secrets and re-dispatches
+   the android-release workflow on the tag to publish the signed APK.
+2. The production FUSIONONE_ALLOWED_ORIGINS gains the API origin
+   `https://fusionone-backend.fusiongadgets.in` (the native client's
+   declared origin — the CSRF seam) BEFORE the app reaches production
+   users.
+3. The server + desktop artifacts publish automatically on the tag
+   (their workflows re-run the FULL canonical verification first).
+
+#### Delivery
+- Commit immediately after this entry; the push auto-triggers Web CI +
+  Android CI + Server CI + the Android Startup Smoke (each EXACTLY ONE
+  run — every filter legitimately matches: the version bumps are
+  mobile/** + packages/** changes, the script is scripts/**). When all
+  are green at this revision, the annotated tag v2.1.0 follows, and the
+  tag-driven release workflows publish.
