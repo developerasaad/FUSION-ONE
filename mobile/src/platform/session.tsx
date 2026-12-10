@@ -66,6 +66,7 @@ import {
     type SessionResponse,
     type SessionUser,
 } from '@fusion-one/core'
+import { setDocumentArtifactScope } from '@/features/documents/artifact'
 
 export type { AccessState, AppUser, AppUserType, SessionUser }
 
@@ -262,6 +263,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // sign-out) — not just explicit sign-outs.
   const currentUserId = resolved?.id ?? null
   useEffect(() => {
+    // The document-artifact cache scope follows the SAME identity contract
+    // as the web provider's setInvoicePdfScope: the exact call on every
+    // resolved-user change, with the transition semantics (the initial
+    // '' → user resolution preserves that user's durable artifacts; an
+    // OBSERVED transition drops every cached artifact) owned by the
+    // acquisition layer itself.
+    setDocumentArtifactScope(currentUserId)
     if (lastUserIdRef.current !== currentUserId) {
       const hadUser = lastUserIdRef.current !== null
       lastUserIdRef.current = currentUserId

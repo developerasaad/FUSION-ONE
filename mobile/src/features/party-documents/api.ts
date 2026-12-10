@@ -18,11 +18,13 @@
  * derivations) lives in @fusion-one/core
  * (domains/party-documents/contracts.ts) and is shared with the web target.
  *
- * The encrypted byte streams (preview/download) are NOT bound here yet:
- * the in-app document preview is the next mobile documents batch, and the
- * mobile surfaces render those two actions as clearly-labeled next-batch
- * rows — the list/upload/replace/archive semantics of THIS batch never need
- * the bytes.
+ * The encrypted byte streams are bound by THIS batch through the platform
+ * pair features/documents/party-document-actions.{ts,web.ts} (preview +
+ * download): the in-app preview renders the decrypted blob in the
+ * application's preview surface, and the download delivers it with its
+ * stored original filename — honestly unavailable on the native target
+ * until the file-adapter batch lands. The list/upload/replace/archive
+ * semantics never need the bytes.
  *
  * Query invalidation is scoped to exactly one party's document list
  * (['party-documents', partyId]) through the centralized semantic map —
@@ -30,9 +32,10 @@
  */
 import { useQuery } from '@tanstack/react-query'
 
-import { apiFetch, apiUpload, type NativeFilePart } from '@/platform/api/client'
+import { apiDownload, apiFetch, apiUpload, type NativeFilePart } from '@/platform/api/client'
 import {
   partyDocumentArchivePath,
+  partyDocumentBytesPath,
   partyDocumentKeys,
   partyDocumentReplacePath,
   partyDocumentsPath,
@@ -103,6 +106,26 @@ export async function archivePartyDocument(
     { method: 'POST', body: {} },
   )
   return partyDocumentFromBody(body)
+}
+
+// ── The encrypted byte streams (the documents-pipeline milestone 5) ─────────
+
+/**
+ * Fetch the decrypted document stream for IN-APP preview (the `preview`
+ * disposition — rendered inside the application's preview surface, never
+ * handed to an external app). The Content-Disposition filename carries the
+ * stored original; the row's mime_type tells the surface how to render the
+ * blob. The transport is the ONE authenticated binary download — the client
+ * never touches storage.
+ */
+export async function fetchPartyDocumentPreview(
+  partyId: string,
+  documentId: string,
+): Promise<{ blob: Blob; fileName: string }> {
+  const { blob, filename } = await apiDownload(
+    partyDocumentBytesPath(partyId, documentId, 'preview'),
+  )
+  return { blob, fileName: filename ?? 'document' }
 }
 
 // ── TanStack Query layer ───────────────────────────────────────────────────

@@ -1,0 +1,153 @@
+// Copyright (c) 2026 developerasaad
+// All rights reserved.
+
+/**
+ * use-invoice-artifact — the document surfaces' THIN adapter over the ONE
+ * acquisition layer (the mobile mirror of the web target's useInvoicePdf
+ * over buildInvoicePdf).
+ *
+ * It introduces no second pipeline of its own — every artifact it hands to
+ * the preview/actions comes from the one established obtain step,
+ * `buildInvoiceArtifact` (artifact.ts → the bounded memory cache →
+ * in-flight dedupe → the platform durable tier → ETag revalidation → the
+ * Go documents endpoint), the exact same source Save/Share/Print consume.
+ *
+ * Responsibilities (presentation only):
+ *   1. ask the acquisition layer for the rendered artifact,
+ *   2. keep the produced blob available for the preview + the actions,
+ *   3. regenerate when the AUTHORITATIVE document version changes (the
+ *      detail response's `document.version`) or on manual refresh, while
+ *      KEEPING the current document in hand until the refreshed one is
+ *      ready (no blank states, no second fetch for the actions).
+ *
+ * `enabled` gates acquisition on the surface's real need: a target whose
+ * platform offers NO artifact-consuming capability (the native build this
+ * batch — no preview/save/share/print) never downloads bytes it cannot
+ * use; the backend-owned WhatsApp send needs no client artifact.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+import { buildInvoiceArtifact, type InvoiceType } from './artifact'
+
+export type InvoiceArtifactStatus = 'loading' | 'ready' | 'error'
+
+export interface InvoiceArtifactState {
+  /** The current artifact (the previous one stays in place during a refresh). */
+  blob: Blob | null
+  /** The canonical bill number of the artifact (the Save/Share filename base). */
+  billNumber: string | null
+  /** Surface-level status: 'loading' until the first artifact is ready. */
+  status: InvoiceArtifactStatus
+  /** Last failure message (background refresh failures keep status 'ready'). */
+  error: string | null
+  /** True while re-acquiring with an artifact already in hand. */
+  isRefreshing: boolean
+  /** Whether the CURRENT artifact is in hand (gates the activation-bound actions). */
+  isReady: boolean
+  /** Re-acquire through the pipeline (manual refresh / retry). */
+  refresh: () => void
+}
+
+export function useInvoiceArtifact(
+  invoiceId: string,
+  invoiceType: InvoiceType,
+  /**
+   * The authoritative canonical document version from the detail response
+   * (`document.version`). `undefined` means "detail not loaded yet" — the
+   * first acquisition starts only once the version is known to exist.
+   * `null` means the backend reports the document is not currently
+   * renderable — the acquisition still runs so the surface can show the
+   * server's own error. A version string drives exact-version serving: the
+   * artifact re-acquires ONLY when the version actually changes.
+   */
+  version: string | null | undefined,
+  /** Whether this surface can consume an artifact at all (the platform
+   *  capability gate — false on the native build this batch). */
+  enabled = true,
+): InvoiceArtifactState {
+  const [blob, setBlob] = useState<Blob | null>(null)
+  const [billNumber, setBillNumber] = useState<string | null>(null)
+  const [status, setStatus] = useState<InvoiceArtifactStatus>('loading')
+  const [error, setError] = useState<string | null>(null)
+  const [isRefreshing, setIsRefreshing] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+
+  const runIdRef = useRef(0)
+  const hasArtifactRef = useRef(false)
+  /** Set by refresh() — the next pipeline run bypasses the cache READ. */
+  const forceNextRef = useRef(false)
+  /** Whether the LATEST pipeline run has settled, and whether it was forced. */
+  const lastRunSettledRef = useRef(true)
+  const lastRunForcedRef = useRef(false)
+
+  useEffect(() => {
+    if (!invoiceId || !enabled || version === undefined) return
+
+    // A forced refresh may re-resolve the same version — the run it spawned
+    // must not be superseded by its own echo. Non-forced runs are only
+    // skipped while a forced run is still in flight.
+    if (!forceNextRef.current && !lastRunSettledRef.current && lastRunForcedRef.current) {
+      return
+    }
+
+    const runId = ++runIdRef.current
+    const background = hasArtifactRef.current
+    const force = forceNextRef.current
+    forceNextRef.current = false
+    lastRunForcedRef.current = force
+    lastRunSettledRef.current = false
+    if (background) {
+      setIsRefreshing(true)
+    } else {
+      setStatus('loading')
+      setError(null)
+    }
+
+    buildInvoiceArtifact(invoiceId, invoiceType, { force, version: version ?? null })
+      .then(({ blob: next, billNumber: nextBillNumber }) => {
+        if (runId !== runIdRef.current) return // superseded by a newer run
+        hasArtifactRef.current = true
+        setBlob(next)
+        setBillNumber(nextBillNumber)
+        setStatus('ready')
+        setError(null)
+      })
+      .catch((cause: unknown) => {
+        if (runId !== runIdRef.current) return
+        const message =
+          cause instanceof Error && cause.message
+            ? cause.message
+            : 'Unable to load the document.'
+        if (hasArtifactRef.current) {
+          // Background refresh failed — keep the current artifact in hand;
+          // the surface surfaces the failure.
+          setError(message)
+        } else {
+          setStatus('error')
+          setError(message)
+        }
+      })
+      .finally(() => {
+        if (runId === runIdRef.current) {
+          lastRunSettledRef.current = true
+          lastRunForcedRef.current = false
+          setIsRefreshing(false)
+        }
+      })
+  }, [invoiceId, invoiceType, version, enabled, attempt])
+
+  const refresh = useCallback(() => {
+    forceNextRef.current = true
+    setAttempt((a) => a + 1)
+  }, [])
+
+  return {
+    blob,
+    billNumber,
+    status,
+    error,
+    isRefreshing,
+    isReady: status === 'ready' && blob != null,
+    refresh,
+  }
+}

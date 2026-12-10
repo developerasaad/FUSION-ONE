@@ -21,17 +21,16 @@
  * permanent history — the converted-sale link navigates to the sale; a
  * VOID quotation states that plainly.
  *
- * HONEST NEXT-BATCH SURFACES: the document actions (preview/share — the
- * invoice-artifact pipeline is a later batch) render as clearly-disabled
- * "Next batch" rows — never fake buttons. The card structure stays mounted
- * through loading (placeholder skeletons in the permanent regions) and a
- * first-request failure renders the local Retry over the intact structure.
+ * THE DOCUMENT PIPELINE (milestone 5, mandate §68–§72): the Document card
+ * renders the canonical document actions — Preview · Save PDF · Share ·
+ * Print operating on the ONE backend-rendered artifact (the acquisition
+ * ladder in features/documents), plus the backend-owned WhatsApp send; no
+ * next-batch placeholders remain there.
  */
 import { useMemo, useState } from 'react'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import type { Href } from 'expo-router'
 import { Ban, FileText, Pencil, RefreshCw, ShoppingCart } from 'lucide-react-native'
-import type { LucideIcon } from 'lucide-react-native'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useQueryClient } from '@tanstack/react-query'
 
@@ -48,6 +47,7 @@ import { SectionHeading } from '@/ui/SectionHeading'
 import { confirmDialog } from '@/platform/confirm'
 import { ApiError } from '@/platform/api/client'
 import { invalidateProformas } from '@/features/invalidate'
+import { DocumentActionsSection } from '@/features/documents/DocumentActionsSection'
 import { useProformaDetail } from './api'
 import { voidProforma } from './mutations'
 
@@ -60,20 +60,6 @@ function DetailRow({ label, children }: { label: string; children: React.ReactNo
     <View style={styles.detailRow}>
       <Text style={styles.detailLabel}>{label}</Text>
       <View style={styles.detailValue}>{children}</View>
-    </View>
-  )
-}
-
-/** One clearly-disabled next-batch row — a real indication of future
- *  functionality, never a fake button. */
-function NextBatchRow({ label, icon: Icon }: { label: string; icon: LucideIcon }) {
-  return (
-    <View style={styles.nextBatchRow} accessibilityLabel={`${label} — arrives in the next implementation batch`}>
-      <Icon size={ICON_SIZE.sm} color={TEXT_DISABLED} />
-      <Text numberOfLines={1} style={styles.nextBatchLabel}>
-        {label}
-      </Text>
-      <StatusBadge tone="neutral">Next batch</StatusBadge>
     </View>
   )
 }
@@ -369,8 +355,14 @@ export function ProformaDetailScreen() {
                   : 'The quotation PDF is not currently renderable.'
             }
           />
-          <NextBatchRow label="Preview quotation PDF" icon={FileText} />
-          <NextBatchRow label="Share quotation PDF" icon={FileText} />
+          <DocumentActionsSection
+            invoiceId={id}
+            invoiceType="proforma"
+            version={document?.version}
+            renderable={document != null}
+            noun="Quotation"
+            billNumber={proforma?.bill_number ?? null}
+          />
         </View>
       </ScrollView>
     </View>
@@ -589,17 +581,6 @@ const styles = StyleSheet.create({
   },
   emptyNote: {
     fontSize: FONT.caption,
-    color: TEXT_DISABLED,
-  },
-  nextBatchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACE.sm,
-    paddingVertical: SPACE.xs,
-  },
-  nextBatchLabel: {
-    flex: 1,
-    fontSize: FONT.body,
     color: TEXT_DISABLED,
   },
   errorBlock: {

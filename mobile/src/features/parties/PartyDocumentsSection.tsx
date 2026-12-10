@@ -19,17 +19,20 @@
  *   - Archive is the only disposition action — a confirmation, then the
  *     archive endpoint (the same eligibility as the web tab: active rows
  *     only).
- *   - Preview / Download are clearly-labeled next-batch rows (the native
- *     in-app document preview is a later batch) — honest indications, never
- *     fake buttons.
+ *   - Preview renders the decrypted stream IN-APP through the shared
+ *     preview surface (the blob embeds as a document viewer); Download
+ *     delivers the file with its stored original filename. Both ride the
+ *     platform pair features/documents/party-document-actions.{ts,web.ts}:
+ *     REAL on the Expo web target; on native the honest capability note
+ *     (the file-adapter batch) — never fake buttons.
  *
  * Every operation goes through the authenticated backend routes
  * (features/party-documents/api.ts over the shared core contracts) — the
  * client never touches storage.
  */
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { Archive, FileImage, FileText, Plus, RefreshCw } from 'lucide-react-native'
+import { Archive, Download, FileImage, FileText, Plus, RefreshCw } from 'lucide-react-native'
 import { useQueryClient } from '@tanstack/react-query'
 
 import type { PartyDocument } from '@fusion-one/core'
@@ -44,11 +47,18 @@ import { ApiError } from '@/platform/api/client'
 import { invalidatePartyDocuments } from '@/features/invalidate'
 import {
   archivePartyDocument,
+  fetchPartyDocumentPreview,
   replacePartyDocument,
   uploadPartyDocument,
   usePartyDocuments,
 } from '@/features/party-documents/api'
 import { DOCUMENT_PICKER_AVAILABLE, pickDocumentFile } from '@/features/party-documents/pick-file'
+import {
+  PARTY_DOCUMENT_DOWNLOAD_AVAILABLE,
+  PARTY_DOCUMENT_PREVIEW_AVAILABLE,
+  downloadPartyDocumentFile,
+} from '@/features/documents/party-document-actions'
+import { ArtifactPreviewSheet } from '@/features/documents/preview'
 
 const fmtSize = (bytes: number): string => {
   if (bytes < 1024) return `${bytes} B`
@@ -86,6 +96,61 @@ export function PartyDocumentsSection({ partyId }: PartyDocumentsSectionProps) {
   const [actionError, setActionError] = useState<string | null>(null)
   /** The document pending archive confirmation. */
   const [archiveTarget, setArchiveTarget] = useState<PartyDocument | null>(null)
+
+  // ── The in-app preview (the decrypted stream through the platform pair).
+  /** The document open in the in-app preview sheet. */
+  const [previewTarget, setPreviewTarget] = useState<PartyDocument | null>(null)
+  const [previewBlob, setPreviewBlob] = useState<Blob | null>(null)
+  const [previewLoading, setPreviewLoading] = useState(false)
+  const [previewError, setPreviewError] = useState<string | null>(null)
+  const [previewAttempt, setPreviewAttempt] = useState(0)
+
+  // Fetch the decrypted preview stream whenever the preview sheet opens
+  // for a document (the retry re-runs the same acquisition).
+  useEffect(() => {
+    if (previewTarget == null) {
+      setPreviewBlob(null)
+      setPreviewError(null)
+      setPreviewLoading(false)
+      return
+    }
+    let alive = true
+    setPreviewLoading(true)
+    setPreviewError(null)
+    setPreviewBlob(null)
+    fetchPartyDocumentPreview(partyId, previewTarget.id)
+      .then(({ blob }) => {
+        if (alive) setPreviewBlob(blob)
+      })
+      .catch((err: unknown) => {
+        if (alive) {
+          setPreviewError(
+            err instanceof Error && err.message
+              ? err.message
+              : 'The document could not be opened.',
+          )
+        }
+      })
+      .finally(() => {
+        if (alive) setPreviewLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [previewTarget, partyId, previewAttempt])
+
+  const retryPreview = () => setPreviewAttempt((n) => n + 1)
+
+  // ── Download (the platform pair's disposition; failures surface through
+  //    the section's reserved error line — the action stays row-neutral,
+  //    exactly like the web tab's download). ──
+  const handleDownload = async (doc: PartyDocument) => {
+    try {
+      await downloadPartyDocumentFile(partyId, doc.id)
+    } catch (err) {
+      setActionError(toMessage(err, 'The document could not be downloaded.'))
+    }
+  }
 
   const documents = useMemo(() => documentsQuery.data ?? [], [documentsQuery.data])
   const activeCount = useMemo(() => documents.filter((d) => d.status === 'active').length, [documents])
@@ -190,12 +255,12 @@ export function PartyDocumentsSection({ partyId }: PartyDocumentsSectionProps) {
       </View>
 
       {/* The honest native seam — the document-picker module is a later
-          batch; no fake picker (the archive + preview/download semantics
+          batch; no fake picker (the archive + replace-history semantics
           of the loaded rows stay fully real). */}
       {!DOCUMENT_PICKER_AVAILABLE ? (
         <Text style={styles.seamNote}>
-          Adding documents from the device arrives with a later batch — preview and archive of the
-          existing ones work here.
+          Adding, previewing and downloading documents on this device arrives with the native
+          file batch — archiving works here, and everything works in the web preview.
         </Text>
       ) : null}
 
@@ -272,13 +337,37 @@ export function PartyDocumentsSection({ partyId }: PartyDocumentsSectionProps) {
                 </StatusBadge>
               </View>
 
-              {/* The two next-batch dispositions of the encrypted byte
-                  streams — clearly-labeled rows (the native in-app
-                  preview/download is a later batch; never fake buttons). */}
-              <View style={styles.docNextBatchRow}>
-                <NextBatchAction label="Preview document" />
-                <NextBatchAction label="Download document" />
-              </View>
+              {/* The byte-stream dispositions (the platform pair): the
+                  in-app preview + the download — REAL actions where the
+                  platform can deliver them, absent everywhere else. */}
+              {PARTY_DOCUMENT_PREVIEW_AVAILABLE || PARTY_DOCUMENT_DOWNLOAD_AVAILABLE ? (
+                <View style={styles.docActionRow}>
+                  {PARTY_DOCUMENT_PREVIEW_AVAILABLE ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Preview ${doc.file_name}`}
+                      accessibilityHint="Opens the in-app document preview"
+                      onPress={() => setPreviewTarget(doc)}
+                      style={({ pressed }) => [styles.docAction, pressed && styles.docActionPressed]}
+                    >
+                      <FileText size={14} color={TEXT_PRIMARY} />
+                      <Text style={styles.docActionLabel}>Preview</Text>
+                    </Pressable>
+                  ) : null}
+                  {PARTY_DOCUMENT_DOWNLOAD_AVAILABLE ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Download ${doc.file_name}`}
+                      accessibilityHint="Saves the document with its original filename"
+                      onPress={() => void handleDownload(doc)}
+                      style={({ pressed }) => [styles.docAction, pressed && styles.docActionPressed]}
+                    >
+                      <Download size={14} color={TEXT_PRIMARY} />
+                      <Text style={styles.docActionLabel}>Download</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
 
               {/* The real disposition actions (active rows only — the same
                   eligibility as the web tab). */}
@@ -314,23 +403,18 @@ export function PartyDocumentsSection({ partyId }: PartyDocumentsSectionProps) {
           ))}
         </View>
       )}
-    </View>
-  )
-}
-
-/** One clearly-labeled next-batch action — a real indication of future
- *  functionality, never a fake button: no press behavior, the muted
- *  "Next batch" badge beside the honest label. */
-function NextBatchAction({ label }: { label: string }) {
-  return (
-    <View
-      style={styles.nextBatchItem}
-      accessibilityLabel={`${label} — arrives in the next implementation batch`}
-    >
-      <Text numberOfLines={1} style={styles.nextBatchLabel}>
-        {label}
-      </Text>
-      <StatusBadge tone="neutral">Next batch</StatusBadge>
+      {/* The in-app document preview — the decrypted stream rendered inside
+          the application (the shared preview surface; never a new tab). */}
+      <ArtifactPreviewSheet
+        visible={previewTarget != null}
+        onClose={() => setPreviewTarget(null)}
+        title={previewTarget?.file_name ?? 'Document'}
+        blob={previewBlob}
+        mime={previewTarget?.mime_type ?? 'application/pdf'}
+        status={previewLoading ? 'loading' : previewError != null ? 'error' : 'ready'}
+        error={previewError}
+        onRetry={retryPreview}
+      />
     </View>
   )
 }
@@ -414,21 +498,6 @@ const styles = StyleSheet.create({
     fontSize: FONT.caption,
     color: TEXT_DISABLED,
     fontVariant: ['tabular-nums'],
-  },
-  docNextBatchRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: SPACE.md,
-  },
-  nextBatchItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACE.sm,
-    opacity: 0.6,
-  },
-  nextBatchLabel: {
-    fontSize: FONT.caption,
-    color: TEXT_DISABLED,
   },
   docActionRow: {
     flexDirection: 'row',

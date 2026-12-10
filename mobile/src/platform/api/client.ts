@@ -206,6 +206,63 @@ export interface DownloadedFile {
   filename: string | null
 }
 
+export interface DownloadedDocument extends DownloadedFile {
+  /** The server-issued canonical document version (X-Document-Version). */
+  version: string | null
+  /**
+   * True when the server rendered this artifact while a CONFIGURED
+   * branding asset was temporarily unavailable (X-Branding-Degraded). A
+   * degraded artifact is NOT canonical: callers must not durable-cache
+   * it under the version — the next acquisition re-fetches (the shared
+   * core contract, mandate §68–§72).
+   */
+  brandingDegraded: boolean
+}
+
+/**
+ * One authenticated DOCUMENT download: like apiDownload, plus the canonical
+ * document version header. Supports conditional revalidation — when
+ * `ifNoneMatch` is provided and the server answers 304 Not Modified, the
+ * result is `'not-modified'` and the caller reuses its cached artifact
+ * (zero PDF bytes transferred). Authorization is unchanged: a 304 is only
+ * ever issued for an authenticated, permitted request. (The mobile mirror
+ * of the web transport's apiDownloadDocument — the documents pipeline
+ * milestone 5.)
+ */
+export async function apiDownloadDocument(
+  path: string,
+  options: { ifNoneMatch?: string; timeoutMs?: number; signal?: AbortSignal } = {},
+): Promise<DownloadedDocument | 'not-modified'> {
+  const headers: Record<string, string> = {}
+  if (options.ifNoneMatch) headers['If-None-Match'] = options.ifNoneMatch
+  const bound = requestSignal(options.timeoutMs ?? DEFAULT_DOWNLOAD_TIMEOUT_MS, options.signal)
+  let res: Response
+  try {
+    res = await fetch(apiUrl(path), {
+      method: 'GET',
+      credentials: 'include',
+      headers,
+      signal: bound.signal,
+    })
+  } finally {
+    bound.cleanup()
+  }
+  if (res.status === 304) return 'not-modified'
+  if (!res.ok) {
+    // Document downloads are always business endpoints (invoices,
+    // receipts, statements) — a 401 here is a mid-session expiry, never
+    // an expected outcome.
+    maybePublishSessionExpired(res.status, false)
+    throw await toApiError(res)
+  }
+  return {
+    blob: await res.blob(),
+    filename: filenameFromDisposition(res.headers?.get?.('content-disposition') ?? null),
+    version: res.headers?.get?.('x-document-version') ?? null,
+    brandingDegraded: res.headers?.get?.('x-branding-degraded') === 'true',
+  }
+}
+
 /** One authenticated binary download with the server's filename. */
 export async function apiDownload(
   path: string,

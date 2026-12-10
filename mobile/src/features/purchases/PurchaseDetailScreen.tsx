@@ -19,19 +19,22 @@
  * web sidebar's action: not cancelled, due > 0 (the backend authorizes the
  * actual payment through the context contract).
  *
- * HONEST NEXT-BATCH SURFACES: the document actions (Save PDF / Share /
- * Print — the invoice-artifact pipeline is a later batch) render as
- * clearly-disabled "Next batch" rows — never fake buttons; every state says
- * exactly what it is. The card structure stays mounted through loading
- * (placeholder skeletons in the permanent regions) and a first-request
- * failure renders the local Retry over the intact structure.
+ * THE DOCUMENT PIPELINE (milestone 5, mandate §68–§72): the Document card
+ * renders the canonical document actions — Preview · Save PDF · Share ·
+ * Print operating on the ONE backend-rendered artifact (the acquisition
+ * ladder in features/documents), plus the backend-owned WhatsApp send;
+ * per-payment Send Receipt + the whole-history Send Payment Statement
+ * mirror the web detail's PaymentsDialog. The remaining bill write
+ * (cancel) renders as a clearly-disabled "Next batch" row — never a fake
+ * button. The card structure stays mounted through loading (placeholder
+ * skeletons in the permanent regions) and a first-request failure renders
+ * the local Retry over the intact structure.
  */
 import { useState } from 'react'
 import { useLocalSearchParams } from 'expo-router'
-import { Ban, FileText, Printer, RefreshCw, Share2, Wallet } from 'lucide-react-native'
+import { Ban, RefreshCw, Wallet } from 'lucide-react-native'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useQueryClient } from '@tanstack/react-query'
-import type { LucideIcon } from 'lucide-react-native'
 
 import type { PurchaseDetail } from '@fusion-one/core'
 import { BORDER, DANGER, FONT, RADIUS, SPACE, SURFACE_BACKGROUND, SURFACE_CARD, TEXT_DISABLED, TEXT_PRIMARY, TEXT_SECONDARY } from '@/theme/tokens'
@@ -43,6 +46,8 @@ import { StatusBadge } from '@/ui/StatusBadge'
 import { SectionHeading } from '@/ui/SectionHeading'
 import { PayPartySheet } from '@/features/payments/PayPartySheet'
 import { useInvoicePayments } from '@/features/payments/api'
+import { ReceiptSendButton, useReceiptSend, useStatementSend } from '@/features/payments/receipt-send'
+import { DocumentActionsSection } from '@/features/documents/DocumentActionsSection'
 import { purchasesKeys, usePurchaseDetail } from './api'
 import { INVOICE_STATUS_PRESENTATION, deriveInvoiceStatus } from '@/features/sales/invoice-status'
 
@@ -55,21 +60,6 @@ function DetailRow({ label, children }: { label: string; children: React.ReactNo
     <View style={styles.detailRow}>
       <Text style={styles.detailLabel}>{label}</Text>
       <View style={styles.detailValue}>{children}</View>
-    </View>
-  )
-}
-
-/** One clearly-disabled next-batch row — a real indication of future
- *  functionality, never a fake button: no press behavior, the muted
- *  "Next batch" badge beside the honest label. */
-function NextBatchRow({ label, icon: Icon }: { label: string; icon: LucideIcon }) {
-  return (
-    <View style={styles.nextBatchRow} accessibilityLabel={`${label} — arrives in the next implementation batch`}>
-      <Icon size={18} color={TEXT_DISABLED} />
-      <Text numberOfLines={1} style={styles.nextBatchLabel}>
-        {label}
-      </Text>
-      <StatusBadge tone="neutral">Next batch</StatusBadge>
     </View>
   )
 }
@@ -111,6 +101,13 @@ export function PurchaseDetailScreen() {
   const handleRecorded = () => {
     void queryClient.invalidateQueries({ queryKey: purchasesKeys.detail(id) })
   }
+
+  // The per-payment receipt sends + the whole-history payment statement
+  // (the backend-owned WhatsApp deliveries — the mobile mirror of the web
+  // detail's PaymentsDialog rows and footer action; purchase payments are
+  // the payment-out direction).
+  const receiptSend = useReceiptSend('out')
+  const statementSend = useStatementSend(id, 'purchase')
 
   if (detailQuery.isError) {
     return (
@@ -301,17 +298,35 @@ export function PurchaseDetailScreen() {
                         .join(' · ') || '—'}
                     </Text>
                   </View>
-                  <MoneyText value={payment.amount} size="sm" tone="danger" />
+                  <View style={styles.itemMoneyBlock}>
+                    <MoneyText value={payment.amount} size="sm" tone="danger" />
+                    <ReceiptSendButton
+                      busy={receiptSend.sendingId === payment.id}
+                      disabled={receiptSend.sendingId !== null && receiptSend.sendingId !== payment.id}
+                      onPress={() => void receiptSend.sendReceipt(payment.id)}
+                    />
+                  </View>
                 </View>
               ))}
+              {/* The whole-history payment statement — the backend-owned
+                  delivery (the web PaymentsDialog's footer action). */}
+              <Button
+                title={statementSend.isSending ? 'Sending statement…' : 'Send Payment Statement'}
+                variant="outline"
+                onPress={() => void statementSend.sendStatement()}
+                loading={statementSend.isSending}
+                disabled={receiptSend.sendingId !== null}
+                fullWidth
+              />
             </View>
           )}
         </View>
 
-        {/* The document card — the version presence + the clearly-disabled
-            next-batch document actions (the invoice-artifact pipeline —
-            save/share/print — is a later batch; these are honest
-            indications, never fake buttons). */}
+        {/* The document card — the version presence + the canonical
+            document actions (Preview · Save · Share · Print over the ONE
+            backend-rendered artifact, + the backend-owned WhatsApp send).
+            On the native target the artifact actions render as the honest
+            capability note — never fake buttons. */}
         <View style={styles.card}>
           <SectionHeading
             title="Document"
@@ -323,9 +338,14 @@ export function PurchaseDetailScreen() {
                   : 'The bill PDF is not currently renderable.'
             }
           />
-          <NextBatchRow label="Save bill PDF" icon={FileText} />
-          <NextBatchRow label="Share bill PDF" icon={Share2} />
-          <NextBatchRow label="Print bill PDF" icon={Printer} />
+          <DocumentActionsSection
+            invoiceId={id}
+            invoiceType="purchase"
+            version={document?.version}
+            renderable={document != null}
+            noun="Bill"
+            billNumber={purchase?.bill_number ?? null}
+          />
         </View>
       </ScrollView>
 
@@ -468,6 +488,10 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     gap: 2,
   },
+  itemMoneyBlock: {
+    alignItems: 'flex-end',
+    gap: SPACE.sm,
+  },
   itemTitle: {
     fontSize: FONT.body,
     fontWeight: '500',
@@ -490,17 +514,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACE.md,
-  },
-  nextBatchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACE.md,
-    minHeight: 44,
-    opacity: 0.6,
-  },
-  nextBatchLabel: {
-    flexShrink: 1,
-    fontSize: FONT.body,
-    color: TEXT_DISABLED,
   },
 })

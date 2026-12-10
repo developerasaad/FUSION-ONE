@@ -1532,3 +1532,51 @@ authentication lifecycle and the §42 editor conventions throughout.
 - Android native compilation CI (§87); the full cross-device
   verification matrix (§80); independent review (§84); release v2.1.0
   (§86–93).
+
+### 2026-12-10 — Milestone 5: the document/device integration adapters (§68–72)
+
+#### Status
+VERIFIED (locally; remote CI after push)
+
+#### Changes completed
+- The ONE mobile artifact acquisition layer (features/documents/
+  artifact.ts — the web ladder mirrored): memory → in-flight dedupe →
+  platform durable tier → network + ETag revalidation (If-None-Match →
+  304, zero bytes), keyed by the backend-issued canonical version via
+  the core documentArtifactPath; bounded LRU memory cache; branding-
+  degraded artifacts NEVER durable-cached; scope transitions bound to
+  the session provider (the web's setInvoicePdfScope contract).
+- The platform adapter pairs (.ts native / .web.ts Expo web):
+  durable-cache (web: a REAL versioned IndexedDB store; native: the
+  honest no-op with the next-build library documented), actions
+  (save/share/print), preview (the PDF surface), party-document-actions.
+- The DocumentActionsSection wired into the sale/purchase/proforma
+  details replacing the placeholder rows: Preview · Save · Share ·
+  Print from the EXACT acquired artifact (the adapters receive the
+  section's own blob — a second fetch impossible by construction), +
+  the backend-owned WhatsApp send routed through the messaging surface.
+- REAL on the Expo web target: blob-URL document viewer, browser
+  download save, Web Share API with files (download fallback),
+  artifact-frame print. On native this build: honest capability
+  notices with the exact next-build library list (react-native-pdf /
+  expo-file-system / expo-sharing / expo-print).
+- PARITY FINDING (verified before implementing): the web has NO receipt
+  download kind — receipts reach customers ONLY through the backend
+  WhatsApp pipeline. The mobile mirrors exactly (Send Receipt on the
+  payments surfaces + Send Payment Statement where the web has them);
+  no invented receipt-download capability.
+
+#### Verification
+- typecheck:mobile 0 errors; expo export PASS (the web variants
+  confirmed in the bundle: IndexedDB store, navigator.canShare, iframe
+  embed, If-None-Match, the branding gate); typecheck:web 0 errors;
+  test:web 58 files / 549 tests PASS unchanged; scope clean.
+
+#### Delivery
+- Commit after this entry; SHA + CI next.
+
+#### Next actions
+- The rendered smoke of the 7b–8a surfaces (messaging, alerts, settings,
+  users, profile, documents) at phone viewports.
+- Android native compilation CI (§87); the remaining §80 matrix
+  scenarios; independent review (§84); release v2.1.0 preparation.

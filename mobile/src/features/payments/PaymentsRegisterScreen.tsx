@@ -19,12 +19,16 @@
  * resolved-FY echo labels the register (read-only mode applies to the
  * register's only write-adjacent action — the receipt send).
  *
- * HONEST SEAM: the web page's per-row "Send Receipt" (the WhatsApp manual
- * send) rides the messaging pipeline — a later mobile batch (the Messages
- * workspace is still a placeholder); the register states that seam plainly
- * instead of offering a fake control. Recording payments happens from the
- * invoice/bill detail surfaces (the Receive Payment / Pay Party sheets) —
- * exactly like the web, never from this register.
+ * SEND RECEIPT (milestone 5, mandate §68–§72): the per-row receipt action
+ * mirrors the web PaymentsPage exactly — the backend-owned WhatsApp
+ * delivery (a durable 202 intent observed to its truthful terminal
+ * outcome; the receipt PDF is rendered server-side, never downloaded or
+ * attached client-side). Disabled while browsing a closed financial year,
+ * exactly like the web register's read-only mode.
+ *
+ * Recording payments happens from the invoice/bill detail surfaces (the
+ * Receive Payment / Pay Party sheets) — exactly like the web, never from
+ * this register.
  */
 import { useMemo, useState } from 'react'
 import { FlatList, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native'
@@ -45,14 +49,28 @@ import { withAlpha } from '@/ui/color'
 import { useDebouncedValue } from '@/features/use-debounced-value'
 import { ListFirstLoadError, ListStatusTail } from '@/features/list/ListStatusTail'
 import { useInfiniteListPagination } from '@/features/list/use-list-pagination'
+import { ReceiptSendButton, useReceiptSend } from '@/features/payments/receipt-send'
 import { usePaymentsRegister } from './api'
 
 /** The search debounce cadence (the web register's 300ms). */
 const SEARCH_DEBOUNCE_MS = 300
 
 /** One register row — party + referenced bill + date on the left; the
- *  direction-signed amount, the account/mode lines on the right. */
-function PaymentListRow({ payment, isIn }: { payment: PaymentRow; isIn: boolean }) {
+ *  direction-signed amount, the account/mode lines and the receipt send
+ *  on the right. */
+function PaymentListRow({
+  payment,
+  isIn,
+  receiptBusy,
+  receiptDisabled,
+  onSendReceipt,
+}: {
+  payment: PaymentRow
+  isIn: boolean
+  receiptBusy: boolean
+  receiptDisabled: boolean
+  onSendReceipt: () => void
+}) {
   const partyName = payment.parties?.name ?? null
   const billNumber = isIn ? payment.sales?.bill_number : payment.purchases?.bill_number
   const amount = Number(payment.amount)
@@ -89,6 +107,9 @@ function PaymentListRow({ payment, isIn }: { payment: PaymentRow; isIn: boolean 
         <Text numberOfLines={1} style={styles.modeLine}>
           {payment.payment_modes?.name ?? ''}
         </Text>
+        {/* The per-row receipt send — the backend-owned WhatsApp delivery
+            (the mobile mirror of the web register's row action). */}
+        <ReceiptSendButton busy={receiptBusy} disabled={receiptDisabled} onPress={onSendReceipt} />
       </View>
     </View>
   )
@@ -140,6 +161,13 @@ export function PaymentsRegisterScreen() {
 
   const pagination = useInfiniteListPagination(paymentsQuery)
 
+  // The per-row receipt sends (the backend-owned WhatsApp delivery — the
+  // direction follows the active tab; one in-flight send at a time).
+  const receiptSend = useReceiptSend(isIn ? 'in' : 'out')
+  // The register's read-only rule (the web's): receipts cannot be sent while
+  // browsing a closed financial year.
+  const receiptReadOnly = fy != null
+
   const [refreshing, setRefreshing] = useState(false)
   const handleRefresh = async () => {
     setRefreshing(true)
@@ -184,7 +212,17 @@ export function PaymentsRegisterScreen() {
         ]}
         data={payments}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <PaymentListRow payment={item} isIn={isIn} />}
+        renderItem={({ item }) => (
+          <PaymentListRow
+            payment={item}
+            isIn={isIn}
+            receiptBusy={receiptSend.sendingId === item.id}
+            receiptDisabled={
+              receiptReadOnly || (receiptSend.sendingId !== null && receiptSend.sendingId !== item.id)
+            }
+            onSendReceipt={() => void receiptSend.sendReceipt(item.id)}
+          />
+        )}
         onEndReached={pagination.loadMore}
         onEndReachedThreshold={0.5}
         ListHeaderComponent={
@@ -220,12 +258,13 @@ export function PaymentsRegisterScreen() {
                 style={styles.searchInput}
               />
             </View>
-            {/* The honest messaging seam — the web page's per-row Send
-                Receipt rides the WhatsApp pipeline, a later mobile batch;
-                no fake control renders. */}
-            <Text style={styles.seamNote}>
-              Sending payment receipts on WhatsApp arrives with the messages batch.
-            </Text>
+            {/* The read-only note while browsing a closed financial year —
+                the receipt sends stay disabled, exactly like the web. */}
+            {fy != null ? (
+              <Text style={styles.seamNote}>
+                Receipts cannot be sent while browsing a closed financial year.
+              </Text>
+            ) : null}
           </View>
         }
         ListEmptyComponent={listEmpty()}

@@ -16,17 +16,21 @@
  * PaymentDialog performs (the action-scoped payment-context fetch + the
  * sale payments endpoint + the centralized semantic invalidation).
  *
- * HONEST NEXT-BATCH SURFACES: the document actions (preview/share — the
- * invoice-artifact pipeline is a later batch) and the remaining invoice
- * writes (edit, cancel, delete, reminders) render as clearly-disabled
- * "Next batch" rows — never fake buttons; every state says exactly what it
- * is. The card structure stays mounted through loading (placeholder
- * skeletons in the permanent regions) and a first-request failure renders
- * the local Retry over the intact structure.
+ * THE DOCUMENT PIPELINE (milestone 5, mandate §68–§72): the Document card
+ * renders the canonical document actions — Preview · Save PDF · Share ·
+ * Print operating on the ONE backend-rendered artifact (the acquisition
+ * ladder in features/documents), plus the backend-owned WhatsApp send;
+ * per-payment Send Receipt + the whole-history Send Payment Statement
+ * mirror the web detail's PaymentsDialog. The remaining invoice writes
+ * (edit, cancel, delete, reminders) render as clearly-disabled "Next
+ * batch" rows — never fake buttons; every state says exactly what it is.
+ * The card structure stays mounted through loading (placeholder skeletons
+ * in the permanent regions) and a first-request failure renders the local
+ * Retry over the intact structure.
  */
 import { useState } from 'react'
 import { useLocalSearchParams } from 'expo-router'
-import { Ban, BellRing, FileText, Pencil, RefreshCw, Wallet } from 'lucide-react-native'
+import { Ban, BellRing, Pencil, RefreshCw, Wallet } from 'lucide-react-native'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useQueryClient } from '@tanstack/react-query'
 import type { LucideIcon } from 'lucide-react-native'
@@ -42,6 +46,8 @@ import { SectionHeading } from '@/ui/SectionHeading'
 import { formatMoney } from '@fusion-one/core'
 import { ReceivePaymentSheet } from '@/features/payments/ReceivePaymentSheet'
 import { useInvoicePayments } from '@/features/payments/api'
+import { ReceiptSendButton, useReceiptSend, useStatementSend } from '@/features/payments/receipt-send'
+import { DocumentActionsSection } from '@/features/documents/DocumentActionsSection'
 import { salesKeys, useSaleDetail } from './api'
 import { INVOICE_STATUS_PRESENTATION, deriveInvoiceStatus } from './invoice-status'
 
@@ -123,6 +129,12 @@ export function SaleDetailScreen() {
   const handleRecorded = () => {
     void queryClient.invalidateQueries({ queryKey: salesKeys.detail(id) })
   }
+
+  // The per-payment receipt sends + the whole-history payment statement
+  // (the backend-owned WhatsApp deliveries — the mobile mirror of the web
+  // detail's PaymentsDialog rows and footer action).
+  const receiptSend = useReceiptSend('in')
+  const statementSend = useStatementSend(id, 'sale')
 
   if (detailQuery.isError) {
     return (
@@ -283,17 +295,35 @@ export function SaleDetailScreen() {
                         .join(' · ') || '—'}
                     </Text>
                   </View>
-                  <MoneyText value={payment.amount} size="sm" tone="success" />
+                  <View style={styles.itemMoneyBlock}>
+                    <MoneyText value={payment.amount} size="sm" tone="success" />
+                    <ReceiptSendButton
+                      busy={receiptSend.sendingId === payment.id}
+                      disabled={receiptSend.sendingId !== null && receiptSend.sendingId !== payment.id}
+                      onPress={() => void receiptSend.sendReceipt(payment.id)}
+                    />
+                  </View>
                 </View>
               ))}
+              {/* The whole-history payment statement — the backend-owned
+                  delivery (the web PaymentsDialog's footer action). */}
+              <Button
+                title={statementSend.isSending ? 'Sending statement…' : 'Send Payment Statement'}
+                variant="outline"
+                onPress={() => void statementSend.sendStatement()}
+                loading={statementSend.isSending}
+                disabled={receiptSend.sendingId !== null}
+                fullWidth
+              />
             </View>
           )}
         </View>
 
-        {/* The document card — the version presence + the clearly-disabled
-            next-batch document actions (the invoice-artifact pipeline —
-            preview/share/print — is a later batch; these are honest
-            indications, never fake buttons). */}
+        {/* The document card — the version presence + the canonical
+            document actions (Preview · Save · Share · Print over the ONE
+            backend-rendered artifact, + the backend-owned WhatsApp send).
+            On the native target the artifact actions render as the honest
+            capability note — never fake buttons. */}
         <View style={styles.card}>
           <SectionHeading
             title="Document"
@@ -305,8 +335,14 @@ export function SaleDetailScreen() {
                   : 'The invoice PDF is not currently renderable.'
             }
           />
-          <NextBatchRow label="Preview invoice PDF" icon={FileText} />
-          <NextBatchRow label="Share invoice PDF" icon={FileText} />
+          <DocumentActionsSection
+            invoiceId={id}
+            invoiceType="sale"
+            version={document?.version}
+            renderable={document != null}
+            noun="Invoice"
+            billNumber={sale?.bill_number ?? null}
+          />
         </View>
 
         {/* The remaining invoice actions of the web sidebar — honest
