@@ -2632,3 +2632,115 @@ recommendations — ALL applied this entry:
 #### Delivery
 - Commit immediately after this entry; the push auto-triggers EXACTLY
   ONE smoke run. Runtime evidence recorded next.
+
+### 2026-12-10 — SMOKE RUN #6: THE MILESTONE EVIDENCE — the app cold-launches natively, the splash DISMISSES, a real surface renders; plus the INDEPENDENT REVIEW (verdict NEEDS-FIXES) and every review fix landed
+
+#### Smoke run #6 (run 48561532462) — the native runtime milestone
+- The AVD-directory correction WORKED: image install, AVD creation AND the
+  emulator BOOT all succeeded (KVM acceleration, ~50s), and the APK
+  INSTALLED on the booted device.
+- THE EVIDENCE THAT MATTERS (the uiautomator dump in the job log, not a
+  claim): `am start -W` reported **LaunchState: COLD, TotalTime 4146ms**,
+  and the window hierarchy then contained REAL rendered application
+  TextViews in package com.fusiongadgets.fusionone — the recoverable
+  failure surface with its buttons:
+  "Cannot reach FUSION ONE" / "The FUSION ONE server could not be
+  reached. Check your connection and try again." / Try Again / Go to
+  Sign In.
+  THE OPERATOR'S DEFECT CLASS IS DEAD ON A REAL EMULATOR: the app
+  installed, cold-launched, DISMISSED THE SPLASH, and rendered a real,
+  interactive, correctly-classified surface in ~4 seconds — no Metro
+  server, no dead splash, no hang. This is the first NATIVE runtime
+  evidence in the project's history.
+- The run then failed scenario 1 only because the app's session probe
+  could not reach the production backend from INSIDE the emulator — the
+  app answered with exactly the surface it is designed to show. Root
+  cause (from the emulator log + the guest-network class): the guest
+  answers sys.boot_completed=1 BEFORE the virtual WiFi actually
+  connects, and the probe has no auto-retry BY DESIGN (the recoverable
+  surface is the honest answer). The smoke raced the guest network.
+
+#### The smoke corrections (all evidence-driven)
+- `-dns-server 8.8.8.8,1.1.1.1` on the emulator (the standard guest-DNS
+  hardening).
+- NEW "Wait for the guest network" step: bounded (120s) raw-connectivity
+  poll (`ping 8.8.8.8` from the guest) + the runner-side backend
+  reachability echo + the guest DNS evidence — the app is only judged
+  after the guest can actually route.
+- Scenario 1 hardened: ONE relaunch on a first-probe transport failure
+  (the exact user's Try Again equivalent — a fresh cold start), and on
+  terminal failure the FULL logcat + screenshots are captured into the
+  evidence artifact (the run-6 gap: the logcat was never captured).
+
+#### The DB-backed suites against the RESTORED TEST DB (round 2, clean)
+- **authentication: `ok` 1333.662s — the FULL suite, zero failures.** The
+  documented sandbox pooler-hang exclusion is RESOLVED (bounded-pool
+  server/.env + the live TEST project); the suite ran under the
+  canonical 45m budget.
+- Round 1's failures were the runner's own errors, recorded honestly:
+  the 10-minute default timeout (the canonical gate uses `-timeout 45m`)
+  and mid-run fixture contamination from THIS session's concurrent
+  browser E2E + password reset on the shared E2E account (the
+  TestExpiredCodeRegeneration ACCOUNT_BLOCKED). Round 2 ran ALONE with
+  the canonical budget — and passed.
+- sales: in flight at this entry; recorded in the next entry.
+
+#### The INDEPENDENT REVIEW (§84) — verdict NEEDS-FIXES — ALL findings addressed
+- **B-1 (MAJOR, financial)**: sale create/update compared an UNROUNDED
+  computed total against a PARSED payment at the cents boundary — an
+  exact-total payment was spuriously rejected (`paid > finalTotal` by
+  1 ulp). PROBED, not guessed: total 100.10 − discount 0.20 computes to
+  99.89999999999999147349 while the customer's 99.90 parses to
+  99.90000000000000568434. FIXED: `roundMoney` (cents) on BOTH sides of
+  every derivation/comparison in Create and Update; a pure unit test
+  (money_test.go — the probed case + a boundary table + the drift
+  premise pin) AND a DB-backed regression
+  (TestSalesCreateExactTotalPayment: 100.10/0.20/99.90 → final_total
+  99.90, due 0) land with it.
+- **C-1 (MAJOR, native-blocking)**: React Native's fetch sends NO
+  Origin/Referer — the production fail-closed CSRF gate rejected EVERY
+  mutating request including login (LIVE-VERIFIED against production:
+  403 CSRF_ORIGIN_REJECTED with and without the declared origin — the
+  production config does not yet trust the API origin either). FIXED at
+  the transport seam: the native client now DECLARES its origin on every
+  unsafe method, derived from the ONE resolved API base (never a second
+  config source); browser targets untouched. VERIFIED END-TO-END
+  locally: with the API origin added to the sandbox
+  FUSIONONE_ALLOWED_ORIGINS, a no-Origin POST still fails closed (403)
+  while the declared-origin POST passes the gate to credential
+  validation (401).
+- **OPERATOR ACTION (production, recorded as a release requirement)**:
+  add the API origin `https://fusionone-backend.fusiongadgets.in` to
+  FUSIONONE_ALLOWED_ORIGINS on the production backend — without it the
+  native app cannot authenticate in production. The deployed-release
+  checklist gains this line.
+- **A-1 (MINOR, the startup-defect class)**: a cold deep-link entry
+  rendered a NULL group under the already-dismissed splash in the three
+  guarded gates ((app)/_layout, profile-setup, setup-store). FIXED: all
+  three now render the SAME StartupPending surface the root gate uses —
+  no null frame exists anywhere in the startup lifecycle.
+- **A-2 (NOTE)**: the stale index.tsx header comment (splash dismissal
+  moved to the root layout) corrected.
+- Review PASS verbatim: the startup-gate contract, the shared-contract
+  field-for-field spot-checks (sales + accounts), the honest platform
+  adapters, the ledger transactionality (no double-writes; transfer
+  writes both legs atomically), the one-path proforma conversion, the
+  closed-FY double enforcement, the hashed-token session model, the
+  fail-closed Origin check coverage, the least-privilege DB role, the
+  secret hygiene (no leaks in the tracked tree) and the honest CI
+  signing all HELD. Remaining NOTES (cancelled-sale register rows,
+  ledger policy shape granularity) are recorded for the next contract
+  pass.
+
+#### Local verification of the batch
+- Go: gofmt clean, vet clean, build clean;
+  TestRoundMoneyEliminatesParsedVsComputedDrift PASS.
+- typecheck:mobile 0 errors (the Origin declaration compiles);
+  typecheck:core 0; expo export PASS; typecheck:web 0;
+  test:web 58 files / 550 tests PASS unchanged.
+
+#### Delivery
+- Commit immediately after this entry; the push auto-triggers Web CI +
+  Android CI + the Android Startup Smoke (each EXACTLY ONE run — every
+  workflow's path filter legitimately matches this batch's mobile +
+  workflow changes). Runtime evidence recorded next.

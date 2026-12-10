@@ -2449,3 +2449,51 @@ func TestProformasLifecycle(t *testing.T) {
 		in.TradeIns = []ProformaTradeInInput{{Description: "x", Qty: iPtr(0)}}
 	}, "Trade-in quantity must be a whole number of at least 1")
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The cents-boundary regression (the independent financial review's B-1):
+// an EXACT-TOTAL payment at the parsed-vs-computed float seam.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// TestSalesCreateExactTotalPayment: total 100.10 − discount 0.20 with the
+// customer paying EXACTLY the displayed 99.90. This is the PROBED pre-fix
+// defect case: the unrounded computed final total (99.89999999999999147349)
+// sat below the parsed payment (99.90000000000000568434) and the
+// `paid > finalTotal` boundary spuriously rejected a legitimate full
+// payment. The sale must now be created with final_total 99.90, due 0.
+func TestSalesCreateExactTotalPayment(t *testing.T) {
+	pool := connectPool(t)
+	admin := fixtureAdmin(t)
+	_ = admin
+	ctx := context.Background()
+	service := NewService(pool, financialyear.NewResolver(pool))
+	inventoryService := inventory.NewService(pool, financialyear.NewResolver(pool))
+	ownerID := userIDByEmail(t, pool, ownerEmail)
+	openFY := yearIDByStatus(t, pool, "open")
+	snap := snapshotFY(t, pool, openFY)
+
+	device := createStockDevice(t, inventoryService, ownerID)
+	t.Cleanup(func() { cleanupDevices(t, admin, device.ID) })
+	input := saleBase(t, pool, device.ID)
+	input.Items[0].SoldPrice = f64(100.10)
+	input.Discount = f64(0.20)
+	input.Paid = f64(99.90)
+
+	result, err := service.Create(ctx, ownerID, input)
+	if err != nil {
+		t.Fatalf("an exact-total payment must be accepted (the B-1 regression): %v", err)
+	}
+	t.Cleanup(func() { cleanupSale(t, admin, result.SaleID, snap) })
+
+	var finalTotal, paid, due float64
+	if err := pool.QueryRow(ctx, `
+                SELECT final_total, paid, due FROM public.sales WHERE id = $1`,
+		result.SaleID).Scan(&finalTotal, &paid, &due); err != nil {
+		t.Fatal(err)
+	}
+	// The authoritative cents values (numeric(12,2) — exact in SQL).
+	if fmt.Sprintf("%.2f", finalTotal) != "99.90" || fmt.Sprintf("%.2f", paid) != "99.90" || due != 0 {
+		t.Fatalf("final=%v paid=%v due=%v — the exact-total sale must carry final_total 99.90, paid 99.90, due 0",
+			finalTotal, paid, due)
+	}
+}

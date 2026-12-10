@@ -262,6 +262,7 @@ jobs:
           ADB="$ANDROID_HOME/platform-tools/adb"
           "$ANDROID_HOME/emulator/emulator" -avd fusion-smoke -no-window -no-audio \
             -no-boot-anim -gpu swiftshader_indirect -accel on -no-snapshot \
+            -dns-server 8.8.8.8,1.1.1.1 \
             > /tmp/emulator.log 2>&1 &
           EMU_PID=$!
           echo "emulator pid: $EMU_PID"
@@ -303,16 +304,67 @@ jobs:
           "$ADB" install -r \
             mobile/android/app/build/outputs/apk/release/app-release.apk
 
+      # ── Guest network evidence + the settle window (the run-6 lesson) ─────────
+      # Run 6 proved the app cold-launches and renders a real surface natively
+      # — but its session probe raced the emulator's virtual WiFi: the guest
+      # answers sys.boot_completed=1 BEFORE the VirtWifi network is actually
+      # connected, and the probe has no auto-retry (by design — the recoverable
+      # surface is the honest answer to a failed probe). The smoke therefore
+      # waits for REAL outbound connectivity before judging the app, and
+      # captures the network evidence either way.
+      - name: Wait for the guest network (bounded, with evidence)
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          echo "runner-side backend reachability: $(curl -sS -o /dev/null -w '%{http_code} in %{time_total}s' https://fusionone-backend.fusiongadgets.in/api/status) (401 = the backend answers)"
+          CONNECTED=no
+          for i in $(seq 1 24); do
+            if "$ADB" shell ping -c 1 8.8.8.8 >/dev/null 2>&1; then
+              echo "guest raw connectivity after $((i*5))s"
+              CONNECTED=yes
+              break
+            fi
+            sleep 5
+          done
+          if [ "$CONNECTED" != "yes" ]; then
+            echo "WARNING: the guest never gained raw outbound connectivity within 120s — the app probe cannot succeed; continuing to capture evidence"
+          fi
+          echo "guest DNS resolution attempt:"
+          "$ADB" shell ping -c 1 fusionone-backend.fusiongadgets.in 2>&1 | head -3 || true
+          "$ADB" shell getprop | grep -iE "net\.dns|dhcp" | head -6 || true
+
       # ── Scenario 1: cold install → launch → login screen renders ───────────
+      # A first-launch transport failure is INDETERMINATE by the app's own
+      # contract (the recoverable surface) — the smoke relaunches ONCE (a
+      # fresh cold start, exactly what a user tapping Try Again gets) before
+      # judging; on failure it captures the FULL logcat + a screenshot so the
+      # artifact always holds the actual probe error (the run-6 gap: the
+      # failure surface rendered but the logcat was never captured).
       - name: Launch and verify the unauthenticated startup surface
         working-directory: mobile
         run: |
           ADB="$ANDROID_HOME/platform-tools/adb"
           "$ADB" logcat -c
           "$ADB" shell am start -W -n com.fusiongadgets.fusionone/.MainActivity
-          bash "$GITHUB_WORKSPACE/.github/scripts/smoke-wait-for-text.sh" "Sign in to access your business." 90
-          "$ADB" exec-out screencap -p > /tmp/smoke-login.png
-          echo "login screen rendered; the splash was dismissed"
+          if bash "$GITHUB_WORKSPACE/.github/scripts/smoke-wait-for-text.sh" "Sign in to access your business." 90; then
+            "$ADB" exec-out screencap -p > /tmp/smoke-login.png
+            echo "login screen rendered; the splash was dismissed"
+            exit 0
+          fi
+          echo "first launch did not reach the login surface — capturing the surface state, then relaunching once (the user's Try Again equivalent)"
+          "$ADB" exec-out screencap -p > /tmp/smoke-launch-retry-before.png
+          sleep 10
+          "$ADB" shell am force-stop com.fusiongadgets.fusionone
+          "$ADB" shell am start -W -n com.fusiongadgets.fusionone/.MainActivity
+          if bash "$GITHUB_WORKSPACE/.github/scripts/smoke-wait-for-text.sh" "Sign in to access your business." 90; then
+            "$ADB" exec-out screencap -p > /tmp/smoke-login.png
+            echo "login screen rendered on the fresh launch; the splash was dismissed"
+            exit 0
+          fi
+          echo "FATAL: the login surface never rendered — full logcat + screenshot captured below"
+          "$ADB" exec-out screencap -p > /tmp/smoke-launch-failed.png
+          "$ADB" logcat -d > /tmp/smoke-launch-failed.logcat
+          grep -E "ReactNativeJS|OkHttp|UnknownHost|SocketTimeout|SSLException|FATAL" /tmp/smoke-launch-failed.logcat | tail -40 || true
+          exit 1
 
       - name: Assert no fatal startup exceptions
         run: |

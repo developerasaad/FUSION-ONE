@@ -42,14 +42,16 @@ import {
   TEXT_PRIMARY,
   TEXT_SECONDARY,
 } from '@/theme/tokens'
+import { StartupPending } from '@/features/startup/StartupSurfaces'
 
 export default function SetupStoreScreen() {
   const { state, profileComplete, destination } = useAccessRoute()
   const { signOut } = useSession()
   const insets = useSafeAreaInsets()
 
-  // While resolving: no flash of either surface.
-  if (state === 'LOADING') return null
+  // While resolving: the honest pending surface (never a null frame under
+  // an already-dismissed splash — the independent review's A-1 correction).
+  if (state === 'LOADING') return <StartupPending />
   // The wizard's owner stays only with a complete personal profile (the
   // profile gate precedes store onboarding); §34's stage-1 onboarding
   // answer may land an UNAUTHENTICATED visitor here (the honest surface).

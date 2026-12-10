@@ -26,7 +26,9 @@
  * binding of the session-expiry notification (no window events on native).
  */
 
-import { apiUrl } from './config'
+import { Platform } from 'react-native'
+
+import { API_BASE, apiUrl } from './config'
 import { publishEvent } from '../events'
 import type { ApiFetchOptions } from '@fusion-one/core'
 import {
@@ -51,6 +53,47 @@ export const SESSION_ESTABLISHED_EVENT = 'fusionone:session-established'
 
 function publishSessionExpired(): void {
   publishEvent(SESSION_EXPIRED_EVENT)
+}
+
+/**
+ * THE NATIVE CLIENT'S DECLARED ORIGIN (the CSRF seam the independent
+ * security review's C-1 correction):
+ *
+ * React Native's fetch is NOT a browser — on Android/iOS it sends
+ * neither `Origin` nor `Referer`, and the server's fail-closed
+ * unsafe-method Origin check would reject EVERY mutating request
+ * (403 CSRF_ORIGIN_REJECTED — live-verified against the production
+ * backend) before authentication even runs. A native application is
+ * not a browser-mediated requester (CSRF is a browser attack class;
+ * the check exists to stop hostile SITES driving the user's browser),
+ * so the native transport DECLARES its origin explicitly on every
+ * unsafe method: the API's own origin, derived from the ONE resolved
+ * API base — never a second, drifting configuration source. The
+ * SERVER stays authoritative: this declared origin is only ever
+ * accepted when the operator registers it in FUSIONONE_ALLOWED_ORIGINS
+ * (the deployment requirement recorded with this change) — an
+ * undeclared/unknown origin is rejected exactly as before, and the
+ * browser targets are untouched (their Origin is browser-enforced
+ * and cannot be scripted — this header is native-only, never set on
+ * the web target).
+ */
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+const NATIVE_REQUEST_ORIGIN = (() => {
+  if (!API_BASE) return null
+  try {
+    return new URL(API_BASE.base).origin
+  } catch {
+    return null
+  }
+})()
+
+/** The native-only Origin declaration for unsafe methods (empty on web). */
+function nativeOriginHeaders(method: string): Record<string, string> {
+  if (Platform.OS === 'web') return {}
+  if (!UNSAFE_METHODS.has(method.toUpperCase())) return {}
+  if (!NATIVE_REQUEST_ORIGIN) return {}
+  return { Origin: NATIVE_REQUEST_ORIGIN }
 }
 
 /**
@@ -132,6 +175,7 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
       credentials: 'include',
       headers: {
         Accept: 'application/json',
+        ...nativeOriginHeaders(method),
         ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       },
       ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
@@ -186,7 +230,7 @@ export async function apiUpload<T>(
     res = await fetch(apiUrl(path), {
       method: 'POST',
       credentials: 'include',
-      headers: { Accept: 'application/json' },
+      headers: { Accept: 'application/json', ...nativeOriginHeaders('POST') },
       body: form,
       signal: bound.signal,
     })

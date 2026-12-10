@@ -52,6 +52,7 @@ import {
   TEXT_PRIMARY,
   TEXT_SECONDARY,
 } from '@/theme/tokens'
+import { StartupPending } from '@/features/startup/StartupSurfaces'
 
 /** The brand mark (the Expo-managed asset — the same logo the app icon uses). */
 const LOGO = require('../../assets/images/logo.png')
@@ -70,10 +71,13 @@ export default function ProfileSetupScreen() {
   // authorized user missing their display_name; every other decided state
   // routes by the one destination table — which is also the success path
   // (the refreshed session flips profileComplete and THIS guard routes to
-  // /home or /setup-store). LOADING renders nothing: no form flash, no
-  // app flash. All hooks run before these returns (the gate contract).
+  // /home or /setup-store). LOADING renders the pending surface (no form
+  // flash, no app flash). All hooks run before these returns (the gate
+  // contract).
   const owns = authorized && !profileComplete
-  if (state === 'LOADING') return null
+  // LOADING renders the honest pending surface (never a null frame under
+  // an already-dismissed splash — the independent review's A-1 correction).
+  if (state === 'LOADING') return <StartupPending />
   if (!owns) return <Redirect href={destination ?? '/home'} />
 
   const submit = async () => {

@@ -50,6 +50,7 @@ import { CreateSheet } from '@/components/CreateSheet'
 import { fabBottomOffset, isShellRoute } from '@/components/shell'
 import { useAccessRoute } from '@/platform/access'
 import { SURFACE_BACKGROUND } from '@/theme/tokens'
+import { StartupPending } from '@/features/startup/StartupSurfaces'
 
 export default function AppLayout() {
   // HOOKS-FIRST DISCIPLINE (the gate contract, platform/access.ts): every
@@ -85,9 +86,12 @@ export default function AppLayout() {
   //   - an authorized user missing their display_name completes their
   //     profile FIRST (/profile-setup precedes the store wizard and every
   //     application route — the web's post-auth gate order).
-  // LOADING renders nothing: the single session resolution must settle
-  // before any protected surface decides anything (no flash, no loop).
-  if (state === 'LOADING') return null
+  // LOADING renders the honest pending surface (never a null frame under
+  // an already-dismissed splash — a cold deep link enters exactly here;
+  // the independent review's A-1 correction): the single session
+  // resolution must settle before any protected surface decides anything
+  // (no flash, no loop).
+  if (state === 'LOADING') return <StartupPending />
   if (!(state === 'READY' && profileComplete)) {
     // destination is never null here: LOADING already returned and the
     // one owning state (READY + profileComplete) failed — the fallback is

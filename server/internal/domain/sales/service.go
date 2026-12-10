@@ -837,14 +837,20 @@ func (s *Service) Create(ctx context.Context, actorID string, input CreateInput)
 			}
 		}
 
-		// 7. Server-computed money (never client arithmetic).
+		// 7. Server-computed money (never client arithmetic). Every value
+		// is normalized to exact cents BEFORE derivation and comparison so
+		// a computed double is never compared against a parsed double at
+		// ulp distance (roundMoney — the B-1 correction).
 		credit := 0.0
 		for _, ti := range input.TradeIns {
 			if ti.CreditValue != nil {
 				credit += *ti.CreditValue
 			}
 		}
-		finalTotal := total - discount - credit
+		total = roundMoney(total)
+		discount = roundMoney(discount)
+		credit = roundMoney(credit)
+		finalTotal := roundMoney(total - discount - credit)
 		if finalTotal < 0 {
 			finalTotal = 0
 		}
@@ -852,13 +858,14 @@ func (s *Service) Create(ctx context.Context, actorID string, input CreateInput)
 		if input.Paid != nil {
 			paid = *input.Paid
 		}
+		paid = roundMoney(paid)
 		if paid < 0 {
 			return saleRejected("Paid amount cannot be negative")
 		}
 		if paid > finalTotal {
 			return saleRejected("Paid amount cannot exceed the final total")
 		}
-		due := finalTotal - paid
+		due := roundMoney(finalTotal - paid)
 		if due < 0 {
 			due = 0
 		}
@@ -1162,10 +1169,11 @@ func (s *Service) Update(ctx context.Context, actorID string, input UpdateInput)
 			Scan(&tradeInCredit, &salePaid); err != nil {
 			return internal(err)
 		}
-		final := total - discount - tradeInCredit
+		final := roundMoney(roundMoney(total) - roundMoney(discount) - roundMoney(tradeInCredit))
 		if final < 0 {
 			final = 0
 		}
+		salePaid = roundMoney(salePaid)
 		if final < salePaid {
 			finalText, err := moneyText(ctx, tx, final)
 			if err != nil {
@@ -1179,7 +1187,7 @@ func (s *Service) Update(ctx context.Context, actorID string, input UpdateInput)
 				"New total (%s Rs.) cannot be less than the already-received payment (%s Rs.).",
 				finalText, paidText))
 		}
-		due := final - salePaid
+		due := roundMoney(final - salePaid)
 		if due < 0 {
 			due = 0
 		}
@@ -1740,6 +1748,19 @@ func requestInvalid(message string) error {
 
 func internal(err error) error {
 	return apperrors.InternalError().WithCause(err)
+}
+
+// roundMoney normalizes a float64 money value to exact cents (2 decimal
+// places) before any derivation or boundary comparison. The JSON wire
+// parses decimals into float64 and unrounded float arithmetic can drift
+// by 1 ulp (e.g. 200.50-100.20 = 100.29999999999999716 while the same
+// value typed as 100.30 parses to 100.30000000000000426) — an exact-total
+// payment would then be spuriously rejected by the boundary check.
+// Rounding BOTH sides of every money comparison to cents makes the
+// boundary exact by construction (the independent financial review's
+// B-1 correction).
+func roundMoney(v float64) float64 {
+	return math.Round(v*100) / 100
 }
 
 // moneyText formats an amount exactly like the reference update_sale does

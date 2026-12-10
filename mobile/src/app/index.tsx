@@ -6,11 +6,13 @@
  * §33, hardened by the native startup-defect correction). The mobile mirror
  * of the web's RouteByState with the native-specific contract:
  *
- *   1. DETERMINISTIC SPLASH: the native splash stays until THIS gate first
- *      renders a real surface (the root layout calls
- *      SplashScreen.preventAutoHideAsync; this component dismisses it on
- *      first mount). The app never shows a dead window: the very first
- *      frame under the splash is one of the real startup surfaces.
+ *   1. DETERMINISTIC SPLASH: the native splash stays until a REAL surface
+ *      first renders (the ROOT LAYOUT calls SplashScreen.preventAutoHideAsync
+ *      and dismisses it — it mounts for EVERY entry route, so even a
+ *      fusionone:// deep-link cold launch gets a deterministic dismissal;
+ *      this gate renders its own real surfaces immediately beneath). The
+ *      app never shows a dead window: the very first frame under the splash
+ *      is one of the real startup surfaces.
  *   2. NO NULL RENDER: while the mandatory session probe resolves, the
  *      StartupPending surface renders (the pure-white continuation of the
  *      splash with the original logo and a plain indicator — the bounded
