@@ -17,7 +17,7 @@
  * around that chrome) can never drift apart.
  */
 
-import { SPACE, TOUCH_TARGET_MIN } from './tokens'
+import { TOUCH_TARGET_MIN } from './tokens'
 
 /** The fixed AppHeader content row height (§36 — fixed header height). */
 export const HEADER_ROW_HEIGHT = 56
@@ -46,13 +46,26 @@ export const ICON_SIZE = {
 export const MIN_TARGET = TOUCH_TARGET_MIN
 
 /**
- * The nav bar's bottom padding: the safe-area home-indicator inset, or a
- * small breathing room when the device reports none (the Expo web
- * verification target). ONE derivation so the bar, the tab screens'
- * content insets and the FAB offset can never drift apart.
+ * The nav bar's bottom padding: EXACTLY the system-reported bottom inset
+ * — no fallback, no minimum, no device guess. ONE derivation so the bar,
+ * the tab screens' content insets and the FAB offset can never drift
+ * apart.
+ *
+ * THE INSET CONTRACT (the §5.1 correction): the Android system navigation
+ * area and the application's bottom bar are completely independent
+ * layout regions. When the platform reports a ZERO bottom inset (the Expo
+ * web verification target, gesture navigation areas already excluded by
+ * the OS, or edge-to-edge mode reporting none), the bar sits flush at the
+ * viewport's real edge — zero is RESPECTED, never padded up. Any
+ * intentional visual breathing room inside the bar is APP geometry (the
+ * NAV_ROW_HEIGHT content box), never this inset. The white bar surface
+ * itself extends visually into the system navigation area (edge-to-edge)
+ * with this padding keeping the interactive row above the system
+ * controls; the dynamic inset (gesture ↔ three-button, orientation
+ * changes) flows through unchanged.
  */
 export function navBarBottomPad(safeBottomInset: number): number {
-  return safeBottomInset > 0 ? safeBottomInset : SPACE.xs
+  return Math.max(0, safeBottomInset)
 }
 
 /**
