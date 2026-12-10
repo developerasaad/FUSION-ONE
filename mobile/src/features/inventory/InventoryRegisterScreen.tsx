@@ -26,7 +26,6 @@ import { useQueryClient } from '@tanstack/react-query'
 import { BORDER, FONT, RADIUS, SPACE, SURFACE_BACKGROUND, SURFACE_CARD, TEXT_DISABLED, TEXT_PRIMARY, TEXT_SECONDARY } from '@/theme/tokens'
 import { Button } from '@/ui/Button'
 import { EmptyState } from '@/ui/EmptyState'
-import { ModalSheet } from '@/ui/ModalSheet'
 import { MoneyText } from '@/ui/MoneyText'
 import { SegmentedTabs } from '@/ui/SegmentedTabs'
 import { Skeleton } from '@/ui/Skeleton'
@@ -38,6 +37,7 @@ import { ListFirstLoadError, ListStatusTail } from '@/features/list/ListStatusTa
 import { useInfiniteListPagination } from '@/features/list/use-list-pagination'
 import { INVENTORY_PAGE_KEY, INVENTORY_SEARCH_KEY, type InventoryItem } from '@fusion-one/core'
 import { useInventoryPage, useInventorySearch, type InventorySearchRow } from './api'
+import { InventoryDetailSheet } from './InventoryDetailSheet'
 
 /** The register's search debounce cadence (the web register's 250ms). */
 const SEARCH_DEBOUNCE_MS = 250
@@ -269,18 +269,14 @@ export function InventoryRegisterScreen() {
         keyboardShouldPersistTaps="handled"
       />
 
-      {/* The honest next-batch detail sheet — the device detail screens are
-          a later batch; this sheet states exactly that (never a fake
-          navigation target). */}
-      <ModalSheet visible={detailSheetItem != null} onClose={() => setDetailSheetItem(null)}>
-        {detailSheetItem != null ? (
-          <EmptyState
-            icon={Package}
-            title={`${detailSheetItem.brand} ${detailSheetItem.model}`}
-            description="Device details open in the next implementation batch."
-          />
-        ) : null}
-      </ModalSheet>
+      {/* The device detail + edit sheet (the web View/Edit modal's mobile
+          counterpart — the real surface over the shared core edit path). */}
+      <InventoryDetailSheet
+        visible={detailSheetItem != null}
+        onClose={() => setDetailSheetItem(null)}
+        item={detailSheetItem}
+        readOnly={isReadOnly}
+      />
     </>
   )
 }

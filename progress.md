@@ -2048,3 +2048,45 @@ across every consumer:
 #### Next actions
 - Push; the next android-ci run exercises the fix (the in-progress
   ef0e915 run predates it and is expected to hit the same disk wall).
+
+### 2026-12-10 — §80 scenario INVENTORY EDIT: the mobile device detail + edit surface implemented to completion (a real parity gap the rendered verification caught) and verified LIVE
+
+#### The parity finding
+The §80 rendered verification pressed a register row and found the
+device detail sheet still the honest placeholder ("Device details open
+in the next implementation batch") — while the web ships the full
+View/Edit modal. The parity matrix requires add/edit + stock operations
+on mobile. Implemented to completion at the proper boundaries:
+
+#### Changes completed
+- mobile inventory/api.ts: updateInventoryItem — the PUT binding over
+  the core inventoryItemPath (the web binding's exact twin).
+- NEW mobile/features/inventory/InventoryDetailSheet.tsx — the web
+  View/Edit modal mirrored: VIEW (identity + status badge, specs,
+  source, the two recorded prices); EDIT (the web contract exactly:
+  a SOLD device's identity fields LOCKED with the web's explanatory
+  note; an in-stock device edits all seven fields; the duplicate-IMEI
+  pre-check runs only when the IMEI changed, excluding the row itself;
+  the historical read-only context hides Edit — the register's FY filter
+  echo, the same authority as the web's useHistoricalFY; validation
+  composes the ONE core inventory form validator).
+- InventoryRegisterScreen: the placeholder replaced by the real sheet
+  (readOnly passed from the filter echo).
+
+#### Live verification (393×852, the export on :8082 → :3001)
+- VIEW: OnePlus Nord CE 3 — identity, IMEI, specs, the In Stock badge,
+  source Purchase, prices ₹15,999/₹18,999 rendered.
+- EDIT E2E: selling price 18,999 → 19,499 → PUT /api/inventory/{id}
+  **200** → DB row verified (base_selling_price 19499, identity and
+  status untouched) → the sheet returns to VIEW with "Item updated." →
+  WEB PARITY: the web view modal (on :8083, the production build against
+  the same backend) shows Selling price ₹19,499.00 — the same value the
+  mobile edit wrote.
+- SOLD LOCK: Samsung Galaxy S23 FE (sold) → Edit shows the web's exact
+  lock note; the five identity inputs are readOnly (DOM-verified),
+  only the two price inputs remain editable.
+- Basline restored through the same verified API path (price back to
+  ₹18,999, PUT 200, DB re-verified).
+
+#### Delivery
+- Commit after this entry; SHAs + remote CI recorded next.

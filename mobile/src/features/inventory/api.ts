@@ -21,6 +21,7 @@ import {
   INVENTORY_PATH,
   INVENTORY_SEARCH_KEY,
   inventoryImeiLookupPath,
+  inventoryItemPath,
   inventoryListPath,
   parseMoney,
   toInventoryItem,
@@ -169,6 +170,19 @@ export async function fetchInventoryByImei(imei: string): Promise<InventoryItem[
 export async function createInventoryItem(input: InventoryItemInput): Promise<InventoryItem> {
   const { item } = await apiFetch<InventoryItemResponse>(INVENTORY_PATH, {
     method: 'POST',
+    body: input,
+  })
+  return toInventoryItem(item)
+}
+
+/** Patch one inventory row (the same field set the edit form writes — the
+ *  web target's edit binding, mirrored over the shared core path). */
+export async function updateInventoryItem(
+  id: string,
+  input: InventoryItemInput,
+): Promise<InventoryItem> {
+  const { item } = await apiFetch<InventoryItemResponse>(inventoryItemPath(id), {
+    method: 'PUT',
     body: input,
   })
   return toInventoryItem(item)
