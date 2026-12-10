@@ -2744,3 +2744,93 @@ recommendations — ALL applied this entry:
   Android CI + the Android Startup Smoke (each EXACTLY ONE run — every
   workflow's path filter legitimately matches this batch's mobile +
   workflow changes). Runtime evidence recorded next.
+
+### 2026-12-10 — ANDROID STARTUP SMOKE #7: SUCCESS — THE COMPLETE NATIVE RUNTIME VERIFICATION; the §80 matrix completed LIVE; the TEST baseline restored exactly
+
+#### Android Startup Smoke run #7 (run 48566169476) — ALL SCENARIOS GREEN
+- The evidence chain of the previous runs (KVM bridged, the AVD pinned, the
+  guest-network settle) held: build → boot → install all green, and this
+  run passed EVERY scenario:
+  1. **APK installation** on the booted x86_64 emulator (KVM).
+  2. **Cold application startup** (`am start -W` COLD).
+  3. **Splash-screen dismissal + LOGIN SCREEN RENDERING** — the app's
+     probe reached the PRODUCTION backend from inside the emulator and
+     the unauthenticated destination rendered (the waiter verified
+     "Sign in to access your business." in the accessibility tree).
+  4. **No fatal native/JS exceptions** (the startup logcat: zero FATAL
+     EXCEPTIONS; "Running \"main\"" — the Hermes bundle executing).
+  5. **OFFLINE** (radios off): the recoverable "Cannot reach FUSION ONE"
+     surface rendered — never a dead splash.
+  6. **Network restored**: recovery to the login screen.
+  7. **Warm restart**: the login surface re-rendered from the live process.
+- THE RENDERED EVIDENCE (the uploaded screenshots, visually inspected):
+  - smoke-login.png — the ORIGINAL F1 logo ("F" + the blue gradient
+    "1" — not redesigned), "FUSION ONE", "Sign in to access your
+    business.", Email/Password/Continue: the real application fully
+    rendered past the splash.
+  - smoke-offline.png — the recoverable error state with Try Again /
+    Go to Sign In: explicitly NOT a blank splash.
+- **THE OPERATOR'S STARTUP DEFECT IS RESOLVED WITH ACTUAL NATIVE RUNTIME
+  EVIDENCE: install → cold launch → splash dismissal → login surface →
+  offline recovery → warm restart, all on a real emulator, all green.**
+  The release blocker recorded at session start is CLEARED.
+
+#### The §80 cross-device matrix — the remaining scenarios verified LIVE this session
+Each scenario: the real mobile app (Expo web target, 393×852) → SQL → the
+production web build parity → cleanup through the documented maintenance
+path → invariants re-verified.
+- **PARTY create/edit + outstanding position + THE EXPLICIT CLEAR**: the
+  party created WITH an address on mobile (SQL row verified) → edited
+  with the address EXPLICITLY CLEARED (real keyboard input) → SQL
+  address NULL — the c4f20ea regression live-verified end to end (the
+  direct-API clear + the form clear both proven; an earlier "failure"
+  was the test harness's empty-fill artifact, isolated and documented).
+  Web parity: the same party with the cleared address ("—") and the
+  same ₹0 outstanding position.
+- **EXCHANGE / trade-in virtual acquisition**: a complete sale created on
+  mobile (SAL-2026-27-0004: Samsung M14 11,999 + Vivo Y21 E2E trade-in
+  credit 2,500 → final 9,499, paid 1,000, due 8,499) — SQL verified the
+  exact arithmetic, ONE sale ledger row (credit 1,000), the trade-in
+  row, and the VIRTUAL ACQUISITION semantics: the Vivo entered
+  inventory as source='trade_in', in_stock, purchase_price = the credit
+  value. Web parity: the exchange register shows the same trade-in
+  (IMEI, credit 2,500.00) and the sales register the same TOTAL
+  9,499.00.
+- **HISTORICAL-FY read-only semantics**: BOTH targets — the web
+  (?fy=<closed-id>: "Viewing FY 2025–26 — Read only" banner, the New
+  button DISABLED, the closed year's 6 sales browsable) and the mobile
+  (Browse history → the same banner + the closed year's records + the
+  CreateSheet honestly answers "Creation is disabled while viewing a
+  closed financial year." — the useFyReadOnly gate live-verified).
+- **DOCUMENT VERSION CONTINUITY**: the sale's invoice artifact acquired
+  live: 200 + ETag "blXGxCnNwd2o9Vn0twU29g" + X-Document-Version
+  matching the UI's displayed version exactly, application/pdf
+  12,812 bytes; the revalidation request (If-None-Match) → **304, zero
+  bytes** — the durable-cache ladder's continuity semantics live-proven.
+- **CLEANUP**: the E2E graph removed through the documented maintenance
+  path (the Go test helpers' pattern — the sale graph, the hidden
+  acquisition bill, the seeded Samsung restored to in_stock, the Vivo
+  virtual acquisition, the E2E party); the round-1 timed-out suite's
+  orphaned fixtures removed (its panic had aborted t.Cleanup: the
+  proforma PI-2026-27-0002 + two GoSales fixture rows); the
+  authoritative invariants re-verified EXACTLY: Cash 48,400.00 (3) /
+  HDFC 961,394.00 (21) / 24 ledger rows / sales 9, purchases 8,
+  proformas 2, parties 6, items 12 — the deterministic baseline, byte
+  for byte.
+- The E2E owner was re-provisioned through the LIVE activation flow
+  (account-setup → dev-outbox OTP → password restored to the recorded
+  value) and the sessions revoked after the work.
+
+#### Remote CI at `a4c7786` (the review-fix batch) — ALL GREEN
+- **Web CI #27 SUCCESS** (web typecheck + 550 tests, core 315, build,
+  mobile typecheck, Expo export).
+- **Server CI #18 SUCCESS** — the full canonical gate INCLUDING the two
+  new B-1 regressions (the roundMoney unit test + the DB-backed
+  exact-payment test) against CI's local postgres.
+- **Android CI #10 SUCCESS** — the standalone arm64 compile gate.
+- **Android Startup Smoke #7 SUCCESS** (above).
+
+#### Delivery
+- Recorded in this entry; the verification-tools additions
+  (database/tools baseline-invariant + §80 checkers, scripts/serve-static)
+  committed with the review batch. repo.tar refresh follows this entry.
