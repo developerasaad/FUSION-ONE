@@ -25,4 +25,5 @@ export { MoneyField, filterMoneyInput, type MoneyFieldProps } from './MoneyField
 export { ImeiField, type ImeiFieldProps } from './ImeiField'
 export { RamRomField, type RamRomFieldProps } from './RamRomField'
 export { DateField, isIsoDateShape, ISO_DATE_HINT, ISO_DATE_INVALID, type DateFieldProps } from './DateField'
+export { OtpInput, type OtpInputProps } from './OtpInput'
 export { withAlpha } from './color'

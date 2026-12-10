@@ -50,6 +50,12 @@ async function invalidate(qc: QueryClient, keys: Keys): Promise<void> {
   await Promise.all(keys.map((key) => qc.invalidateQueries({ queryKey: key as unknown[] })))
 }
 
+/** Store row changed (settings save, onboarding, active FY pointer) — the
+ *  exact web map (web invalidateStore). */
+export function invalidateStore(qc: QueryClient): Promise<void> {
+  return invalidate(qc, [STORE_CURRENT_KEY])
+}
+
 /** Inventory changed (add / edit / status changes). */
 export function invalidateInventory(qc: QueryClient): Promise<void> {
   return invalidate(qc, [

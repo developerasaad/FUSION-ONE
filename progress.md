@@ -1475,3 +1475,60 @@ VERIFIED (locally; remote CI after push)
 #### Next actions
 - Batch 7d: Messaging + Alerts + Settings/Users/Profile (the final
   business-parity batch), then the document/device adapters (§68–72).
+
+### 2026-12-10 — Milestone 4 batch 7d: mobile Messaging, Alerts, Settings, Users and Profile — THE COMPLETE BUSINESS-PARITY SURFACE
+
+#### Status
+VERIFIED (locally; remote CI after push)
+
+#### Changes completed
+- MESSAGING: the delivery activity/history register, the templates
+  surface, manual job creation (use-manual-send), the durable job
+  observation (observe-job — the polling/refetch contract on native; the
+  SSE stream stays the web target's mechanism), terminal-state handling
+  + the friendly error copy via the core classification; the job detail
+  sheet; SendPaymentDetails (the document-messaging action).
+- ALERTS: the grouped alerts surface with severity presentation, the
+  real notification actions the web exposes, the summary badge feeding
+  the header.
+- SETTINGS: the business profile edit (incl. logo/signature upload via
+  the pick-file adapters), the messaging automation switches (the core
+  AUTO_SEND vocabulary), payment details incl. the QR upload (the core
+  acceptance gate).
+- USERS (owner-only): the administration surface — provision, invite
+  resend, block/unblock, password-reset request, role change, removal
+  over the core users contracts with the web's eligibility rules.
+- PROFILE: display name/phone edit, password change, email replacement
+  with the recent-verification proof (the OtpChallengeSheet over the
+  identity send/verify endpoints), session listing + revocation,
+  logout.
+- More.tsx/header route the real surfaces; the ui kit gained the
+  shared OtpInput primitive; PROTECTED_QUERY_PREFIXES + invalidate.ts
+  extended to the new families.
+
+#### Verification
+- typecheck:mobile 0 errors; expo export --platform web PASS;
+  typecheck:web 0 errors; test:web 58 files / 549 tests PASS unchanged;
+  scope clean (mobile/src/** only).
+- NOTE: this batch's subagent completed the implementation but its
+  result message was lost to the tool timeout; the coordinator verified
+  the full gate directly from the tree.
+
+#### Milestone 4 state (business parity)
+Every mandate domain (§47–62) now has its mobile workflow over the ONE
+shared core: dashboard, sales, purchases, inventory, parties +
+documents, payments, accounts, exchange, proforma, analytics, reports,
+financial year + the read-only context, messaging, alerts, settings,
+users, profile — with the approved shell, the complete email-only
+authentication lifecycle and the §42 editor conventions throughout.
+
+#### Delivery
+- Commit after this entry; SHA + CI recorded next.
+
+#### Next actions
+- The document/device adapters (§68–72): the invoice/party-document
+  PDF preview, save/print/share on native (the platform adapter pairs),
+  then the rendered smoke of the 7b–7d surfaces.
+- Android native compilation CI (§87); the full cross-device
+  verification matrix (§80); independent review (§84); release v2.1.0
+  (§86–93).

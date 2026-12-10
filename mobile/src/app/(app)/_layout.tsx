@@ -116,6 +116,12 @@ export default function AppLayout() {
         <Tabs.Screen name="alerts" />
         <Tabs.Screen name="analytics" />
         <Tabs.Screen name="financial-year" />
+        {/* The final business-parity batch adds the real Settings, Users
+            administration and Profile surfaces (More → Settings / Users /
+            Profile — full-bleed, own headers). */}
+        <Tabs.Screen name="settings" />
+        <Tabs.Screen name="settings/users" />
+        <Tabs.Screen name="profile" />
       </Tabs>
 
       {shellVisible ? (

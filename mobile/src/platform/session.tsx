@@ -54,6 +54,7 @@ import {
   SESSION_PATH,
   SESSION_QUERY_KEY,
   STORE_CURRENT_KEY,
+  USERS_KEY,
   createSessionRecheckGate,
   profileCompleteFromPrincipal,
   resolveAccessState,
@@ -137,6 +138,17 @@ const PROTECTED_QUERY_PREFIXES: (readonly unknown[])[] = [
   // viewer). User-scoped like every other business read.
   FINANCIAL_YEARS_KEY,
   CLOSING_KEY,
+  // The messaging families (['messaging'] — overview/settings/jobs/
+  // payment-details/reminder/job-detail; ['message'] — the per-object
+  // jobs-ref rows). User-scoped: the read families answer per caller.
+  ['messaging'] as const,
+  ['message'] as const,
+  // The owner's managed-user list.
+  USERS_KEY,
+  // The caller's own contact state + active sessions (the Profile
+  // surfaces' reads — user-scoped by definition).
+  ['auth', 'contacts'] as const,
+  ['auth', 'sessions'] as const,
 ]
 
 export function clearProtectedCaches(): void {

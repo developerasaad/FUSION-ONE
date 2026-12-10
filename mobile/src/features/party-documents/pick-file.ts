@@ -29,7 +29,9 @@ export interface PickedDocument {
 /** False on native — the document surfaces render their next-batch notes. */
 export const DOCUMENT_PICKER_AVAILABLE = false
 
-/** Open the platform document picker. Always null on native this batch. */
-export async function pickDocumentFile(): Promise<PickedDocument | null> {
+/** Open the platform document picker. Always null on native this batch.
+ *  `accept` overrides the platform file sheet's accepted types (the image
+ *  pickers of the settings surfaces pass an image-only accept). */
+export async function pickDocumentFile(_accept?: string): Promise<PickedDocument | null> {
   return null
 }

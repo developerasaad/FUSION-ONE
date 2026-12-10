@@ -28,12 +28,17 @@ export interface PickedDocument {
 /** True on the web target — the document surfaces render working pickers. */
 export const DOCUMENT_PICKER_AVAILABLE = true
 
-/** Open the browser file input and resolve the picked file (null on cancel). */
-export function pickDocumentFile(): Promise<PickedDocument | null> {
+/** The default accepted types (the backend document-upload contract). */
+const DEFAULT_ACCEPT = 'image/jpeg,image/png,image/webp,.pdf'
+
+/** Open the browser file input and resolve the picked file (null on cancel).
+ *  `accept` overrides the browser sheet's accepted types (the settings
+ *  surfaces pass their image-only accepts). */
+export function pickDocumentFile(accept?: string): Promise<PickedDocument | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input')
     input.type = 'file'
-    input.accept = 'image/jpeg,image/png,image/webp,.pdf'
+    input.accept = accept != null && accept.length > 0 ? accept : DEFAULT_ACCEPT
     input.style.display = 'none'
 
     const cleanup = () => {
