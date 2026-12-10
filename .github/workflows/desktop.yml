@@ -62,11 +62,18 @@ permissions:
   contents: read
 
 concurrency:
-  # Publication operations targeting the same release tag are SERIALIZED
-  # across all three workflows (the shared "release-<tag>" group) with
-  # queue semantics: cancel-in-progress is deliberately FALSE, so a pending
-  # publication is never discarded. Build-only runs get a run-unique group:
-  # independent builds run concurrently, never blocking each other.
+  # VERIFIED GitHub Actions semantics ("Control the concurrency of
+  # workflows and jobs", docs.github.com): by default a concurrency group
+  # holds at most ONE pending run — when a new run is queued in the group,
+  # any existing PENDING run in that group is canceled and replaced
+  # (superseded). cancel-in-progress: false protects ONLY the running run;
+  # it does NOT preserve pending runs. Consequence for the shared
+  # "release-<tag>" group: publications targeting the same tag must be
+  # dispatched ONE AT A TIME — a publication dispatched while another is
+  # still QUEUED (not yet running) is superseded by the newer dispatch and
+  # never runs. A running publication is never canceled by this
+  # configuration. Build-only runs get a run-unique group: independent
+  # builds run concurrently and never contend with publications.
   group: ${{ inputs.publish && format('release-{0}', inputs.ref || github.ref_name) || format('build-{0}', github.run_id) }}
   cancel-in-progress: false
 
@@ -83,6 +90,16 @@ jobs:
     timeout-minutes: 30
 
     steps:
+      - name: Check out the dispatched revision (the resolver's source)
+        # The resolver is repository-owned and the runner workspace is EMPTY
+        # until the first checkout: the dispatched revision is checked out
+        # FIRST so scripts/resolve-ref.sh exists when it runs (the first
+        # dispatched runs died exactly here — bash exit 127, "No such file
+        # or directory"). The resolved immutable SHA is checked out next and
+        # verify-checkout gates that final HEAD — the bootstrap checkout is
+        # never the revision anything is built from.
+        uses: actions/checkout@v4
+
       - name: Resolve the build ref (remote validation, immutable commit)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -144,6 +161,16 @@ jobs:
         shell: bash
 
     steps:
+      - name: Check out the dispatched revision (the resolver's source)
+        # The resolver is repository-owned and the runner workspace is EMPTY
+        # until the first checkout: the dispatched revision is checked out
+        # FIRST so scripts/resolve-ref.sh exists when it runs (the first
+        # dispatched runs died exactly here — bash exit 127, "No such file
+        # or directory"). The resolved immutable SHA is checked out next and
+        # verify-checkout gates that final HEAD — the bootstrap checkout is
+        # never the revision anything is built from.
+        uses: actions/checkout@v4
+
       - name: Resolve the ref (publish = an existing version tag; otherwise any existing ref)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
