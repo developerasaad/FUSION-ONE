@@ -3413,3 +3413,116 @@ retrieved, no accounts touched by this session)
   entry. THE PUSH TRIGGERS NOTHING BY CONSTRUCTION (no push triggers
   remain); the remote verification dispatches follow it (one set, no
   duplicates), results recorded in the next entry.
+
+### 2026-12-11 — THE FIRST DISPATCHES INVESTIGATED TO ROOT CAUSES: the HTTP 500s were the 2026-12-10 GitHub Actions incident; the real workflow defect was the resolver running before checkout (exit 127) — fixed with the bootstrap checkout; the concurrency comments corrected to the documented semantics; the sandbox archive relocated outside the repository root
+
+#### The reported HTTP 500 dispatch failures — root cause: a GitHub-side Actions incident, not the workflows, not the concurrency expression
+- Investigation performed against the LIVE repository state (fresh sandbox
+  recovered by cloning `main` at `e2f65e5` directly into the project root):
+  `GET /actions/workflows` — all three consolidated workflows registered
+  and `active` with correct paths; the remote workflow files on `main` are
+  byte-identical to the local checkout (blob SHA match for all three); the
+  PAT authenticates; `ref=main` exists; the dispatch payload and target
+  ref are valid. Nothing in registration, authentication, refs or the
+  workflow expressions was broken.
+- A single probe dispatch (server.yml, `ref=main`, `test=true` — the
+  outstanding verification dispatch itself) returned **HTTP 204**: the
+  dispatch path works with the exact same workflows that "returned 500".
+- The GitHub status timeline closes the case: an ongoing incident on
+  2026-12-10 degraded Actions from 17:16 UTC through at least 17:28 UTC
+  ("Monitoring" as of the last update) — exactly overlapping the
+  consolidation push (workflow registrations at 17:13 UTC, push completed
+  17:30 UTC) and the previous session's dispatch attempts. The 500s were
+  server-side incident fallout. The previous session's open hypothesis
+  (the workflow-level concurrency expression) is CLOSED WITH EVIDENCE:
+  it was never the dispatch root cause.
+- Consequence: no workflow change was warranted for the 500s; permanent
+  changes were made only for the CONFIRMED defects below.
+
+#### The runs then failed for a REAL defect: the resolver cannot run before checkout (exit 127)
+- The three verification runs dispatched at `e2f65e5` (Server #1
+  48606725686, Desktop #25 48607060045, Android #1 48607064629) all
+  failed within seconds at the SAME step: "Resolve the build ref".
+- The downloaded job logs show the exact failure:
+  `bash: scripts/resolve-ref.sh: No such file or directory` → exit 127.
+  Every job invokes the repository-owned resolver BEFORE `actions/checkout`,
+  and a fresh runner workspace is EMPTY — the script does not exist yet
+  when the step runs. This is the consolidation's own architectural slip
+  (actionlint cannot catch it: the missing file is a runtime fact, not
+  syntax). The reference-resolution CONTRACT itself is sound — only its
+  placement in the job order was impossible.
+- Root fix (all three workflows, all seven jobs: server verify+build,
+  desktop verify-frontend+build-windows, android verify-mobile+startup-smoke+build-android):
+  a bootstrap checkout of the dispatched revision (`actions/checkout@v4`
+  with the default ref — `github.sha`, the exact commit that triggered
+  the run) is inserted BEFORE every resolver invocation, so
+  scripts/resolve-ref.sh exists when it runs. The resolved immutable SHA
+  is checked out immediately after, and verify-checkout gates that final
+  HEAD — the bootstrap checkout is never the revision anything is built
+  from.
+
+#### The concurrency comments corrected to the VERIFIED documented semantics
+- The comments claimed "queue semantics: a pending publication is never
+  discarded — it waits behind the in-flight one". Per the live GitHub
+  documentation ("Control the concurrency of workflows and jobs"): by
+  default a concurrency group holds at most ONE pending run, and when a
+  new run is queued in the group, any existing PENDING run is canceled
+  and replaced (superseded). `cancel-in-progress: false` protects ONLY the
+  running run — it does NOT preserve pending runs.
+- The corrected comments (identical in all three workflows) state exactly
+  this and the operational consequence: publications targeting the same
+  tag share the `release-<tag>` group and must be dispatched ONE AT A
+  TIME — a publication dispatched while another is still QUEUED is
+  superseded by the newer dispatch and never runs. A running publication
+  is never canceled by this configuration. Build-only runs keep their
+  run-unique groups and never contend with publications.
+- The documentation also describes an optional `queue` property
+  (`queue: max`, up to 100 pending runs per group) that would make
+  preservation of pending publications real; it is NOT adopted here
+  because actionlint 1.7.12 (latest) rejects the `queue` key ("expected
+  one of cancel-in-progress, group") and this repository's local
+  verification gate requires actionlint-clean workflows. The one-at-a-time
+  dispatch discipline is the enforced mitigation instead.
+
+#### The sandbox archive relocated outside the repository root (repo.tar)
+- The sandbox persistence contract was established from the platform's
+  own boot script: the sandbox restores `/home/z/my-project` from
+  `/home/sync/repo.tar` (the OSS-backed sync mount) at boot. The previous
+  refresh-repo-tar.sh wrote repo.tar INTO the repository root — untracked
+  noise in `git status`, a commit/push risk, and wiped by the boot-time
+  workspace cleaning before it could ever be used (this session's sandbox
+  started empty for exactly that reason).
+- refresh-repo-tar.sh now writes the archive to `/home/sync/repo.tar` —
+  outside the repository root, at the sandbox-supported persistent slot —
+  and fails loudly if that directory is absent (never falling back into
+  the repository root). The exclusion discipline is unchanged by
+  construction: `git archive HEAD` = the tracked tree ONLY — no
+  credentials, no signing materials, no dependency caches, no temporary
+  files (verified: the archive contains no `.env`, no DEV_CREDENTIALS,
+  no node_modules, no toolchain).
+- The archive is refreshed after each meaningful pushed milestone and
+  before session handover (this session: after this delivery, and again
+  after the verification results land).
+
+#### Local verification (executed this session, at the corrected revision)
+- actionlint 1.7.12: all three workflows CLEAN. The YAML parses
+  dispatch-only with the exact mandated input contract; seven bootstrap
+  checkouts present (server 2, desktop 2, android 3).
+- scripts/verify-release-contract.sh (with a read-only GITHUB_TOKEN):
+  37 passed, 0 failed — no publication attempted or possible at any
+  point.
+- refresh-repo-tar.sh bash -n clean; destination-override test run
+  produced the correct 12,277,760-byte tracked-tree archive at `e2f65e5`
+  with the expected exclusions; no repo.tar remains in the repository
+  root.
+
+#### Delivery
+- Three commits: fix(ci) — the bootstrap checkout + the concurrency
+  semantics correction (all three workflows); fix(sandbox) — the archive
+  location; docs(progress) — this entry. Pushed as
+  developerasaad <developer.asaad@gmail.com>. THE PUSH TRIGGERS NOTHING
+  BY CONSTRUCTION (no push triggers remain).
+- The archive at /home/sync/repo.tar is refreshed immediately after the
+  push. The outstanding nonpublication verification dispatches
+  (test=true, publish=false, ref=main — one set, no duplicates) follow at
+  the corrected `main` head; results recorded in the next entry.
