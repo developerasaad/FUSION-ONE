@@ -40,6 +40,8 @@ import { Skeleton } from '@/ui/Skeleton'
 import { Button } from '@/ui/Button'
 import { withAlpha } from '@/ui/color'
 import { useShellContentInsets } from '@/components/shell'
+import { HistoricalFYBanner } from '@/components/HistoricalFYBanner'
+import { useHistoricalFY } from '@/features/fy/fy-context'
 import { useDebouncedValue } from '@/features/use-debounced-value'
 import { ListFirstLoadError, ListStatusTail } from '@/features/list/ListStatusTail'
 import { useInfiniteListPagination } from '@/features/list/use-list-pagination'
@@ -121,9 +123,11 @@ export function SalesRegisterScreen() {
   const [searchInput, setSearchInput] = useState('')
   const debouncedSearch = useDebouncedValue(searchInput, SEARCH_DEBOUNCE_MS)
 
-  // The bounded, server-paginated register. `fy` is null: the backend
-  // resolves the open year itself (no historical browse on mobile yet).
-  const salesQuery = useSalesPage(null, debouncedSearch)
+  // The bounded, server-paginated register. `fy` follows the explicit
+  // historical context: null in normal operation (the backend resolves the
+  // open year itself), a closed-fy id while the user browses history.
+  const { fy } = useHistoricalFY()
+  const salesQuery = useSalesPage(fy, debouncedSearch)
   const sales = useMemo(
     () => salesQuery.data?.pages.flatMap((p) => p.items) ?? [],
     [salesQuery.data],
@@ -183,6 +187,7 @@ export function SalesRegisterScreen() {
       onEndReachedThreshold={0.5}
       ListHeaderComponent={
         <View style={styles.header}>
+          <HistoricalFYBanner />
           <View style={styles.headerRow}>
             <View style={styles.headerTextBlock}>
               <Text accessibilityRole="header" style={styles.title}>

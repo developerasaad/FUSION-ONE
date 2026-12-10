@@ -50,6 +50,16 @@ export const CHART = {
   settlementGradientEnd: '#C394EF',
   /** The pale-lavender outstanding track under a settled arc. */
   settlementTrackOutstanding: '#D4C9F5',
+  // ── The Analytics workspace's saturated series register (the exact hexes
+  // the web charts module keeps in SERIES — the tab trends, the payment-state
+  // donut, the ageing bars). Declared here so the analytics surfaces compose
+  // tokens exactly like every other chart family.
+  /** The Analytics indigo-600 Sales / Regular-purchase series. */
+  sales: '#4F46E5',
+  /** The Analytics violet-600 Purchases series. */
+  purchases: '#7C3AED',
+  /** The partially-settled state series (amber-600). */
+  partial: '#D97706',
 } as const
 
 /** Slate page background (slate-100). */

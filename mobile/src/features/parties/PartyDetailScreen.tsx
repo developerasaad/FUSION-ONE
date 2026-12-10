@@ -25,10 +25,11 @@
  *     party block's Edit row. Delete/lifecycle actions: the web exposes
  *     NONE for a party — so does the mobile surface.
  *
- * FY CONTEXT (the seam): the ledger + the invoice tabs operate on the open
- * year the backend resolves (`fy` null — no historical browse on mobile
- * yet); the backend's resolved-FY echo (the ledger response's first page)
- * labels the tabs.
+ * FY CONTEXT (the seam, wired): the ledger + the invoice tabs follow the
+ * explicit historical FY context (features/fy/fy-context — null in normal
+ * operation, a closed-fy id while the user deliberately browses history
+ * from the Financial Year screen); the backend's resolved-FY echo (the
+ * ledger response's first page) labels the tabs.
  */
 import { useState } from 'react'
 import { useLocalSearchParams, useRouter } from 'expo-router'
@@ -44,6 +45,8 @@ import { Button } from '@/ui/Button'
 import { EmptyState } from '@/ui/EmptyState'
 import { MoneyText } from '@/ui/MoneyText'
 import { ScreenHeader } from '@/components/ScreenHeader'
+import { HistoricalFYBanner } from '@/components/HistoricalFYBanner'
+import { useHistoricalFY } from '@/features/fy/fy-context'
 import { Skeleton } from '@/ui/Skeleton'
 import { StatusBadge } from '@/ui/StatusBadge'
 import { useInfiniteListPagination } from '@/features/list/use-list-pagination'
@@ -111,16 +114,18 @@ export function PartyDetailScreen() {
 
   const partyQuery = usePartyDetail(id)
   // The FY-scoped paginated ledger — accumulated into the per-party keyed
-  // view for the summary tiles. `fy` is null: the backend resolves the open
-  // year itself (no historical browse on mobile); the first page's echo
-  // labels what is shown.
-  const { map: ledgerMap, isLoading: ledgerLoading, fyEcho } = usePartiesLedgerMap(null)
+  // view for the summary tiles. `fy` follows the explicit historical
+  // context: null in normal operation (the backend resolves the open year
+  // itself), a closed-fy id while the user browses history; the first
+  // page's echo labels what is shown.
+  const { fy } = useHistoricalFY()
+  const { map: ledgerMap, isLoading: ledgerLoading, fyEcho } = usePartiesLedgerMap(fy)
 
   const [tab, setTab] = useState<Tab>('sales')
   const [editOpen, setEditOpen] = useState(false)
 
-  const salesQuery = usePartyInvoices('sales', id, null, tab === 'sales')
-  const purchasesQuery = usePartyInvoices('purchases', id, null, tab === 'purchases')
+  const salesQuery = usePartyInvoices('sales', id, fy, tab === 'sales')
+  const purchasesQuery = usePartyInvoices('purchases', id, fy, tab === 'purchases')
   // BOTH paginations resolve unconditionally (the hook order stays constant
   // across every render — the inactive tab's guards simply never fire).
   const salesPagination = useInfiniteListPagination(salesQuery)
@@ -169,6 +174,7 @@ export function PartyDetailScreen() {
   /** The party block + the tabs strip (shared by both layouts below). */
   const headBlock = (
     <>
+      <HistoricalFYBanner />
       <View style={styles.card}>
         <View style={styles.partyRow}>
           <View style={styles.avatar}>

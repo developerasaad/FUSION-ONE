@@ -12,11 +12,14 @@
  * renders backend-authoritative data — it never computes financial
  * figures.
  *
- * FY CONTEXT (the seam): the mobile application operates on the open year
- * the backend resolves (`fy` stays null — no historical browse exists on
- * mobile yet); the period selector is therefore always offered, and the
- * user's selection stays stable through loading, invalidation and refresh
- * — the target never switches periods based on whether data exists.
+ * FY CONTEXT (the seam, wired): the dashboard is an FY-scoped surface —
+ * the summary/business-activity/payment-overview/recent-activity reads
+ * follow the explicit historical FY context (features/fy/fy-context —
+ * null in normal operation, a closed-fy id while the user deliberately
+ * browses history from the Financial Year screen); the period selector is
+ * therefore always offered, and the user's selection stays stable through
+ * loading, invalidation and refresh — the target never switches periods
+ * based on whether data exists.
  *
  * FRESHNESS: the pull-to-refresh control invalidates the shared
  * ['analytics'] family (every dashboard section refreshes together with
@@ -30,6 +33,8 @@ import { ANALYTICS_KEY, type DashboardPeriod } from '@fusion-one/core'
 import { FONT, SPACE, SURFACE_BACKGROUND, TEXT_PRIMARY, TEXT_SECONDARY } from '@/theme/tokens'
 import { SegmentedTabs } from '@/ui/SegmentedTabs'
 import { useShellContentInsets } from '@/components/shell'
+import { HistoricalFYBanner } from '@/components/HistoricalFYBanner'
+import { useHistoricalFY } from '@/features/fy/fy-context'
 import { notifySectionVisibility } from './use-section-in-view'
 import { useDashboardSummary } from './api'
 import { SummaryCards } from './SummaryCards'
@@ -64,9 +69,10 @@ export function DashboardScreen() {
   // Month narrows to the current month. Both resolve through the
   // authoritative business date on the backend.
   const [period, setPeriod] = useState<DashboardPeriod>('fy')
-  // No historical-FY context on mobile: the open year the backend resolves
-  // is the only operable scope (the documented seam).
-  const fy = null
+  // The explicit historical FY context — null in normal operation (the
+  // backend resolves the open year), a closed-fy id while the user
+  // deliberately browses history (the Financial Year screen's entry).
+  const { fy } = useHistoricalFY()
 
   // The summary section loads immediately; the backend echoes the resolved
   // FY for the label + the resolved period for the range caption. (The
@@ -105,6 +111,9 @@ export function DashboardScreen() {
         <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />
       }
     >
+      {/* The historical-mode banner — the clear persistent indicator on
+          this FY-scoped surface (normal operation renders nothing). */}
+      <HistoricalFYBanner />
       {/* ── header — static chrome; the quick actions live in the shell's
           Create control (§38–39), never duplicated here. ───────────────── */}
       <View style={styles.headerRow}>

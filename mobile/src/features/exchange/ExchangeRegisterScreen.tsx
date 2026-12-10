@@ -31,6 +31,8 @@ import { EXCHANGE_PAGE_KEY, formatMoney } from '@fusion-one/core'
 import { BORDER, DANGER, FONT, INDIGO, RADIUS, SPACE, SUCCESS, SURFACE_BACKGROUND, SURFACE_CARD, TEXT_DISABLED, TEXT_PRIMARY, TEXT_SECONDARY } from '@/theme/tokens'
 import { EmptyState } from '@/ui/EmptyState'
 import { ScreenHeader } from '@/components/ScreenHeader'
+import { HistoricalFYBanner } from '@/components/HistoricalFYBanner'
+import { useHistoricalFY } from '@/features/fy/fy-context'
 import { StatusBadge } from '@/ui/StatusBadge'
 import { Skeleton } from '@/ui/Skeleton'
 import { withAlpha } from '@/ui/color'
@@ -119,9 +121,11 @@ export function ExchangeRegisterScreen() {
   const insets = useSafeAreaInsets()
   const queryClient = useQueryClient()
 
-  // The bounded, server-paginated register. `fy` is null: the backend
-  // resolves the open year itself (no historical browse on mobile yet).
-  const tradeInsQuery = useTradeInsPage(null)
+  // The bounded, server-paginated register. `fy` follows the explicit
+  // historical context: null in normal operation (the backend resolves the
+  // open year itself), a closed-fy id while the user browses history.
+  const { fy } = useHistoricalFY()
+  const tradeInsQuery = useTradeInsPage(fy)
   const tradeIns = useMemo(
     () => tradeInsQuery.data?.pages.flatMap((p) => p.items) ?? [],
     [tradeInsQuery.data],
@@ -178,6 +182,7 @@ export function ExchangeRegisterScreen() {
         onEndReachedThreshold={0.5}
         ListHeaderComponent={
           <View style={styles.header}>
+            <HistoricalFYBanner />
             <Text style={styles.subtitle}>
               {fyLabel != null ? `${fyLabel} · all trade-in transactions` : 'All trade-in transactions'}
             </Text>

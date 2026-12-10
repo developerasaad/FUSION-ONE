@@ -39,6 +39,8 @@ import { formatMoney } from '@fusion-one/core'
 import { BORDER, DANGER, FONT, INDIGO, RADIUS, SPACE, SUCCESS, SURFACE_BACKGROUND, SURFACE_CARD, TEXT_DISABLED, TEXT_PRIMARY, TEXT_SECONDARY, WARNING } from '@/theme/tokens'
 import { ICON_SIZE } from '@/theme/layout'
 import { ScreenHeader } from '@/components/ScreenHeader'
+import { HistoricalFYBanner } from '@/components/HistoricalFYBanner'
+import { useHistoricalFY } from '@/features/fy/fy-context'
 import { useSession } from '@/platform/session'
 import { confirmDialog } from '@/platform/confirm'
 import { Skeleton } from '@/ui/Skeleton'
@@ -63,7 +65,11 @@ export function AccountsScreen() {
   // ── Data: the shared banking directories + the FY-scoped fold ────────
   const accountsQuery = useBankAccounts()
   const modesQuery = usePaymentModes()
-  const balancesQuery = useAccountBalances(null)
+  // The FY-scoped balances fold — `fy` follows the explicit historical
+  // context: null in normal operation (the backend resolves the open year
+  // itself), a closed-fy id while the user browses history.
+  const { fy } = useHistoricalFY()
+  const balancesQuery = useAccountBalances(fy)
 
   const accounts = accountsQuery.data ?? []
   const paymentModes = modesQuery.data ?? []
@@ -162,6 +168,7 @@ export function AccountsScreen() {
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
+        <HistoricalFYBanner />
         <View style={styles.headerRow}>
           <View style={styles.headerTextBlock}>
             <Text style={styles.subtitle}>

@@ -32,6 +32,8 @@ import {
   INVENTORY_PAGE_KEY,
   INVENTORY_SEARCH_KEY,
   INVOICE_PAYMENTS_KEY,
+  CLOSING_KEY,
+  FINANCIAL_YEARS_KEY,
   OUTSTANDING_KEY,
   PARTIES_KEY,
   PARTIES_LEDGER_KEY,
@@ -129,6 +131,12 @@ const PROTECTED_QUERY_PREFIXES: (readonly unknown[])[] = [
   PROFORMAS_PAGE_KEY,
   PROFORMA_DETAIL_KEY,
   ['proforma-edit'] as const,
+  // The financial-year management families: the FY list (the lifecycle
+  // surface + the historical-mode context) and the closing-readiness
+  // reviews (['closing'] — the shared pre-close preview / closing-record
+  // viewer). User-scoped like every other business read.
+  FINANCIAL_YEARS_KEY,
+  CLOSING_KEY,
 ]
 
 export function clearProtectedCaches(): void {

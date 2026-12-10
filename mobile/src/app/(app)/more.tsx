@@ -10,11 +10,13 @@
  *   Account    — Profile, Sign out
  *
  * The business rows navigate to their REAL surface routes (the registers,
- * editors and detail screens their batches landed); the management and
- * profile rows keep their honest /more/<workspace> placeholders until their
- * batches. The icons mirror the web sidebar's lucide set. Sign out is the
- * session sign-out contract (logout-all + routing to /login — the same
- * product contract as the web sidebar's sign out).
+ * editors and detail screens their batches landed); the analytics and
+ * financial-year rows navigate to their REAL workspaces (this batch); the
+ * remaining management and profile rows keep their honest
+ * /more/<workspace> placeholders until their batches. The icons mirror
+ * the web sidebar's lucide set. Sign out is the session sign-out contract
+ * (logout-all + routing to /login — the same product contract as the web
+ * sidebar's sign out).
  */
 import { StyleSheet, ScrollView, View } from 'react-native'
 import { useRouter } from 'expo-router'
@@ -64,8 +66,8 @@ const BUSINESS: readonly WorkspaceRow[] = [
 ] as const
 
 const MANAGEMENT: readonly WorkspaceRow[] = [
-  { key: 'analytics', label: 'Analytics', icon: BarChart3, slug: 'analytics' },
-  { key: 'financial-year', label: 'Financial Year', icon: Calendar, slug: 'financial-year' },
+  { key: 'analytics', label: 'Analytics', icon: BarChart3, slug: 'analytics', href: '/analytics' },
+  { key: 'financial-year', label: 'Financial Year', icon: Calendar, slug: 'financial-year', href: '/financial-year' },
   { key: 'settings', label: 'Settings', icon: Settings, slug: 'settings' },
 ] as const
 

@@ -3,16 +3,16 @@
 
 /**
  * /more/[slug] — the pushed placeholder surface of the More workspace rows
- * (§41). The real workspaces (analytics, financial year, settings, profile)
- * are deliberate functional-parity work of their business batches; until
- * then each renders the honest placeholder — never fabricated
- * functionality.
+ * (§41). The real workspaces (settings, profile) are deliberate
+ * functional-parity work of their business batches; until then each
+ * renders the honest placeholder — never fabricated functionality.
  *
  * The workspaces whose business batches landed (purchases, parties,
- * payments, exchange, accounts, proforma) have REAL surface routes; stale
- * deep links to their old /more/<slug> addresses redirect there instead
- * of rendering a duplicate placeholder. The slug registry below is the ONE
- * map of the placeholder slugs that remain.
+ * payments, exchange, accounts, proforma, analytics, financial year) have
+ * REAL surface routes; stale deep links to their old /more/<slug>
+ * addresses redirect there instead of rendering a duplicate placeholder.
+ * The slug registry below is the ONE map of the placeholder slugs that
+ * remain.
  */
 import { useEffect } from 'react'
 import { StyleSheet, View } from 'react-native'
@@ -24,8 +24,6 @@ import { SPACE, SURFACE_BACKGROUND } from '@/theme/tokens'
 
 /** The workspace slugs that still route to their honest placeholder. */
 const WORKSPACE_TITLES: Record<string, string> = {
-  analytics: 'Analytics',
-  'financial-year': 'Financial Year',
   settings: 'Settings',
   profile: 'Profile',
 }
@@ -39,6 +37,8 @@ const REAL_SURFACE_ROUTES: Record<string, string> = {
   exchange: '/exchange',
   accounts: '/accounts',
   proforma: '/proformas',
+  analytics: '/analytics',
+  'financial-year': '/financial-year',
 }
 
 const UNKNOWN_TITLE = 'Workspace'

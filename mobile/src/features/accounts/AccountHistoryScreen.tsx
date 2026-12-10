@@ -30,6 +30,8 @@ import { ACCOUNT_HISTORY_KEY, formatMoney } from '@fusion-one/core'
 import { BORDER, DANGER, FONT, RADIUS, SPACE, SUCCESS, SURFACE_BACKGROUND, SURFACE_CARD, TEXT_DISABLED, TEXT_PRIMARY, TEXT_SECONDARY } from '@/theme/tokens'
 import { EmptyState } from '@/ui/EmptyState'
 import { ScreenHeader } from '@/components/ScreenHeader'
+import { HistoricalFYBanner } from '@/components/HistoricalFYBanner'
+import { useHistoricalFY } from '@/features/fy/fy-context'
 import { Skeleton } from '@/ui/Skeleton'
 import { ListFirstLoadError, ListStatusTail } from '@/features/list/ListStatusTail'
 import { useInfiniteListPagination } from '@/features/list/use-list-pagination'
@@ -99,9 +101,11 @@ export function AccountHistoryScreen() {
   const accountId = typeof params.id === 'string' ? params.id : ''
   const accountName = typeof params.name === 'string' ? params.name : ''
 
-  // The bounded, server-paginated ledger. `fy` is null: the backend resolves
-  // the open year itself (no historical browse on mobile yet).
-  const historyQuery = useAccountHistory(accountId, null, { enabled: accountId !== '' })
+  // The bounded, server-paginated ledger. `fy` follows the explicit
+  // historical context: null in normal operation (the backend resolves the
+  // open year itself), a closed-fy id while the user browses history.
+  const { fy } = useHistoricalFY()
+  const historyQuery = useAccountHistory(accountId, fy, { enabled: accountId !== '' })
   const rows = useMemo(
     () => historyQuery.data?.pages.flatMap((p) => p.items) ?? [],
     [historyQuery.data],
@@ -117,7 +121,7 @@ export function AccountHistoryScreen() {
   const handleRefresh = async () => {
     setRefreshing(true)
     try {
-      await queryClient.invalidateQueries({ queryKey: [...ACCOUNT_HISTORY_KEY, { bankAccountId: accountId, fy: null }] })
+      await queryClient.invalidateQueries({ queryKey: [...ACCOUNT_HISTORY_KEY, { bankAccountId: accountId, fy }] })
     } finally {
       setRefreshing(false)
     }
@@ -160,11 +164,10 @@ export function AccountHistoryScreen() {
         onEndReached={pagination.loadMore}
         onEndReachedThreshold={0.5}
         ListHeaderComponent={
-          fyLabel != null ? (
-            <View style={styles.header}>
-              <Text style={styles.subtitle}>{fyLabel}</Text>
-            </View>
-          ) : undefined
+          <View style={styles.header}>
+            <HistoricalFYBanner />
+            {fyLabel != null ? <Text style={styles.subtitle}>{fyLabel}</Text> : null}
+          </View>
         }
         ListEmptyComponent={listEmpty()}
         ListFooterComponent={<ListStatusTail pagination={pagination} hasRows={rows.length > 0} />}

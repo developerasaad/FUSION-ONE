@@ -39,6 +39,8 @@ import { EmptyState } from '@/ui/EmptyState'
 import { SegmentedTabs } from '@/ui/SegmentedTabs'
 import { Skeleton } from '@/ui/Skeleton'
 import { ScreenHeader } from '@/components/ScreenHeader'
+import { HistoricalFYBanner } from '@/components/HistoricalFYBanner'
+import { useHistoricalFY } from '@/features/fy/fy-context'
 import { withAlpha } from '@/ui/color'
 import { useDebouncedValue } from '@/features/use-debounced-value'
 import { ListFirstLoadError, ListStatusTail } from '@/features/list/ListStatusTail'
@@ -121,9 +123,11 @@ export function PaymentsRegisterScreen() {
   const [searchInput, setSearchInput] = useState('')
   const debouncedSearch = useDebouncedValue(searchInput, SEARCH_DEBOUNCE_MS)
 
-  // The bounded, server-paginated register. `fy` is null: the backend
-  // resolves the open year itself (no historical browse on mobile yet).
-  const paymentsQuery = usePaymentsRegister(activeTab, null, debouncedSearch)
+  // The bounded, server-paginated register. `fy` follows the explicit
+  // historical context: null in normal operation (the backend resolves the
+  // open year itself), a closed-fy id while the user browses history.
+  const { fy } = useHistoricalFY()
+  const paymentsQuery = usePaymentsRegister(activeTab, fy, debouncedSearch)
   const payments = useMemo(
     () => paymentsQuery.data?.pages.flatMap((p) => p.items) ?? [],
     [paymentsQuery.data],
@@ -185,6 +189,7 @@ export function PaymentsRegisterScreen() {
         onEndReachedThreshold={0.5}
         ListHeaderComponent={
           <View style={styles.header}>
+            <HistoricalFYBanner />
             <SegmentedTabs
               accessibilityLabel="Payment direction"
               tabs={[

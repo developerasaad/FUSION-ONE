@@ -31,10 +31,12 @@
  * back and the header's Back (the ONE removal-prevention intercept), and
  * duplicate-submission protection (the saving state locks the submit).
  *
- * GATING (the documented seam): the editor gates on the live session (state
- * READY) and the FY read-only seam (useFyReadOnly — no historical context
- * exists on mobile yet). A quotation never moves money, inventory or
- * accounting — the create/update RPCs stay the authoritative validation.
+ * GATING (the seam, wired): the editor gates on the live session (state
+ * READY) and the FY read-only seam (useFyReadOnly — the explicit
+ * historical FY context: while the user deliberately browses a closed
+ * year, this editor disables through the same seam). A quotation never
+ * moves money, inventory or accounting — the create/update RPCs stay the
+ * authoritative validation.
  */
 import { useMemo, useState } from 'react'
 import { usePreventRemove } from 'expo-router'

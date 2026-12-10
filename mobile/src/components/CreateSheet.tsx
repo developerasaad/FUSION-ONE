@@ -16,14 +16,15 @@
  *   Add Item         — plus-circle icon    → /inventory/new (the inventory
  *                      creation form route, DIRECTLY — not the list)
  *
- * ACTION ENABLEMENT (the current auth semantics, and the seam): the only
- * frontend creation gate on the web target is the explicit historical
- * financial-year context (web OperationalActions — actions disable while
- * deliberately browsing a closed year); ROLE does not gate creation (owner
- * AND user create — the backend remains the enforcement boundary). This
- * sheet wires the same semantics to the session context available today
- * (useSession) and leaves the clearly-marked FY read-only seam below for
- * the historical-FY context that lands with the sales batch.
+ * ACTION ENABLEMENT (the current auth semantics): the only frontend
+ * creation gate on the web target is the explicit historical financial-year
+ * context (web OperationalActions — actions disable while deliberately
+ * browsing a closed year); ROLE does not gate creation (owner AND user
+ * create — the backend remains the enforcement boundary). This sheet wires
+ * the same semantics to the session context (useSession) and the landed
+ * mobile historical-FY context (useFyReadOnly — the Financial Year
+ * screen's Browse history enters it; the closed-year explanation renders in
+ * the disabled note).
  */
 import { Package, PlusCircle, ShoppingCart } from 'lucide-react-native'
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native'
@@ -90,13 +91,14 @@ export function CreateSheet({ visible, onClose }: CreateSheetProps) {
   const insets = useSafeAreaInsets()
   const { state } = useSession()
 
-  // ── The FY read-only gate (the SEAM, now WIRED) ─────────────────────
-  // The mobile historical-FY context lands with a later batch (the mobile
-  // equivalent of useHistoricalFY); when it does, it flows through the ONE
-  // useFyReadOnly seam this sheet — and the editors — already consume:
-  // creation actions disable while the user deliberately browses a closed
-  // financial year. Today the seam honestly reports false (the open year is
-  // the only operable scope), so the actions follow the live session only.
+  // ── The FY read-only gate (the seam, WIRED) ───────────────────────────
+  // The mobile historical-FY context has landed (features/fy/fy-context —
+  // the Financial Year screen's Browse history enters it, Return to current
+  // FY leaves it) and flows through the ONE useFyReadOnly seam this sheet —
+  // and the editors — consume: creation actions disable while the user
+  // deliberately browses a closed financial year, with the documented
+  // explanation below. Normal operation keeps them open (the backend
+  // resolves the open year; the backend re-validates every write).
   const fyReadOnly = useFyReadOnly()
 
   const actionsEnabled = state === 'READY' && !fyReadOnly

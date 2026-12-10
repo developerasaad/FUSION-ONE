@@ -38,9 +38,10 @@
  * back and the header's Back (the ONE removal-prevention intercept), and
  * duplicate-submission protection (the saving state locks the submit).
  *
- * SEAMS (documented): the Inventory row action's ?item= preselection params
- * join when the mobile inventory detail lands; the historical-FY context
- * flows through the useFyReadOnly seam when it exists on mobile.
+ * SEAMS: the Inventory row action's ?item= preselection params join when
+ * the mobile inventory detail lands. The historical-FY context has landed
+ * (features/fy/fy-context) and flows through the useFyReadOnly seam this
+ * editor already consumes: a deliberate closed-year browse disables it.
  */
 import { useMemo, useState } from 'react'
 import { useRouter } from 'expo-router'

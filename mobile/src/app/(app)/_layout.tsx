@@ -91,7 +91,9 @@ export default function AppLayout() {
             payments/accounts/exchange/proformas batch adds the money
             register, the balances workspace + its per-account ledger, the
             trade-in register, and the quotation register/detail/editors/
-            conversion (reached from More → their rows). */}
+            conversion (reached from More → their rows); the analytics/
+            financial-year batch adds the five-tab analytics workspace and
+            the FY lifecycle management screen (More → Management). */}
         <Tabs.Screen name="more/[slug]" />
         <Tabs.Screen name="inventory/new" />
         <Tabs.Screen name="sales/new" />
@@ -112,6 +114,8 @@ export default function AppLayout() {
         <Tabs.Screen name="proformas/[id]/convert" />
         <Tabs.Screen name="messages" />
         <Tabs.Screen name="alerts" />
+        <Tabs.Screen name="analytics" />
+        <Tabs.Screen name="financial-year" />
       </Tabs>
 
       {shellVisible ? (

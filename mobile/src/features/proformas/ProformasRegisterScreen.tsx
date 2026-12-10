@@ -37,6 +37,8 @@ import { BORDER, FONT, RADIUS, SPACE, SURFACE_BACKGROUND, SURFACE_CARD, TEXT_DIS
 import { EmptyState } from '@/ui/EmptyState'
 import { Button } from '@/ui/Button'
 import { ScreenHeader } from '@/components/ScreenHeader'
+import { HistoricalFYBanner } from '@/components/HistoricalFYBanner'
+import { useHistoricalFY } from '@/features/fy/fy-context'
 import { StatusBadge, type BadgeTone } from '@/ui/StatusBadge'
 import { Skeleton } from '@/ui/Skeleton'
 import { withAlpha } from '@/ui/color'
@@ -115,9 +117,11 @@ export function ProformasRegisterScreen() {
   const [searchInput, setSearchInput] = useState('')
   const debouncedSearch = useDebouncedValue(searchInput, SEARCH_DEBOUNCE_MS)
 
-  // The bounded, server-paginated register. `fy` is null: the backend
-  // resolves the open year itself (no historical browse on mobile yet).
-  const proformasQuery = useProformasPage(null, debouncedSearch)
+  // The bounded, server-paginated register. `fy` follows the explicit
+  // historical context: null in normal operation (the backend resolves the
+  // open year itself), a closed-fy id while the user browses history.
+  const { fy } = useHistoricalFY()
+  const proformasQuery = useProformasPage(fy, debouncedSearch)
   const proformas = useMemo(
     () => proformasQuery.data?.pages.flatMap((p) => p.items) ?? [],
     [proformasQuery.data],
@@ -179,6 +183,7 @@ export function ProformasRegisterScreen() {
         onEndReachedThreshold={0.5}
         ListHeaderComponent={
           <View style={styles.header}>
+            <HistoricalFYBanner />
             <View style={styles.headerRow}>
               <Text style={styles.subtitle}>
                 {fyLabel != null ? `${fyLabel} · quotations and estimates` : 'Quotations and estimates'}

@@ -36,10 +36,11 @@
  * web form (presence + the immediate per-field rules; the backend stays
  * the authoritative transaction-layer check).
  *
- * GATING (the documented seam): creation is gated on the live session
- * (state READY) and the FY read-only seam (useFyReadOnly — no historical
- * context exists on mobile yet; when it lands, a closed-year browse
- * disables this editor through the same seam).
+ * GATING (the seam, wired): creation is gated on the live session (state
+ * READY) and the FY read-only seam (useFyReadOnly — the explicit
+ * historical FY context: while the user deliberately browses a closed
+ * year, this editor disables through the same seam; the backend remains
+ * the enforcement boundary).
  */
 import { useMemo, useState } from 'react'
 import { useRouter } from 'expo-router'

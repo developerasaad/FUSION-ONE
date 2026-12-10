@@ -1429,3 +1429,49 @@ VERIFIED (locally; remote CI after push)
 #### Next actions
 - Batch 7c: Analytics + Reports + Financial Year (+ the fy-read-only
   wiring) mobile surfaces.
+
+### 2026-12-10 — Milestone 4 batch 7c: complete mobile Analytics, Reports and Financial Year; the FY read-only context wired
+
+#### Status
+VERIFIED (locally; remote CI after push)
+
+#### Changes completed
+- ANALYTICS: the five-surface workspace (Overview/Sales/Money/Inventory/
+  Purchase) over the core path builders with the canonical request
+  identity (preset-vs-custom semantics preserved exactly), the period
+  selector (presets + custom range via the core period model),
+  react-native-svg charts mirroring the web shapes, detail registers
+  with cursor pagination, per-surface exports mirroring the web's export
+  surface (the ExportSheet).
+- REPORTS: the catalogue + export flow over the core reports contracts;
+  the platform pair export-report.ts / export-report.web.ts (native save/
+  share target = the documented next-batch seam; the Expo web target
+  downloads for real via apiDownload).
+- FINANCIAL YEAR: the management screen — the list with status badges,
+  create-upcoming, closing-readiness inspection, open, close with the
+  web's confirmations and the owner-only restrictions.
+- THE FY READ-ONLY CONTEXT WIRED FOR REAL: features/fy/fy-context.tsx
+  resolves the backend's FYContext echo; the CreateSheet + the sale/
+  purchase/proforma editors consume the ONE useFyReadOnly seam —
+  creation is disabled in a closed/read-only year with the documented
+  explanation; the backend-resolved year is authoritative (never the
+  device clock).
+- The historical-context banner component (the web banner's mobile
+  counterpart); PROTECTED_QUERY_PREFIXES + invalidate.ts extended (FY
+  lifecycle transitions invalidate the FY list, analytics, dashboard,
+  closing readiness).
+
+#### Verification
+- typecheck:mobile 0 errors; expo export PASS; typecheck:web 0 errors;
+  test:web 58 files / 549 tests PASS unchanged; scope clean.
+- NOTE: this batch's subagent hit its internal turn cap after completing
+  the implementation — the coordinator verified the entire gate directly
+  from the tree (typecheck/export/web-regression all green; the
+  CreateSheet useFyReadOnly wiring confirmed by inspection).
+
+#### Delivery
+- Commit after this entry; SHA + CI recorded next.
+
+#### Next actions
+- Batch 7d: Messaging + Alerts + Settings/Users/Profile (the final
+  business-parity batch), then the document/device adapters (§68–72).

@@ -19,7 +19,9 @@ import {
   ALERTS_KEY,
   ANALYTICS_KEY,
   BANK_ACCOUNTS_KEY,
+  CLOSING_KEY,
   EXCHANGE_PAGE_KEY,
+  FINANCIAL_YEARS_KEY,
   INVENTORY_PAGE_KEY,
   INVENTORY_SEARCH_KEY,
   INVOICE_PAYMENTS_KEY,
@@ -39,6 +41,7 @@ import {
   PURCHASE_ELIGIBLE_KEY,
   SALES_PAGE_KEY,
   SALE_DETAIL_KEY,
+  STORE_CURRENT_KEY,
 } from '@fusion-one/core'
 
 type Keys = ReadonlyArray<readonly unknown[]>
@@ -172,5 +175,33 @@ export function invalidatePartyDocuments(qc: QueryClient, partyId?: string): Pro
     partyId === undefined
       ? PARTY_DOCUMENTS_KEY
       : ([...PARTY_DOCUMENTS_KEY, partyId] as const),
+  ])
+}
+
+/**
+ * Financial-year rows changed (create / open / close) — the exact web map:
+ * a lifecycle transition affects the complete financial surface. The
+ * store pointer, the FY list, analytics (the fold + outstanding + the
+ * closing family), alerts, current stock, payments, accounts, the document
+ * lists and purchase eligibility all refresh together.
+ */
+export function invalidateFinancialYears(qc: QueryClient): Promise<void> {
+  return invalidate(qc, [
+    FINANCIAL_YEARS_KEY,
+    STORE_CURRENT_KEY,
+    ANALYTICS_KEY,
+    OUTSTANDING_KEY,
+    CLOSING_KEY,
+    ALERTS_KEY,
+    INVENTORY_PAGE_KEY,
+    INVENTORY_SEARCH_KEY,
+    PURCHASE_ELIGIBLE_KEY,
+    PAYMENTS_PAGE_KEY,
+    INVOICE_PAYMENTS_KEY,
+    ACCOUNTS_PAGE_KEY,
+    SALES_PAGE_KEY,
+    PURCHASES_PAGE_KEY,
+    EXCHANGE_PAGE_KEY,
+    PARTIES_LEDGER_KEY,
   ])
 }
