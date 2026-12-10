@@ -7,8 +7,8 @@ name: Android Startup Smoke
 # startup-defect mandate): compilation alone never proved the application
 # works — the operator installed the run-5 debug APK and the app sat on
 # the splash screen forever. This gate runs the STANDALONE release APK on
-# a REAL Android emulator (Apple-Silicon hardware acceleration) and
-# verifies the actual startup lifecycle with runtime evidence:
+# a REAL Android emulator and verifies the actual startup lifecycle with
+# runtime evidence:
 #
 #   1. the APK installs;
 #   2. the app launches and the process stays alive;
@@ -21,11 +21,29 @@ name: Android Startup Smoke
 #   6. network RESTORED + relaunch: the app recovers to the login screen;
 #   7. warm restart: the login screen renders again.
 #
+# RUNNER TARGET — the run-3 root cause, fixed by evidence: the first
+# emulator attempt ran on the macos-26-arm64 runner and the emulator
+# process DIED IMMEDIATELY ("HVF error: HV_UNSUPPORTED
+# qemu-system-aarch64-headless: failed to initialize HVF: Invalid
+# argument" — run 48542992831's uploaded emulator.log; GitHub's
+# Apple-Silicon runner VMs do not expose nested virtualization, the
+# known actions/runner-images#9472/#9460 defect), after which the
+# unbounded `adb wait-for-device` hung for 47 minutes. This workflow
+# therefore runs on ubuntu-latest with /dev/kvm HARDWARE acceleration —
+# the only GitHub-hosted runner class that runs Android emulators — and
+# every emulator wait is BOUNDED with explicit liveness checks (a dead
+# emulator fails fast with its log, never a hang).
+#
 # Scope honesty: this smoke proves the UNAUTHENTICATED startup lifecycle
 # (install → launch → splash dismissal → login surface → offline
 # recovery). Authentication itself writes real sessions against the
-# production backend and stays a manual/operactor verification — the
-# smoke never logs in, never mutates anything, read-only probing.
+# production backend and stays a manual/operator verification — the
+# smoke never logs in, never mutates anything, read-only probing. The
+# smoke APK is compiled for the EMULATOR's ABI (x86_64); the operator's
+# physical-device artifact (arm64-v8a, embedded bundle asserted) stays
+# the compile gate's uploaded APK — both variants carry the identical
+# Hermes JS bundle, and the embedded-bundle assert in both gates keeps
+# the dead-splash defect class out of every artifact.
 #
 # Runs on pushes to main that change the mobile surface, plus manual
 # dispatch. The compile gate (android-ci.yml) covers every branch.
@@ -54,8 +72,8 @@ env:
 jobs:
   startup-smoke:
     name: native-startup-smoke
-    runs-on: macos-latest
-    timeout-minutes: 90
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
 
     steps:
       - name: Check out the repository
@@ -78,21 +96,65 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-gradle-${{ runner.os }}-${{ hashFiles('bun.lock', 'mobile/package.json') }}
+          restore-keys: |
+            android-gradle-${{ runner.os }}-
+
+      # The same headroom recovery as the compile gate (its run-2 root
+      # cause was disk exhaustion mid-native-compile): the preinstalled
+      # emulator images/NDK/toolchains are dead weight for the build —
+      # removed, then the exact emulator image + NDK the build needs is
+      # (re)installed below. KVM itself is a device node, not disk.
+      - name: Free runner disk space for the native toolchain
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android/sdk/system-images \
+                       /usr/local/lib/android/sdk/emulator \
+                       /usr/share/dotnet \
+                       /usr/local/.ghcup \
+                       /opt/ghc \
+                       /usr/local/share/boost \
+                       /usr/local/lib/android/sdk/ndk \
+                       /usr/local/lib/android/sdk/cmake
+          sudo apt-get clean
+          df -h /
+
+      # HARD ACCELERATION IS MANDATORY — never a silent software-emu crawl:
+      # the emulator must run with KVM. A missing/inaccessible /dev/kvm
+      # fails THIS step loudly (with `auto` acceleration the emulator
+      # would instead fall back to TCG, boot for 30+ minutes and waste the
+      # run — the opposite of fail-fast).
+      - name: Assert KVM hardware acceleration
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo "FATAL: /dev/kvm is not available on this runner — the Android emulator cannot run hardware-accelerated"
+            exit 1
+          fi
+          if [ ! -w /dev/kvm ]; then
+            echo "FATAL: /dev/kvm exists but is not writable — KVM unusable"
+            exit 1
+          fi
+          echo "KVM available: $(ls -l /dev/kvm)"
+          kvm-ok 2>/dev/null || true
+
       - name: Generate the android project (prebuild)
         working-directory: mobile
         run: bunx --bun expo prebuild --platform android --no-install
 
-      # The prebuild-generated gradle-wrapper.jar is not RELIABLY executable:
-      # observed on the macOS runner (runs #1–#2) AND the GLM sandbox — the
-      # generated file is zip-VALID (unzip -t passes) but carries NUL padding
-      # after the zip EOCD, which java's strict zip reader rejects with
-      # "Invalid or corrupt jarfile" (the linux CI runner's generation
-      # happened to work). DETERMINISTIC repair: replace the wrapper JAR
-      # with the known-good executable wrapper shipped inside the
-      # @react-native/gradle-plugin dependency (the same RN 0.88 toolchain),
-      # keeping the prebuild-generated gradle-wrapper.properties — the
-      # wrapper reads its distribution from the adjacent properties file
-      # (gradle 9.4.1, exactly as the template pins).
+      # The prebuild-generated gradle-wrapper.jar is not RELIABLY executable
+      # (NUL padding after the zip EOCD — zip-valid, java-rejected; observed
+      # on the macOS smoke runner and the GLM sandbox even when this linux
+      # gate's own generation worked). Deterministic hardening: replace the
+      # wrapper JAR with the known-good executable wrapper from the
+      # @react-native/gradle-plugin dependency (same RN 0.88 toolchain);
+      # the prebuild-generated gradle-wrapper.properties (gradle 9.4.1) is
+      # kept — the wrapper reads its distribution from the adjacent file.
       - name: Replace the gradle wrapper jar with the known-good executable wrapper
         working-directory: mobile/android
         run: |
@@ -102,11 +164,14 @@ jobs:
           SIZE=$(stat -c%s gradle/wrapper/gradle-wrapper.jar 2>/dev/null || stat -f%z gradle/wrapper/gradle-wrapper.jar)
           echo "wrapper jar replaced from: $SRC ($SIZE bytes)"
 
-      - name: Scope the build to the device ABI (arm64-v8a)
+      # The EMULATOR ABI: the smoke artifact runs on the x86_64 emulator
+      # below. (The physical-device arm64 artifact is the compile gate's
+      # product; both carry the identical embedded Hermes bundle.)
+      - name: Scope the build to the emulator ABI (x86_64)
         working-directory: mobile/android
         run: |
           echo "" >> gradle.properties
-          echo "reactNativeArchitectures=arm64-v8a" >> gradle.properties
+          echo "reactNativeArchitectures=x86_64" >> gradle.properties
 
       - name: Generate the CI debug keystore + release signing override
         working-directory: mobile/android
@@ -152,36 +217,69 @@ jobs:
           fi
           echo "embedded bundle: $BUNDLE ($(du -h "$BUNDLE" | cut -f1))"
 
-      # ── The real device: an arm64 emulator on Apple Silicon ────────────────
-      - name: Install the emulator system image (arm64)
+      # ── The real device: an x86_64 emulator with KVM acceleration ─────────
+      - name: Install the emulator system image (x86_64)
         run: |
-          ADB="$ANDROID_HOME/platform-tools/adb"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "platform-tools" "emulator" "system-images;android-36;google_apis;arm64-v8a" >/dev/null
+            "platform-tools" "emulator" "system-images;android-36;google_apis;x86_64" >/dev/null
 
       - name: Create the AVD
         run: |
-          ADB="$ANDROID_HOME/platform-tools/adb"
           echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
-            -n fusion-smoke -k "system-images;android-36;google_apis;arm64-v8a" -d pixel_7
+            -n fusion-smoke -k "system-images;android-36;google_apis;x86_64" -d pixel_7
 
+      # Bounded, liveness-checked boot — the run-3 fix: the emulator is
+      # started with MANDATORY KVM acceleration (`-accel on`: no KVM → a
+      # loud immediate failure, never the silent TCG crawl), its PID is
+      # proven alive immediately after launch, and EVERY wait is bounded.
+      # A dead emulator dumps its log and fails the step in seconds — the
+      # unbounded 47-minute `adb wait-for-device` hang of run 3 is
+      # structurally impossible now.
       - name: Boot the emulator
+        timeout-minutes: 30
         run: |
           ADB="$ANDROID_HOME/platform-tools/adb"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd fusion-smoke -no-window -no-audio \
-            -no-boot-anim -gpu swiftshader_indirect -accel auto > /tmp/emulator.log 2>&1 &
-          "$ANDROID_HOME/platform-tools/adb" wait-for-device
-          for i in $(seq 1 120); do
-            BOOTED=$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+          "$ANDROID_HOME/emulator/emulator" -avd fusion-smoke -no-window -no-audio \
+            -no-boot-anim -gpu swiftshader_indirect -accel on -no-snapshot \
+            > /tmp/emulator.log 2>&1 &
+          EMU_PID=$!
+          echo "emulator pid: $EMU_PID"
+          sleep 15
+          if ! kill -0 "$EMU_PID" 2>/dev/null; then
+            echo "FATAL: the emulator process died at launch — its log:"
+            cat /tmp/emulator.log
+            exit 1
+          fi
+          # BOUNDED adb wait: a device that never registers fails loudly.
+          if ! timeout 120 "$ADB" wait-for-device; then
+            echo "FATAL: adb saw no device within 120s — the emulator never registered"
+            if ! kill -0 "$EMU_PID" 2>/dev/null; then
+              echo "the emulator process has DIED — its log:"
+            else
+              echo "the emulator process is alive but adb never registered it — its log:"
+            fi
+            cat /tmp/emulator.log
+            kill "$EMU_PID" 2>/dev/null || true
+            exit 1
+          fi
+          for i in $(seq 1 90); do
+            if ! kill -0 "$EMU_PID" 2>/dev/null; then
+              echo "FATAL: the emulator process died during boot — its log:"
+              cat /tmp/emulator.log
+              exit 1
+            fi
+            BOOTED=$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
             if [ "$BOOTED" = "1" ]; then echo "emulator booted after $((i*10))s"; exit 0; fi
             sleep 10
           done
-          echo "emulator did not boot"; cat /tmp/emulator.log; exit 1
+          echo "emulator did not boot within the bounded window — its log:"
+          tail -100 /tmp/emulator.log
+          exit 1
 
       - name: Install the APK
         run: |
           ADB="$ANDROID_HOME/platform-tools/adb"
-          "$ANDROID_HOME/platform-tools/adb" install -r \
+          "$ADB" install -r \
             mobile/android/app/build/outputs/apk/release/app-release.apk
 
       # ── Scenario 1: cold install → launch → login screen renders ───────────

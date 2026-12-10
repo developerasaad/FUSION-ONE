@@ -2466,3 +2466,102 @@ recommendations — ALL applied this entry:
 - Commit immediately after this entry; the push auto-triggers the next
   Web CI + Android CI + Android Startup Smoke runs (the repaired
   wrapper + path gates). Runtime evidence recorded next.
+
+### 2026-12-10 — Delivery recorded: b35053a remotely green; smoke run #3's ACTUAL root cause from its own uploaded emulator.log — the macOS runner cannot run an emulator at all; the smoke moves to ubuntu+KVM
+
+#### Remote CI at `b35053a` (the wrapper-correction push, reconciled at session start)
+- **Web CI #26 SUCCESS** — the full web/core/mobile gate at the wrapper
+  correction's revision (web typecheck + tests, core tests, the Vite
+  build, the mobile typecheck, the Expo web export).
+- **Android CI #9 SUCCESS** — the standalone release compile gate
+  (arm64-v8a, embedded-bundle assert) green with the deterministic
+  wrapper replacement on the linux runner.
+- **Android Startup Smoke #3 CANCELLED** — inspected in full below.
+
+#### Smoke #3: the actual evidence chain (logs + the uploaded artifact, not guesses)
+- Steps 1–14 ALL SUCCEEDED: dependencies, prebuild, the wrapper-jar
+  replacement (the deterministic fix held on macOS too), keystore,
+  `assembleRelease` (18 min, standalone APK with the embedded Hermes
+  bundle asserted), and the arm64 emulator image install + AVD creation.
+- "Boot the emulator" started 12:36:16 and sat for 47 minutes; the job
+  was then cancelled (no actor recorded). The step's own 20-minute
+  boot loop never ran.
+- The evidence artifact (emulator.log, uploaded by the `if: always()`
+  step) holds the root cause:
+  `HVF error: HV_UNSUPPORTED / qemu-system-aarch64-headless: failed to
+  initialize HVF: Invalid argument / QEMU main loop exits abnormally
+  with code 1` — THE EMULATOR PROCESS DIED IMMEDIATELY at launch.
+  The runner image is `macos-26-arm64`; GitHub's Apple-Silicon runner
+  VMs do not expose nested virtualization (the known
+  actions/runner-images#9472 / #9460 / ReactiveCircus#350 defect) —
+  the macos runner target itself cannot run an Android emulator, and
+  `-accel auto` masked the death.
+- The WORKFLOW defect that turned the death into a 47-minute hang:
+  `adb wait-for-device` is UNBOUNDED and runs BEFORE the boot loop, and
+  the background emulator's exit code is swallowed by `nohup … &` with
+  no liveness check — a dead emulator could never fail the step.
+
+#### The correction (android-smoke.yml, rewritten on evidence)
+- RUNNER: `ubuntu-latest` with `/dev/kvm` HARDWARE acceleration — the
+  only GitHub-hosted runner class that runs Android emulators; a new
+  "Assert KVM hardware acceleration" step fails loudly if `/dev/kvm`
+  is missing or unwritable (never a silent TCG software-emulation crawl:
+  the emulator launches with `-accel on`, which fails fast without KVM).
+- The ABI scope is `x86_64` (the EMULATOR's architecture) for the smoke
+  artifact; the physical-device arm64 artifact stays the compile gate's
+  uploaded APK. Both variants carry the IDENTICAL embedded Hermes
+  bundle, and the embedded-bundle assert in both gates keeps the
+  dead-splash defect class out of every artifact. Scope documented in
+  the workflow header.
+- The disk-headroom + Gradle-cache steps copied from the compile gate
+  (the same steps that made android-ci.yml green on ubuntu in runs
+  #5–#9).
+- The BOOT STEP is now bounded and liveness-checked end to end: the
+  emulator PID is captured and proven alive 15s after launch; every
+  wait is bounded (`timeout 120 adb wait-for-device`, the 90×10s boot
+  loop); a dead emulator dumps its log and fails the step in seconds;
+  a step-level `timeout-minutes: 30` bounds the whole boot. The
+  run-3 hang class is structurally impossible.
+- All runtime scenarios are unchanged (install; cold launch →
+  "Sign in to access your business."; the fatal-exception logcat
+  asserts; offline → "Cannot reach FUSION ONE"; restore → recovery;
+  warm restart) — and both expected texts were re-verified against the
+  real surfaces in the tree (login.tsx:116 / StartupSurfaces.tsx:76).
+- Local verification: the YAML parses (24 steps); the
+  `system-images;android-36;google_apis;x86_64` package confirmed as a
+  real current SDK package; the ubuntu compile path is already
+  CI-proven.
+
+#### The approved branding, re-verified numerically in the tree (this session)
+- android-icon-background.png: 432×432, ONE uniform color — 186,624
+  pixels of pure `#FFFFFF` (getcolors/extrema assert).
+- android-icon-foreground.png: the mark's max corner distance 127.3/216
+  units — inside the ~66% adaptive-icon safe zone (≤ 142.6) at every
+  mask corner; monochrome transparent outside the mark; logo.png the
+  ORIGINAL 256×256 mark, proportions preserved. The splash plugin
+  config re-read: `backgroundColor: "#FFFFFF"`, the original logo,
+  `imageWidth: 200`, `userInterfaceStyle: "light"` — white in both
+  system modes by the app's own lock.
+
+#### B-2 RESOLVED (external, observed from the sandbox): the TEST Supabase project is BACK
+- `egdrnhtmclvhsfjvhyam.supabase.co` resolves again (NXDOMAIN in the
+  previous session); the pooler answers TCP; the read-only baseline
+  checks pass: sales=9 purchases=8 proformas=2 payIn=12 payOut=5,
+  migrations=74; the authoritative invariants match the last verified
+  baseline EXACTLY — Cash 48,400.00 (3 txns) / HDFC 961,394.00 (21
+  txns) / 24 total, FY counters closed 6/5/1 + open 3/3/1 + upcoming
+  0/0/0, store "Fusion Gadgets" onboarding-complete. NO reseed
+  needed, nothing written.
+- The DB-backed verification paths are UNBLOCKED: the previously
+  excluded sandbox suites (authentication, sales — the documented
+  pooler-hang exclusions) are re-running against the live TEST DB
+  with the bounded-pool server/.env; results recorded in the next
+  entry. The server's DB-free gates re-verified first (go mod verify,
+  gofmt, build, vet — all clean).
+
+#### Delivery
+- Commit immediately after this entry (the smoke workflow correction +
+  this journal); the push auto-triggers EXACTLY ONE workflow — the
+  Android Startup Smoke (the only workflow whose path filter includes
+  .github/workflows/android-smoke.yml). Runtime evidence recorded in
+  the next entry.
