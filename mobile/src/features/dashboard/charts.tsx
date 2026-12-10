@@ -8,28 +8,42 @@
  *
  *   TrendChart     — the Business Activity graph: grouped bars over
  *                    chronological, zero-filled, backend-computed buckets
- *                    in a permanent frame (grid, currency-axis region, zero
- *                    baseline, timeline, legend) — identical geometry in
- *                    pending, empty, error and populated states; only the
- *                    bars, the axis values, the timeline labels and the
- *                    state indication are dynamic;
+ *                    in a permanent frame (grid, currency-axis region,
+ *                    zero baseline, timeline, legend) — identical geometry
+ *                    in pending, empty, error and populated states;
  *   SettlementArc  — the Payment Overview's 180° settlement semicircle:
  *                    the settled portion in the soft violet gradient over
  *                    the pale-lavender outstanding track, the authoritative
  *                    backend percentage inside.
  *
- * Every chart renders an accessible wrapper (role image + label), mirrors
- * the web geometry (viewBoxes, radii, paddings) exactly, and degrades to
- * meaningful honest states — never a fabricated zero axis, never an
- * invented bar.
+ * THE MOBILE-NATIVE GEOMETRY (§10 — the correction of the previous
+ * desktop-viewBox aspect scaling): the chart geometry is derived from the
+ * ACTUAL available dimensions — the plot width is the measured content
+ * width (never a desktop aspect ratio), the plot height is a deliberate
+ * phone-appropriate band (244dp), and every coordinate (paddings, bars,
+ * labels) is computed in dp at 1:1. Dense daily timelines (up to 31
+ * buckets) keep usable bar widths through a minimum group width with
+ * horizontal scrolling — never squeezed into unreadability; monthly
+ * timelines fit naturally.
+ *
+ * NATIVE TAP INSPECTION (§10.4): each bucket group is a touch target;
+ * tapping it highlights its bars (the others recede) and anchors a small
+ * tooltip in the plot area with the EXACT authoritative values (full
+ * money format — never compact approximations). The tooltip is an
+ * absolute overlay — it never reflows the chart — and one further tap
+ * dismisses it.
+ *
+ * Every chart renders an accessible wrapper (role image + label) and
+ * degrades to meaningful honest states — never a fabricated zero axis,
+ * never an invented bar.
  */
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import Svg, { Defs, LinearGradient, Line, Path, Rect, Stop, Text as SvgText } from 'react-native-svg'
-import { StyleSheet, Text, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { ReactNode } from 'react'
 
 import { formatMoney } from '@fusion-one/core'
-import { BORDER, CHART, FONT, SPACE, SURFACE_BACKGROUND, TEXT_DISABLED, TEXT_PRIMARY, TEXT_SECONDARY } from '@/theme/tokens'
+import { BORDER, CHART, FONT, RADIUS, SPACE, SURFACE_BACKGROUND, SURFACE_CARD, TEXT_DISABLED, TEXT_PRIMARY, TEXT_SECONDARY } from '@/theme/tokens'
 
 // ── Compact axis money (Indian scale: k / L / Cr — the web's format) ─────────
 
@@ -86,9 +100,18 @@ export interface TrendChartProps {
   accessibilityLabel: string
 }
 
-const TREND_W = 640
-const TREND_H = 220
-const TREND_PAD = { top: 10, right: 8, bottom: 26, left: 52 }
+/** The deliberate phone-appropriate plot band (dp) — the §10.1 correction
+ *  of the aspect-ratio-scaled desktop frame (88dp usable plot on a 360dp
+ *  screen) to a genuinely readable 244dp. */
+const PLOT_HEIGHT = 244
+/** The frame paddings (dp at 1:1 — no viewBox aspect mapping at all). */
+const PAD = { top: 10, right: 8, bottom: 26, left: 42 }
+const CHART_HEIGHT = PLOT_HEIGHT + PAD.top + PAD.bottom
+/** The minimum group width a dense timeline keeps before the chart
+ *  scrolls horizontally (§10.3 — usable bar widths over squeezed density). */
+const MIN_GROUP_W = 24
+/** The measured-width default before layout settles (dp). */
+const DEFAULT_CONTAINER_W = 360
 
 export function TrendChart({
   points,
@@ -98,28 +121,50 @@ export function TrendChart({
   overlay,
   accessibilityLabel,
 }: TrendChartProps) {
+  const [containerWidth, setContainerWidth] = useState(DEFAULT_CONTAINER_W)
+  const [selected, setSelected] = useState<number | null>(null)
+
   const resolved = series.every((s) => s.values != null)
   const hasData = resolved && series.some((s) => (s.values ?? []).some((v) => v > 0))
   const confirmedEmpty = resolved && !hasData
+  const pointList = points ?? []
 
-  const plotW = TREND_W - TREND_PAD.left - TREND_PAD.right
-  const plotH = TREND_H - TREND_PAD.top - TREND_PAD.bottom
+  // THE DP-NATIVE GEOMETRY: the frame width is the measured content width;
+  // a dense timeline (buckets × MIN_GROUP_W beyond it) extends the content
+  // and scrolls horizontally instead of squeezing the bars.
+  const contentForBuckets = PAD.left + PAD.right + Math.max(pointList.length, 1) * MIN_GROUP_W
+  const chartW = Math.max(containerWidth, contentForBuckets)
+  const scrollable = chartW > containerWidth + 1
+  const plotW = chartW - PAD.left - PAD.right
+  const groupW = pointList.length > 0 ? plotW / pointList.length : plotW
+  const barW = Math.min(22, (groupW * 0.62) / Math.max(series.length, 1))
+
   const max = Math.max(1, ...series.flatMap((s) => s.values ?? [0]))
   const niceMax = niceCeil(max)
-  const pointList = points ?? []
-  const groupW = pointList.length > 0 ? plotW / pointList.length : plotW
-  const barW = Math.min(18, (groupW * 0.62) / Math.max(series.length, 1))
 
-  // Y gridlines: 4 divisions, at the same positions in every state.
-  const gridlines = [0.25, 0.5, 0.75, 1].map((f) => TREND_PAD.top + plotH - plotH * f)
-  const baselineY = TREND_PAD.top + plotH
+  // Y gridlines: 4 divisions, at the same positions in every state (dp).
+  const gridlines = [0.25, 0.5, 0.75, 1].map((f) => PAD.top + PLOT_HEIGHT - PLOT_HEIGHT * f)
+  const baselineY = PAD.top + PLOT_HEIGHT
 
-  // The Svg scales its viewBox to the measured container width (aspect
-  // preserved; a safe default width stands in until layout settles).
-  const [containerWidth, setContainerWidth] = useState(360)
-  const chartHeight = Math.max(120, Math.round((containerWidth * TREND_H) / TREND_W))
+  // A new timeline resets any stale selection (bucket indices changed).
+  const timelineIdentity = pointList.join('|')
+  useEffect(() => {
+    setSelected(null)
+  }, [timelineIdentity])
 
-  return (
+  const groupCenter = (i: number): number => PAD.left + groupW * i + groupW / 2
+
+  // The tap-inspection tooltip's values (exact authoritative money).
+  const selectedPoint = selected != null ? (pointList[selected] ?? null) : null
+  const tooltipLeft =
+    selected != null
+      ? Math.min(
+          Math.max(groupCenter(selected) - 80, PAD.left + 4),
+          chartW - PAD.right - 164,
+        )
+      : 0
+
+  const chart = (
     <View
       accessibilityRole="image"
       accessibilityLabel={accessibilityLabel}
@@ -127,15 +172,15 @@ export function TrendChart({
       onLayout={(e) => setContainerWidth(e.nativeEvent.layout.width)}
     >
       {/* The ONE permanent chart frame — populated, empty, pending and
-          error states all render through it (identical geometry). */}
+          error states all render through it (identical dp geometry). */}
       <View style={styles.chartFrame}>
-        <Svg width={containerWidth} height={chartHeight} viewBox={`0 0 ${TREND_W} ${TREND_H}`}>
+        <Svg width={chartW} height={CHART_HEIGHT} viewBox={`0 0 ${chartW} ${CHART_HEIGHT}`}>
           {gridlines.map((y, i) => (
             <Line
               key={`grid-${i}`}
-              x1={TREND_PAD.left}
+              x1={PAD.left}
               y1={y}
-              x2={TREND_W - TREND_PAD.right}
+              x2={chartW - PAD.right}
               y2={y}
               stroke={SURFACE_BACKGROUND}
               strokeWidth={1}
@@ -148,7 +193,7 @@ export function TrendChart({
             ? gridlines.map((y, i) => (
                 <SvgText
                   key={`axis-${i}`}
-                  x={TREND_PAD.left - 6}
+                  x={PAD.left - 6}
                   y={y + 3}
                   textAnchor="end"
                   fontSize={9}
@@ -161,30 +206,33 @@ export function TrendChart({
           {/* The neutral zero scale: a confirmed-empty dataset states the
               baseline's actual value (0) and nothing else. */}
           {confirmedEmpty ? (
-            <SvgText x={TREND_PAD.left - 6} y={baselineY + 3} textAnchor="end" fontSize={9} fill={TEXT_DISABLED}>
+            <SvgText x={PAD.left - 6} y={baselineY + 3} textAnchor="end" fontSize={9} fill={TEXT_DISABLED}>
               0
             </SvgText>
           ) : null}
           <Line
-            x1={TREND_PAD.left}
+            x1={PAD.left}
             y1={baselineY}
-            x2={TREND_W - TREND_PAD.right}
+            x2={chartW - PAD.right}
             y2={baselineY}
             stroke={BORDER}
             strokeWidth={1}
           />
           {/* The grouped bars. Zero values render no bar: height 0, fully
-              transparent — never an artificial minimum-height bar. */}
+              transparent — never an artificial minimum-height bar. A tap
+              selection recedes the OTHER groups (native inspection
+              feedback) without touching geometry. */}
           {pointList.flatMap((label, i) =>
             series.map((s, si) => {
               const vals = s.values
               if (!vals) return null
               const v = vals[i] ?? 0
-              const cx = TREND_PAD.left + groupW * i + groupW / 2
+              const cx = groupCenter(i)
               const totalBars = series.length
-              const h = v > 0 ? Math.max(2, (v / niceMax) * plotH) : 0
+              const h = v > 0 ? Math.max(2, (v / niceMax) * PLOT_HEIGHT) : 0
               const x = cx - (totalBars * barW) / 2 + si * barW
               const y = baselineY - h
+              const dimmed = selected != null && selected !== i
               return (
                 <Rect
                   key={`${s.key}-${label}-${i}`}
@@ -194,29 +242,76 @@ export function TrendChart({
                   height={h}
                   rx={2}
                   fill={s.color}
-                  opacity={v > 0 ? 1 : 0}
+                  opacity={v > 0 ? (dimmed ? 0.35 : 1) : 0}
                 />
               )
             }),
           )}
-          {/* The displayed timeline labels. */}
+          {/* The displayed timeline labels (a selected group's label stays
+              emphasized — the inspection anchor). */}
           {pointList.map((label, i) => {
-            const cx = TREND_PAD.left + groupW * i + groupW / 2
             const showLabel = i % labelStride === 0 || i === pointList.length - 1
             if (!showLabel) return null
+            const emphasized = selected === i
             return (
-              <SvgText key={`label-${label}-${i}`} x={cx} y={TREND_H - 10} textAnchor="middle" fontSize={9} fill={TEXT_DISABLED}>
+              <SvgText
+                key={`label-${label}-${i}`}
+                x={groupCenter(i)}
+                y={CHART_HEIGHT - 10}
+                textAnchor="middle"
+                fontSize={emphasized ? 10 : 9}
+                fontWeight={emphasized ? '600' : '400'}
+                fill={emphasized ? TEXT_PRIMARY : TEXT_DISABLED}
+              >
                 {label}
               </SvgText>
             )
           })}
         </Svg>
+
+        {/* The native tap-inspection targets — one per bucket group,
+            covering the plot column (large, arm-friendly targets). */}
+        {pointList.length > 0 ? (
+          <View style={[styles.tapRow, { left: PAD.left, width: plotW, top: PAD.top, height: PLOT_HEIGHT }]}>
+            {pointList.map((label, i) => (
+              <Pressable
+                key={`tap-${label}-${i}`}
+                accessibilityLabel={`Inspect ${label}`}
+                accessibilityRole="button"
+                style={{ width: groupW, height: '100%' }}
+                onPress={() => setSelected((prev) => (prev === i ? null : i))}
+              />
+            ))}
+          </View>
+        ) : null}
+
+        {/* The inspection tooltip — an ABSOLUTE overlay anchored over the
+            selected group (never reflows the chart, never obstructs the
+            whole plot). */}
+        {selected != null && selectedPoint != null ? (
+          <View style={[styles.tooltip, { left: tooltipLeft, top: PAD.top + 6 }]} pointerEvents="none">
+            <Text style={styles.tooltipLabel} numberOfLines={1}>
+              {selectedPoint}
+            </Text>
+            {series.map((s) => {
+              const v = s.values?.[selected] ?? 0
+              return (
+                <View key={s.key} style={styles.tooltipRow}>
+                  <View style={[styles.tooltipSwatch, { backgroundColor: s.color }]} />
+                  <Text style={styles.tooltipSeries}>{s.label}</Text>
+                  <Text style={styles.tooltipValue}>{formatMoney(v)}</Text>
+                </View>
+              )
+            })}
+          </View>
+        ) : null}
+
         {/* The plot-area state indication — absolutely positioned inside the
             EXISTING plot region, so the empty caption, a loading notice or
             an inline error can appear without changing the chart's
             geometry. */}
         {confirmedEmpty || overlay ? (
-          <View style={styles.overlay} pointerEvents="box-none">
+          <View style={[styles.overlay, { width: plotW, left: PAD.left }]} pointerEvents="box-none">
             {confirmedEmpty ? <Text style={styles.emptyText}>{emptyMessage}</Text> : null}
             {overlay}
           </View>
@@ -225,17 +320,36 @@ export function TrendChart({
       {series.length > 1 ? <ChartLegend series={series} /> : null}
     </View>
   )
+
+  // Dense daily timelines scroll horizontally (usable bar widths); monthly
+  // timelines render statically at the measured width.
+  if (scrollable) {
+    return (
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        accessibilityLabel={accessibilityLabel}
+        contentContainerStyle={styles.scrollContent}
+      >
+        {chart}
+      </ScrollView>
+    )
+  }
+  return chart
 }
 
 // ── SettlementArc — the 180° settlement semicircle ─────────────────────────
 
-/** The arc's geometry: a 180° upper semicircle of radius R centered at the
- *  baseline — viewBox 200×104 leaves balanced whitespace for the stroke
- *  (the web geometry, mirrored exactly). */
+/** The arc's base geometry (viewBox units) — scaled to the MEASURED
+ *  available width (§10.5: large enough that the percentage and its
+ *  values are immediately readable on the actual device). */
 const SETTLEMENT_R = 80
 const SETTLEMENT_CX = 100
 const SETTLEMENT_CY = 96
 const SETTLEMENT_STROKE = 12
+const SETTLEMENT_VB_W = 200
+const SETTLEMENT_VB_H = 104
+const SETTLEMENT_MAX_W = 340
 
 export interface SettlementArcProps {
   /** The settled fraction, 0–1 — derived from the BACKEND percentage
@@ -252,6 +366,9 @@ export interface SettlementArcProps {
 export function SettlementArc({ fraction, centerValue, centerLabel, accessibilityLabel }: SettlementArcProps) {
   // useId keeps gradient identifiers unique across simultaneous instances.
   const gradientId = `settlement-gradient-${useId()}`
+  const [containerWidth, setContainerWidth] = useState(280)
+  const arcW = Math.min(Math.max(containerWidth - SPACE.lg * 2, 200), SETTLEMENT_MAX_W)
+  const arcH = Math.round((arcW * SETTLEMENT_VB_H) / SETTLEMENT_VB_W)
   const settled = fraction !== null && fraction > 0
   const clamped = fraction !== null ? Math.min(Math.max(fraction, 0), 1) : 0
   // The settled stroke: an arc of angle `theta = clamped·180°` starting at
@@ -268,8 +385,13 @@ export function SettlementArc({ fraction, centerValue, centerLabel, accessibilit
     : null
 
   return (
-    <View accessibilityRole="image" accessibilityLabel={accessibilityLabel} style={styles.arcWrap}>
-      <Svg width={200} height={104} viewBox="0 0 200 104">
+    <View
+      accessibilityRole="image"
+      accessibilityLabel={accessibilityLabel}
+      style={styles.arcWrap}
+      onLayout={(e) => setContainerWidth(e.nativeEvent.layout.width)}
+    >
+      <Svg width={arcW} height={arcH} viewBox={`0 0 ${SETTLEMENT_VB_W} ${SETTLEMENT_VB_H}`}>
         <Defs>
           {/* The soft violet gradient for the settled portion — scoped to
               this instance via useId (multiple arcs never collide). */}
@@ -337,15 +459,63 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
   },
   chartFrame: {
-    alignSelf: 'stretch',
+    alignSelf: 'flex-start',
+    alignItems: 'flex-start',
+    position: 'relative',
+  },
+  scrollContent: {
+    flexGrow: 1,
+  },
+  tapRow: {
+    position: 'absolute',
+    flexDirection: 'row',
+  },
+  tooltip: {
+    position: 'absolute',
+    width: 160,
+    borderRadius: RADIUS.sm,
+    backgroundColor: SURFACE_CARD,
+    borderWidth: 1,
+    borderColor: BORDER,
+    paddingVertical: SPACE.xs,
+    paddingHorizontal: SPACE.sm,
+    gap: 2,
+    elevation: 3,
+    shadowOpacity: 0.12,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    shadowColor: TEXT_PRIMARY,
+  },
+  tooltipLabel: {
+    fontSize: FONT.caption,
+    fontWeight: '600',
+    color: TEXT_PRIMARY,
+  },
+  tooltipRow: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: SPACE.xs,
+  },
+  tooltipSwatch: {
+    width: 8,
+    height: 8,
+    borderRadius: 2,
+  },
+  tooltipSeries: {
+    flex: 1,
+    fontSize: 10,
+    color: TEXT_SECONDARY,
+  },
+  tooltipValue: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: TEXT_PRIMARY,
+    fontVariant: ['tabular-nums'],
   },
   overlay: {
     position: 'absolute',
     top: 0,
-    left: 0,
-    right: 0,
-    bottom: '12%',
+    height: PLOT_HEIGHT + PAD.top,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: SPACE.lg,
@@ -380,7 +550,7 @@ const styles = StyleSheet.create({
   },
   arcWrap: {
     alignItems: 'center',
-    width: 200,
+    alignSelf: 'stretch',
   },
   arcCenter: {
     position: 'absolute',

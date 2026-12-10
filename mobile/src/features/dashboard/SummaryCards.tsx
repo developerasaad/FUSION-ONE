@@ -47,11 +47,14 @@ function pendingPosition(): DashboardPosition {
   return { amount: null, documents: null, basis: 'current' }
 }
 
-/** The position-basis caption of the Receivables / Payables cards. */
+/** The position-basis caption of the Receivables / Payables cards — the
+ *  CONCISE cross-financial-year context (§9.1: the verbose repeated
+ *  explanation became "All FYs"), with the explicit closing-position
+ *  distinctions preserved for historical browsing. */
 function positionCaption(position: DashboardPosition): string {
   switch (position.basis) {
     case 'current':
-      return 'Outstanding now · Across financial years'
+      return 'All FYs · Outstanding now'
     case 'closing':
       return 'Closing position'
     case 'synthesized':
@@ -67,7 +70,10 @@ interface MetricCardProps {
   iconBg: string
   iconColor: string
   primary: number | null
-  caption: string
+  /** The concise context caption (the position cards keep one; the
+   *  activity cards omit it — the global period selector already
+   *  establishes their period, §9.1). */
+  caption?: string
   /** True while no authoritative data exists yet (pending placeholders). */
   pending: boolean
   secondary: React.ReactNode
@@ -94,9 +100,11 @@ function MetricCard({ label, icon: Icon, iconBg, iconColor, primary, caption, pe
           <MoneyText value={primary} size="lg" />
         )}
       </View>
-      <Text style={styles.caption} numberOfLines={2}>
-        {caption}
-      </Text>
+      {caption ? (
+        <Text style={styles.caption} numberOfLines={2}>
+          {caption}
+        </Text>
+      ) : null}
       <View style={styles.secondary}>{secondary}</View>
     </View>
   )
@@ -106,9 +114,11 @@ function MetricCard({ label, icon: Icon, iconBg, iconColor, primary, caption, pe
  * The activity cards' clearly separated secondary rows: the period's
  * actual device count (with the card's contextual label and correct
  * singular/plural wording) and today's monetary activity on the
- * authoritative business date. The row structure stays allocated in every
- * state: pending renders the slot skeleton, a failed request renders the
- * explicit unavailable placeholder, loaded renders the values.
+ * authoritative business date (§9.1: today's activity renders ONLY in
+ * current-FY contexts — it does not apply while browsing a historical
+ * year). The row structure stays allocated in every state: pending renders
+ * the slot skeleton, a failed request renders the explicit unavailable
+ * placeholder, loaded renders the values.
  */
 function ActivitySecondary({
   phonesLabel,
@@ -116,6 +126,7 @@ function ActivitySecondary({
   today,
   pending,
   failed,
+  showToday,
 }: {
   phonesLabel: string
   phones: number | null
@@ -124,6 +135,9 @@ function ActivitySecondary({
   /** First request failed: the rows stay allocated with unavailable
    *  placeholders (never fabricated zeros). */
   failed: boolean
+  /** False in a historical-FY context — today's activity does not
+   *  apply there, so the row is omitted entirely (§9.1). */
+  showToday: boolean
 }) {
   const unresolved = pending || failed
   return (
@@ -140,23 +154,26 @@ function ActivitySecondary({
           </Text>
         )}
       </View>
-      <View style={styles.secondaryRow}>
-        <Text style={[styles.secondaryLabel, unresolved && styles.secondaryLabelMuted]}>Today</Text>
-        {pending ? (
-          <Skeleton width={64} height={16} />
-        ) : today === null ? (
-          <Text style={styles.unavailable}>—</Text>
-        ) : (
-          <MoneyText value={today} size="sm" tone="muted" />
-        )}
-      </View>
+      {showToday ? (
+        <View style={styles.secondaryRow}>
+          <Text style={[styles.secondaryLabel, unresolved && styles.secondaryLabelMuted]}>Today</Text>
+          {pending ? (
+            <Skeleton width={64} height={16} />
+          ) : today === null ? (
+            <Text style={styles.unavailable}>—</Text>
+          ) : (
+            <MoneyText value={today} size="sm" tone="muted" />
+          )}
+        </View>
+      ) : null}
     </View>
   )
 }
 
 /** The outstanding-document count row of the position cards. The count
  *  includes partially paid documents that retain a positive outstanding
- *  balance — the label says exactly that. */
+ *  balance — the explanation lives in the row's ACCESSIBLE CONTEXTUAL HELP
+ * (§9.1: moved out of the visual noise), not a printed footnote. */
 function PositionDocuments({
   label,
   position,
@@ -168,7 +185,13 @@ function PositionDocuments({
 }) {
   return (
     <View style={styles.secondaryRows}>
-      <View style={styles.secondaryRow}>
+      <View
+        style={styles.secondaryRow}
+        accessibilityLabel={`${label}: ${position.documents ?? 'unavailable'}${
+          position.basis === 'missing' ? ' — closing record unavailable' : ''
+        }`}
+        accessibilityHint="Counts documents with a remaining outstanding balance, including partially paid ones"
+      >
         <Text style={styles.secondaryLabel}>{label}</Text>
         {pending ? (
           <Skeleton width={32} height={16} />
@@ -179,7 +202,6 @@ function PositionDocuments({
           </Text>
         )}
       </View>
-      <Text style={styles.inclusionNote}>Includes partially paid documents</Text>
     </View>
   )
 }
@@ -194,11 +216,12 @@ interface RetainedPositions {
 
 export function SummaryCards({
   query,
-  periodLabel,
+  historical = false,
 }: {
   query: UseQueryResult<DashboardSummary>
-  /** The activity-period caption ("This Month" / "Financial Year"). */
-  periodLabel: string
+  /** True while the user deliberately browses a historical financial
+   *  year — today's activity does not apply there (§9.1). */
+  historical?: boolean
 }) {
   const summary = query.data
   const pending = !summary && !query.isError
@@ -246,7 +269,6 @@ export function SummaryCards({
           iconBg={withAlpha(INDIGO, 0.1)}
           iconColor={INDIGO}
           primary={summary?.sales.total ?? null}
-          caption={periodLabel}
           pending={activityPending}
           secondary={
             <ActivitySecondary
@@ -255,6 +277,7 @@ export function SummaryCards({
               today={summary?.sales.today ?? null}
               pending={activityPending}
               failed={failed}
+              showToday={!historical}
             />
           }
         />
@@ -264,7 +287,6 @@ export function SummaryCards({
           iconBg={withAlpha(VIOLET, 0.1)}
           iconColor={VIOLET}
           primary={summary?.purchases.total ?? null}
-          caption={periodLabel}
           pending={activityPending}
           secondary={
             <ActivitySecondary
@@ -273,6 +295,7 @@ export function SummaryCards({
               today={summary?.purchases.today ?? null}
               pending={activityPending}
               failed={failed}
+              showToday={!historical}
             />
           }
         />
@@ -398,10 +421,6 @@ const styles = StyleSheet.create({
   unavailable: {
     fontSize: FONT.caption,
     fontWeight: '600',
-    color: TEXT_DISABLED,
-  },
-  inclusionNote: {
-    fontSize: 10,
     color: TEXT_DISABLED,
   },
 })

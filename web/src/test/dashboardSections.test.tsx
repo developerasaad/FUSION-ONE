@@ -307,12 +307,13 @@ describe('DashboardPage — rendering contract', () => {
     for (const label of ['Sales', 'Purchases', 'Receivables', 'Payables']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0)
     }
-    // The period captions come from the selected intent: the two activity
-    // cards carry it beside the period selector's own tab label, and the
-    // Payment Overview context row states the same period basis (4 total).
-    expect(screen.getAllByText('Financial Year').length).toBe(4)
-    // …and the position cards state their basis (DASH-01 regression).
-    expect(screen.getAllByText('Outstanding now · Across financial years').length).toBe(2)
+    // §9.1: the activity cards no longer repeat the period beneath their
+    // amounts (the period selector + the Payment Overview context row
+    // carry it — 2 occurrences, the selector's tab and the context row).
+    expect(screen.getAllByText('Financial Year').length).toBe(2)
+    // …and the position cards state their CONCISE cross-FY basis (the
+    // verbose repetition became "All FYs" — the corrected design).
+    expect(screen.getAllByText('All FYs · Outstanding now').length).toBe(2)
     // Phone counts are the period's actual device count with the card's
     // contextual label — a SEPARATE row from today's monetary activity.
     expect(screen.getByText('Phones sold')).toBeTruthy()
@@ -324,9 +325,11 @@ describe('DashboardPage — rendering contract', () => {
     // Amounts render from the fixtures.
     expect(screen.getByText('1,234')).toBeTruthy()
     // The outstanding-document labels are meaningful (never bare
-    // "Documents") — they include partially paid documents.
+    // "Documents"); the partially-paid inclusion explanation is
+    // accessible contextual help (title/aria), not a printed footnote.
     expect(screen.getByText('Outstanding invoices')).toBeTruthy()
     expect(screen.getByText('Outstanding bills')).toBeTruthy()
+    expect(screen.queryByText('Includes partially paid documents')).toBeNull()
   })
 
   it('renders the Business Activity card and the Payment Overview settlement arc', async () => {

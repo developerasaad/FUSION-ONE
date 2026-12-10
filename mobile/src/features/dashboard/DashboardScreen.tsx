@@ -135,7 +135,7 @@ export function DashboardScreen() {
       </View>
 
       {/* ── summary — the four headline cards ───────────────────────── */}
-      <SummaryCards query={summaryQuery} periodLabel={periodLabel} />
+      <SummaryCards query={summaryQuery} historical={fy != null} />
 
       {/* ── the graph card + the separate settlement card + the stock
               overview + the activity preview (independently gated) ────── */}

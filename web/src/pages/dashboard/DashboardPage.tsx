@@ -116,7 +116,6 @@ export default function DashboardPage() {
         {/* ── summary — the four headline cards ───────────────────────── */}
         <SummaryCards
           query={summaryQuery}
-          periodLabel={periodLabel}
           showTodayRow={!isHistorical}
           fy={fy}
           isHistorical={isHistorical}

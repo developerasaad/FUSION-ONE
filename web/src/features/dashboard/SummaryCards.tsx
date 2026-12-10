@@ -66,7 +66,10 @@ function MetricCard({
   icon: React.ElementType
   iconBg: string
   primary: number | null
-  caption: string
+  /** The concise context caption (the position cards keep one; the
+   *  activity cards omit it — the period selector already establishes
+   *  their period, §9.1). */
+  caption?: string
   secondary?: React.ReactNode
   pending: boolean
 }) {
@@ -95,7 +98,9 @@ function MetricCard({
         ) : (
           <Amount value={primary} size="lg" />
         )}
-        <span className="text-[11px] text-slate-500 font-medium">{caption}</span>
+        {caption ? (
+          <span className="text-[11px] text-slate-500 font-medium">{caption}</span>
+        ) : null}
       </div>
       {secondary != null && (
         <div className="pt-2 mt-auto border-t border-slate-100">{secondary}</div>
@@ -178,7 +183,7 @@ function ActivitySecondary({
 function positionCaption(position: DashboardPosition, fyEnd: string | undefined): string {
   switch (position.basis) {
     case 'current':
-      return 'Outstanding now · Across financial years'
+      return 'All FYs · Outstanding now'
     case 'closing':
       return `Closing position${fyEnd ? ` · ${fyEnd}` : ''}`
     case 'synthesized':
@@ -190,10 +195,9 @@ function positionCaption(position: DashboardPosition, fyEnd: string | undefined)
 
 /** The outstanding-document count row of the position cards. The count
  *  includes partially paid documents that retain a positive outstanding
- *  balance — the label says exactly that, never "all unpaid". The second
- *  line states the inclusion so the position cards carry the same two-row
- *  secondary structure as the activity cards (a consistent card height
- *  across the four-card row). */
+ *  balance — the inclusion explanation lives in the row's ACCESSIBLE
+ *  CONTEXTUAL HELP (§9.1: title + aria description), not the printed
+ *  footnote it previously was. */
 function PositionDocuments({
   label,
   position,
@@ -204,27 +208,23 @@ function PositionDocuments({
   pending: boolean
 }) {
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between">
-        <span className="text-[11px] text-slate-500">{label}</span>
-        {pending ? (
-          <Skeleton className="h-4 w-8" />
-        ) : (
-          <span className="text-xs font-semibold text-slate-800 tabular-nums">
-            {position.documents ?? '—'}
-            {position.basis === 'missing' && (
-              <span className="text-[10px] font-normal text-slate-400"> — unavailable</span>
-            )}
-          </span>
-        )}
-      </div>
+    <div
+      className="flex items-center justify-between"
+      title={`${label}: counts documents with a remaining outstanding balance, including partially paid ones`}
+    >
+      <span className="text-[11px] text-slate-500">{label}</span>
       {pending ? (
-        <div className="flex items-center justify-between" aria-hidden="true">
-          <span className="text-[10px] text-slate-300">Includes partially paid</span>
-          <span className="text-[10px] text-slate-300">·</span>
-        </div>
+        <Skeleton className="h-4 w-8" />
       ) : (
-        <p className="text-[10px] text-slate-400">Includes partially paid documents</p>
+        <span
+          className="text-xs font-semibold text-slate-800 tabular-nums"
+          aria-label={`${label}: ${position.documents ?? 'unavailable'}${position.basis === 'missing' ? ', closing record unavailable' : ''}`}
+        >
+          {position.documents ?? '—'}
+          {position.basis === 'missing' && (
+            <span className="text-[10px] font-normal text-slate-400"> — unavailable</span>
+          )}
+        </span>
       )}
     </div>
   )
@@ -271,15 +271,11 @@ interface RetainedPositions {
 
 export function SummaryCards({
   query,
-  periodLabel,
   showTodayRow = true,
   fy = null,
   isHistorical = false,
 }: {
   query: UseQueryResult<DashboardSummary>
-  /** The activity-period caption ("This Month" / "Financial Year" / the
-   *  historical year's whole-FY label). */
-  periodLabel: string
   /** Whether the current-mode contract includes today's activity row
    *  (historical mode omits it — also while pending). */
   showTodayRow?: boolean
@@ -347,7 +343,6 @@ export function SummaryCards({
           icon={TrendingUp}
           iconBg="bg-indigo-50 text-indigo-500"
           primary={summary?.sales.total ?? null}
-          caption={periodLabel}
           pending={activityPending}
           secondary={
             <ActivitySecondary
@@ -365,7 +360,6 @@ export function SummaryCards({
           icon={ShoppingCart}
           iconBg="bg-violet-50 text-violet-500"
           primary={summary?.purchases.total ?? null}
-          caption={periodLabel}
           pending={activityPending}
           secondary={
             <ActivitySecondary
