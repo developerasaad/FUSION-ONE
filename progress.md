@@ -2352,3 +2352,82 @@ emulator, so the web export target carries the same React tree)
 - Continue the shared-contract audit and the §80 verification matrix
   (DB-backed scenarios remain BLOCKED by B-2 until the TEST Supabase
   project is restored).
+
+### 2026-12-10 — Batch B delivered + the independent review: Android CI standalone build GREEN; the smoke run's two real defects root-caused from logs; review fixes applied
+
+#### Remote CI at `7e94bb2` (the single verification set — one run each)
+- **Web CI #24 SUCCESS** — the full web/core/mobile gate at the startup
+  correction's revision.
+- **Android CI #7 SUCCESS** — THE STANDALONE RELEASE BUILD WORKS: the
+  release variant (embedded Hermes bundle, arm64-v8a) compiled, the
+  embedded-bundle assert passed, the CI-debug-signed APK uploaded as the
+  `fusion-one-android-apk` artifact — the artifact class the operator can
+  actually install and launch (the run-5 defect class is structurally
+  eliminated from the compile gate).
+- **Android Startup Smoke #1 FAILURE** — root cause retrieved from the
+  actual job log (not guessed): `Error: Invalid or corrupt jarfile
+  …/mobile/android/gradle/wrapper/gradle-wrapper.jar` — on the macOS
+  runner the prebuild-generated gradle wrapper jar is corrupt (a
+  Bun-isolated-store artifact; the identical linux compile gate builds
+  fine). The run never reached its scenarios.
+
+#### The independent review (§84 discipline, fresh-eyes reviewer over the
+startup correction): verdict NEEDS-FIXES — one blocking, several
+recommendations — ALL applied this entry:
+- BLOCKING (the reviewer caught what the green compile gates could not):
+  the smoke workflow called the waiter script via a path RELATIVE to
+  `working-directory: mobile` — deterministic exit 127 at scenario 1.
+  FIXED: the absolute `$GITHUB_WORKSPACE/.github/scripts/…` path.
+- The macOS wrapper-jar corruption: FIXED with a validate/repair step
+  (verify with `unzip -t`; copy a REAL jar from the dependency tree when
+  corrupt — the repair is a no-op on healthy trees).
+- Residual splash-forever class: cold-launch via a `fusionone://` DEEP
+  LINK never mounted the index gate → no hideAsync → the original defect
+  resurrected by another route. FIXED: the dismissal moved into
+  RootLayout (mounts for EVERY entry route).
+- The failure surface's retry spinner was a dead flag (isLoading is false
+  while state stays UNAUTHENTICATED during a retry). FIXED: the provider
+  exposes `isProbing` (the query's fetchStatus) and the surface drives
+  the spinner from it.
+- The misconfiguration screen surfaced the core's `VITE_API_BASE_URL`
+  wording on a device build. FIXED: the mobile binding prefixes the
+  operator-actionable `EXPO_PUBLIC_API_BASE_URL` sentence (the core's
+  full message preserved beneath it).
+- Pending-surface logo now renders at the splash's own imageWidth (200) —
+  one continuous white frame from splash to surface.
+- Scenario 4 renamed to what it actually was; now a GENUINE warm start
+  (KEYCODE_HOME + relaunch from the live process). The dead
+  clearProtectedCaches stub removed. The reviewer's one PRE-EXISTING
+  note (the identityOverride retire-effect race, shared web design, one
+  refetch-RTT routing delay, no eviction) is recorded for the next
+  contract pass, not this batch.
+
+#### Local verification of the fixes
+- typecheck:mobile 0 errors; both workflow YAMLs parse.
+- Rendered, 393×852: the offline build's recoverable surface renders;
+  Try Again keeps it honest (the refetch fails again); the production
+  build renders the login screen on the backend's TRUSTED origin.
+
+#### Shared-contract audit — completed across the remaining domains
+- financialyear: MATCHES the Go wire (paths, open/close/readiness bodies,
+  the summary map keys, findings, closing record). Two harmless subset
+  omissions recorded (sale/purchase/proforma counters on the year row;
+  `synthesized` on the close response) — no consumer reads them.
+- dashboard: MATCHES (payment_overview verified field-for-field incl. the
+  camelCase zeroPayable count; the section contracts were corrected
+  against the live API in an earlier session).
+- accounts: MATCHES (wire shapes align + the §80 account-funds scenario
+  was live-verified cross-device on the working TEST DB this morning).
+- messaging: MATCHES (batch-7d live verification + request-identity
+  tests; the route/permission surface re-checked during the audit).
+- The drift-class sweep over ALL core contracts: no remaining compact-view
+  array claims — every `items: []` in the shared contracts is either an
+  edit view (sales, proformas), a register/paginated list, a picker list,
+  or a request body. The audit's target classes (counts-vs-arrays,
+  nullable fields, action capabilities, FY metadata, mutation/pagination
+  bodies) are CLOSED across all domains.
+
+#### Delivery
+- Commit immediately after this entry; the push auto-triggers Web CI +
+  Android CI + Android Startup Smoke run #2 (the repaired gate). The
+  smoke's runtime evidence recorded in the next entry.

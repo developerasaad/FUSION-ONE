@@ -34,9 +34,7 @@
  *      application route), READY to home, OWNER_SETUP_REQUIRED to store
  *      setup.
  */
-import { useEffect } from 'react'
 import { Redirect, useRouter } from 'expo-router'
-import * as SplashScreen from 'expo-splash-screen'
 
 import { useAccessRoute } from '@/platform/access'
 import { useSession } from '@/platform/session'
@@ -46,17 +44,14 @@ import { StartupFailure, StartupMisconfigured, StartupPending } from '@/features
 export default function IndexRoute() {
   const router = useRouter()
   const { destination, state } = useAccessRoute()
-  const { probeError, isLoading, refreshAccess } = useSession()
+  const { probeError, isProbing, refreshAccess } = useSession()
 
-  // Dismiss the native splash on the first REAL frame (the root layout
-  // prevented the auto-hide; this gate always renders one of the startup
-  // surfaces or the redirect — never a null render, so the dismissal is
-  // deterministic and the user never sees a dead window).
-  useEffect(() => {
-    void SplashScreen.hideAsync().catch(() => {
-      // Already hidden or the web target (no native splash) — fine.
-    })
-  }, [])
+  // (The native splash dismissal lives in the ROOT LAYOUT — it mounts for
+  // every entry route, so even a fusionone:// deep-link cold launch gets a
+  // deterministic dismissal. This gate renders its own real surfaces
+  // immediately beneath.)
+  //
+  // NOTE: keep early returns BELOW this comment — no hooks after them.
 
   // A build-time configuration failure is terminal: surface it plainly.
   const configurationError = apiConfigurationError()
@@ -74,7 +69,7 @@ export default function IndexRoute() {
     return (
       <StartupFailure
         message={probeError}
-        isRetrying={isLoading}
+        isRetrying={isProbing}
         onRetry={() => void refreshAccess()}
         onGoToSignIn={() => router.replace('/login')}
       />

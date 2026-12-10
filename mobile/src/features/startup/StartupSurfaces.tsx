@@ -31,8 +31,7 @@
  */
 import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native'
 
-import { BRAND_LOGO_SIZE } from '@/theme/layout'
-import { DANGER, FONT, INDIGO, SPACE, TEXT_PRIMARY, TEXT_SECONDARY } from '@/theme/tokens'
+import { FONT, INDIGO, SPACE, DANGER, TEXT_PRIMARY, TEXT_SECONDARY } from '@/theme/tokens'
 import { Button } from '@/ui/Button'
 
 /** The brand mark (the Expo-managed asset — the same logo the app icon and
@@ -41,8 +40,10 @@ const LOGO = require('../../../assets/images/logo.png')
 
 /**
  * The bounded wait surface — pure white (the splash background), the
- * original logo centered, a plain indicator. No fabricated content, no
- * artificial animation; it blends with the dismissed splash.
+ * original logo centered at the SPLASH'S OWN size (imageWidth 200 — the
+ * same rendering width the native splash uses, so the dismissed splash
+ * and this surface are one continuous visual), a plain indicator. No
+ * fabricated content, no artificial animation.
  */
 export function StartupPending() {
   return (
@@ -116,8 +117,11 @@ const styles = StyleSheet.create({
     gap: SPACE.lg,
   },
   logo: {
-    width: BRAND_LOGO_SIZE * 2,
-    height: BRAND_LOGO_SIZE * 2,
+    // imageWidth parity with the native splash configuration (app.json):
+    // the SAME logo at the SAME rendered size — the visual continuation of
+    // the dismissed splash.
+    width: 200,
+    height: 200,
   },
   block: {
     width: '100%',

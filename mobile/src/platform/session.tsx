@@ -155,10 +155,9 @@ const PROTECTED_QUERY_PREFIXES: (readonly unknown[])[] = [
   ['auth', 'sessions'] as const,
 ]
 
-export function clearProtectedCaches(): void {
-  // The mobile QueryClient instance is exposed via the provider (below);
-  // the hook form keeps the call sites uniform.
-}
+// (The cache-clearing itself is the identity-change effect below — the
+// PROTECTED_QUERY_PREFIXES registry drives it; there is deliberately no
+// separate exported helper.)
 
 interface SessionContextType {
   /** Raw auth identity (kept for existing consumers). */
@@ -181,6 +180,10 @@ interface SessionContextType {
    * strand the application on a dead startup screen.
    */
   probeError: string | null
+  /** True while a session probe fetch is IN FLIGHT (the retry indicator on
+   *  the startup failure surface — true during refreshAccess retries even
+   *  when the state stays UNAUTHENTICATED from the previous failure). */
+  isProbing: boolean
   signOut: () => Promise<void>
   /** Re-run access resolution (e.g. after the profile save). */
   refreshAccess: () => Promise<void>
@@ -329,6 +332,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         ? sessionQuery.error.message
         : 'The FUSION ONE server could not be reached. Check your connection and try again.'
 
+  // The in-flight probe indicator (independent of the LOADING state — a
+  // retry from the failure surface keeps state UNAUTHENTICATED while the
+  // refetch runs, so the spinner needs the fetch status, not isLoading).
+  const isProbing = sessionQuery.fetchStatus === 'fetching'
+
   // NOTE on signOut scope: same product contract as the web — logout-all
   // (one operator account per device; a sign-out revokes the user's OTHER
   // device sessions too).
@@ -360,11 +368,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       isOwner: appUser?.userType === 'owner',
       profileComplete,
       probeError,
+      isProbing,
       signOut,
       refreshAccess,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sessionUser, appUser, state, profileComplete, probeError, queryClient],
+    [sessionUser, appUser, state, profileComplete, probeError, isProbing, queryClient],
   )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

@@ -82,17 +82,34 @@ jobs:
         working-directory: mobile
         run: bunx --bun expo prebuild --platform android --no-install
 
+      # macOS + Bun's isolated store produced a CORRUPT gradle-wrapper.jar
+      # on run #1 ("Invalid or corrupt jarfile" — the same tree builds fine on
+      # the linux compile gate): validate the generated wrapper and repair it
+      # from a REAL jar in the dependency tree when needed.
+      - name: Validate/repair the gradle wrapper
+        working-directory: mobile/android
+        run: |
+          JAR=gradle/wrapper/gradle-wrapper.jar
+          if [ -f "$JAR" ] && unzip -t "$JAR" >/dev/null 2>&1; then
+            echo "gradle wrapper jar OK ($(stat -f%z "$JAR") bytes)"
+          else
+            echo "corrupt/missing wrapper jar — repairing from the dependency tree"
+            SRC=$(find ../../node_modules/.bun -L -type f -name gradle-wrapper.jar -size +10k | head -1)
+            if [ -z "$SRC" ]; then echo "no repair source found"; exit 1; fi
+            cp "$SRC" "$JAR"
+            unzip -t "$JAR" >/dev/null
+            echo "repaired from: $SRC ($(stat -f%z "$JAR") bytes)"
+          fi
+
       - name: Scope the build to the device ABI (arm64-v8a)
         working-directory: mobile/android
         run: |
-          ADB="$ANDROID_HOME/platform-tools/adb"
           echo "" >> gradle.properties
           echo "reactNativeArchitectures=arm64-v8a" >> gradle.properties
 
       - name: Generate the CI debug keystore + release signing override
         working-directory: mobile/android
         run: |
-          ADB="$ANDROID_HOME/platform-tools/adb"
           keytool -genkeypair -v -storetype PKCS12 \
             -keystore debug.keystore -storepass android \
             -alias androiddebugkey -keypass android \
@@ -127,7 +144,6 @@ jobs:
       - name: Assert the embedded JavaScript bundle
         working-directory: mobile/android
         run: |
-          ADB="$ANDROID_HOME/platform-tools/adb"
           BUNDLE=$(find app/build/generated/assets -name 'index.android.bundle' -print -quit || true)
           if [ -z "$BUNDLE" ]; then
             echo "FATAL: no embedded index.android.bundle — the artifact would not launch standalone"
@@ -156,7 +172,7 @@ jobs:
           "$ANDROID_HOME/platform-tools/adb" wait-for-device
           for i in $(seq 1 120); do
             BOOTED=$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
-            if [ "$BOOTED" = "1" ]; then echo "emulator booted after ${i}0s"; exit 0; fi
+            if [ "$BOOTED" = "1" ]; then echo "emulator booted after $((i*10))s"; exit 0; fi
             sleep 10
           done
           echo "emulator did not boot"; cat /tmp/emulator.log; exit 1
@@ -174,7 +190,7 @@ jobs:
           ADB="$ANDROID_HOME/platform-tools/adb"
           "$ADB" logcat -c
           "$ADB" shell am start -W -n com.fusiongadgets.fusionone/.MainActivity
-          bash .github/scripts/smoke-wait-for-text.sh "Sign in to access your business." 90
+          bash "$GITHUB_WORKSPACE/.github/scripts/smoke-wait-for-text.sh" "Sign in to access your business." 90
           "$ADB" exec-out screencap -p > /tmp/smoke-login.png
           echo "login screen rendered; the splash was dismissed"
 
@@ -203,7 +219,7 @@ jobs:
           "$ADB" shell am force-stop com.fusiongadgets.fusionone
           "$ADB" logcat -c
           "$ADB" shell am start -W -n com.fusiongadgets.fusionone/.MainActivity
-          bash .github/scripts/smoke-wait-for-text.sh "Cannot reach FUSION ONE" 90
+          bash "$GITHUB_WORKSPACE/.github/scripts/smoke-wait-for-text.sh" "Cannot reach FUSION ONE" 90
           "$ADB" exec-out screencap -p > /tmp/smoke-offline.png
           echo "offline: the recoverable error screen rendered (never a dead splash)"
 
@@ -218,20 +234,24 @@ jobs:
           "$ADB" shell am force-stop com.fusiongadgets.fusionone
           "$ADB" logcat -c
           "$ADB" shell am start -W -n com.fusiongadgets.fusionone/.MainActivity
-          bash .github/scripts/smoke-wait-for-text.sh "Sign in to access your business." 90
+          bash "$GITHUB_WORKSPACE/.github/scripts/smoke-wait-for-text.sh" "Sign in to access your business." 90
           "$ADB" exec-out screencap -p > /tmp/smoke-recovered.png
           echo "recovered: the login screen rendered after connectivity returned"
 
-      # ── Scenario 4: warm restart ──────────────────────────────────────────
-      - name: Warm restart — the startup lifecycle is repeatable
+      # ── Scenario 4: WARM start — the process stays alive (home + resume) ──
+      - name: Warm start (background + resume, process alive) — the surface re-renders
         working-directory: mobile
         run: |
           ADB="$ANDROID_HOME/platform-tools/adb"
-          "$ADB" shell am force-stop com.fusiongadgets.fusionone
+          # Background the app WITHOUT killing the process (a genuine warm
+          # start: the launcher home, then the activity recreated from the
+          # live process).
+          "$ADB" shell input keyevent KEYCODE_HOME
+          sleep 2
           "$ADB" shell am start -W -n com.fusiongadgets.fusionone/.MainActivity
-          bash .github/scripts/smoke-wait-for-text.sh "Sign in to access your business." 90
+          bash "$GITHUB_WORKSPACE/.github/scripts/smoke-wait-for-text.sh" "Sign in to access your business." 90
           "$ADB" exec-out screencap -p > /tmp/smoke-warm-restart.png
-          echo "warm restart: the login screen rendered again"
+          echo "warm start: the login screen rendered again from the live process"
 
       - name: Upload the runtime evidence
         if: always()

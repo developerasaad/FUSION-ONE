@@ -43,8 +43,13 @@ export const API_BASE = (() => {
   try {
     return configureApiBase(process.env.EXPO_PUBLIC_API_BASE_URL)
   } catch (err) {
-    capturedConfigurationError =
-      err instanceof Error ? err.message : 'The API base URL is not configured.'
+    const coreMessage = err instanceof Error ? err.message : 'The API base URL is not configured.'
+    // The core's validation copy names the web build variable
+    // (VITE_API_BASE_URL — the shared contract's documented wording); the
+    // MOBILE build reads EXPO_PUBLIC_API_BASE_URL, so the surfaced copy
+    // names the variable the operator must actually set. The core message
+    // is preserved in full below it (nothing hidden).
+    capturedConfigurationError = `The application build is missing its server address (EXPO_PUBLIC_API_BASE_URL is not set or invalid). ${coreMessage}`
     // A placeholder that keeps every subsequent call FAILING LOUDLY through
     // the core's validation (it is never a real origin — the app cannot
     // issue a request anywhere).
