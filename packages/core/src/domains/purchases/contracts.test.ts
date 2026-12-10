@@ -167,15 +167,28 @@ describe('purchases contracts — wire and result types', () => {
       bank_account_id: 'bank-1',
       status: 'active',
     }
+    // The COMPACT purchase detail (purchases.PurchaseView): the line-item
+    // COUNT — never an array (there is no purchase edit view; the bill PDF
+    // carries the recorded lines) — plus the authoritative actions, the
+    // FY context and the document version.
     const detail: PurchaseDetail = {
       purchase: { ...row, parties: { name: 'Supplier', number: null, address: null } },
+      items: 1,
+      actions: { pay: true, payments: true },
+      fy: {
+        id: 'fy-1',
+        start_date: '2027-04-01',
+        end_date: '2028-03-31',
+        status: 'open',
+        readOnly: false,
+        label: '2027-28',
+      },
       document: null,
-      items: [{ id: 'pi-1', item_cost: 50000, inventory_items: { brand: 'Apple', model: 'iPhone 15', imei: '123456789012345', ram_rom: '8/128', color: 'Blue', purchase_price: 50000, status: 'in_stock' } }],
-      store: null,
     }
     const result: CreatePurchaseResult = { purchaseId: 'purchase-1', billNumber: 'PUR-2027-28-0001' }
     expect(row.status).toBe('active')
-    expect(detail.items[0].item_cost).toBe(50000)
+    expect(detail.items).toBe(1)
+    expect(detail.actions.pay).toBe(true)
     expect(result.billNumber).toBe('PUR-2027-28-0001')
   })
 })

@@ -87,11 +87,13 @@ export function PurchaseDetailScreen() {
       ]
     : null
   const due = purchase != null ? Number(purchase.due) : null
-  // The same availability rule as the web detail's sidebar action: not
-  // cancelled, due > 0 (no historical browse context exists on mobile —
-  // the payment-context contract stays the authoritative gate inside the
-  // sheet; the backend authorizes the actual payment).
-  const canPay = !!purchase && !cancelled && (due ?? 0) > 0
+  // The AUTHORITATIVE capability surface gates the action (the server
+  // computes pay eligibility from the record/FY/payment state; the client
+  // never second-guesses) — the sales screen's discipline, mirrored. The
+  // payment-context contract stays the authoritative gate inside the
+  // sheet; the backend authorizes the actual payment.
+  const canPay =
+    !!purchase && !cancelled && (due ?? 0) > 0 && (detail?.actions?.pay ?? false)
 
   const [paySheetOpen, setPaySheetOpen] = useState(false)
   const openPayParty = () => {
@@ -123,7 +125,14 @@ export function PurchaseDetailScreen() {
     )
   }
 
-  const items = detail?.items ?? []
+  // Compact-view contract (purchases.PurchaseView): the line-item COUNT
+  // and the authoritative ACTIONS travel on the compact detail; the
+  // per-line device rows deliberately never travel (there is NO purchase
+  // edit view — the bill PDF carries the recorded lines, exactly the web
+  // workspace's presentation). The mobile summary presents the count
+  // honestly — never a false empty list, never a fabricated per-device
+  // breakdown.
+  const itemCount = typeof detail?.items === 'number' ? detail.items : 0
 
   return (
     <View style={styles.screen}>
@@ -206,60 +215,30 @@ export function PurchaseDetailScreen() {
           />
         ) : null}
 
-        {/* The items card — the bill's recorded lines with their
-            purchased-device inventory embeds (identity + the bill's own
-            recorded line cost). */}
+        {/* The items card — the bill's line-item COUNT (the compact view
+            contract: the recorded lines live on the bill PDF, exactly the
+            web workspace's presentation). */}
         <View style={styles.card}>
-          <SectionHeading title={`Items${items.length > 0 ? ` · ${items.length}` : ''}`} />
+          <SectionHeading title={`Items${itemCount > 0 ? ` · ${itemCount}` : ''}`} />
           {unresolved ? (
             <View style={styles.itemRowsSkeleton}>
               <Skeleton width="100%" height={44} />
               <Skeleton width="80%" height={44} />
             </View>
-          ) : items.length === 0 ? (
+          ) : itemCount === 0 ? (
             <Text style={styles.emptyNote}>No devices recorded on this bill.</Text>
           ) : (
             <View style={styles.itemList}>
-              {items.map((item) => {
-                const device = item.inventory_items ?? null
-                const identity =
-                  device != null
-                    ? [device.brand, device.model].filter(Boolean).join(' ') || device.imei
-                    : 'Device'
-                const spec = device != null
-                  ? [
-                      device.ram_rom,
-                      device.color,
-                      device.status === 'in_stock' ? 'In stock' : device.status === 'sold' ? 'Sold' : null,
-                    ]
-                      .filter((v): v is string => v != null && v.length > 0)
-                      .join(' · ')
-                  : ''
-                // The bill's recorded line cost (the migration-0020
-                // snapshot) — the recorded inventory cost only as the honest
-                // pre-bill fallback, rendered verbatim otherwise.
-                const lineCost = item.item_cost ?? device?.purchase_price ?? null
-                return (
-                  <View key={item.id} style={styles.itemRow}>
-                    <View style={styles.itemTextBlock}>
-                      <Text numberOfLines={1} style={styles.itemTitle}>
-                        {identity}
-                      </Text>
-                      {device?.imei != null ? (
-                        <Text numberOfLines={1} style={styles.itemSpec}>
-                          {device.imei}
-                        </Text>
-                      ) : null}
-                      {spec !== '' ? (
-                        <Text numberOfLines={1} style={styles.itemSpec}>
-                          {spec}
-                        </Text>
-                      ) : null}
-                    </View>
-                    <MoneyText value={lineCost} size="sm" tone="muted" />
-                  </View>
-                )
-              })}
+              <View style={styles.itemRow}>
+                <View style={styles.itemTextBlock}>
+                  <Text style={styles.itemTitle}>
+                    {itemCount} phone{itemCount > 1 ? 's' : ''} on this bill
+                  </Text>
+                  <Text style={styles.itemSpec}>
+                    The recorded lines and their costs are on the bill PDF.
+                  </Text>
+                </View>
+              </View>
             </View>
           )}
         </View>

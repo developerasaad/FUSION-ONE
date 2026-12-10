@@ -21,7 +21,7 @@
 
 import type { DocumentVersionRef } from '../../documents/contracts'
 import type { FinancialYear } from '../financial-year/contracts'
-import type { PaginatedResponse } from '../../query/pagination'
+import type { FYContext, PaginatedResponse } from '../../query/pagination'
 
 // ── Purchase eligibility (the existing-device picker) ───────────────────────
 
@@ -74,25 +74,24 @@ export interface PurchaseRow {
   status: 'active' | 'cancelled'
 }
 
-/** The application's purchase detail shape. */
+/**
+ * The application's normalized COMPACT purchase detail — the read-only
+ * view (purchases.PurchaseView): the record, the line-item COUNT, the
+ * AUTHORITATIVE action capabilities, the record's FY context and the
+ * canonical document version. The per-line device rows deliberately
+ * never travel (there is NO purchase edit view — the bill PDF carries
+ * the recorded lines, exactly the web workspace's presentation); the
+ * count is what every client summarizes by.
+ */
 export interface PurchaseDetail {
   purchase: (PurchaseRow & { parties?: { name: string | null; number: string | null; address: string | null } | null }) | null
+  /** The line-item COUNT (an integer — never an array). */
+  items: number
+  /** The server-computed action capabilities (presentation only). */
+  actions: { pay: boolean; payments: boolean }
+  /** The record's resolved financial-year context. */
+  fy: FYContext
   document: DocumentVersionRef | null
-  items: Array<{
-    id: string
-    /** The bill's recorded line cost (migration 0020 snapshot). */
-    item_cost: number | null
-    inventory_items?: {
-      brand: string | null
-      model: string | null
-      imei: string | null
-      ram_rom: string | null
-      color: string | null
-      purchase_price: number | null
-      status: string | null
-    } | null
-  }>
-  store: Record<string, unknown> | null
 }
 
 // ── Create purchase ─────────────────────────────────────────────────────────

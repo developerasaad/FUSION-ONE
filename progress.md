@@ -1859,3 +1859,118 @@ CORRECTED (workflow fix committed; the next remote run is the gate)
 - In parallel: finish the purchase-correction batch (the uncommitted
   backend FY fix + contract corrections + regression tests), verify and
   deliver it.
+
+### 2026-12-10 — The purchase-correction batch completed: the FY-resolution fix, the authoritative detail contract, the capability-gated pay action — permanent regressions + full live verification
+
+#### Status
+VERIFIED (backend suite + full local gates + the LIVE Expo-browser E2E of
+every corrected surface; remote CI after push)
+
+#### The interrupted corrections (recovered from the working tree, completed)
+The previous session left four uncommitted files mid-verification; their
+content was preserved exactly, the whitespace damage the interrupted editor
+left across the two Go files (tabs flattened to 8-space runs — a gofmt
+violation) was repaired with gofmt, and each correction was then verified
+across every consumer:
+
+1. BACKEND FY-RESOLUTION DEFECT (server/internal/domain/purchases/service.go,
+   the ONE content line): the creation payment split's payments_out insert
+   used the raw `input.FinancialYearID` — while every other site used the
+   RESOLVED `fyID` (explicit intent when supplied, else the server-resolved
+   open year). The mobile creation path deliberately omits financial_year_id
+   (the backend resolves the single open year), so any partially-paid
+   creation from the mobile app inserted an empty string as a uuid → the
+   insert failed → the WHOLE transaction rolled back → purchase creation
+   with a payment was impossible from the mobile app. Fixed to `fyID`.
+2. SHARED PURCHASE-DETAIL CONTRACT (packages/core purchases/contracts.ts):
+   PurchaseDetail now mirrors the ACTUAL backend response — the compact
+   purchases.PurchaseView: `items` is the line-item COUNT (a number —
+   never an array; the old contract declared an array of per-line device
+   rows the endpoint never returns), plus the authoritative `actions`
+   capability object, the record's `fy` context; the never-returned `store`
+   row dropped. Authority established against the Go PurchaseView struct,
+   the handler's WriteJSON, and the FYContext wire shape — not guesswork.
+3. MOBILE DETAIL PRESENTATION (PurchaseDetailScreen): the item card now
+   presents the COUNT honestly ("Items · 1", "1 phone on this bill — the
+   recorded lines and their costs are on the bill PDF", exactly the web
+   workspace's PDF-first presentation) instead of mapping a nonexistent
+   array into a false "No devices recorded" empty state.
+4. PAY ELIGIBILITY (PurchaseDetailScreen): the Pay Party row is now gated
+   by the AUTHORITATIVE backend capability `detail.actions.pay` (server-
+   computed from record/FY/payment state) on top of the local due>0 and
+   not-cancelled checks — the sales screen's discipline, mirrored. The
+   payment-context contract stays the authoritative gate inside the sheet.
+
+#### Permanent regressions (the authoritative contract, not edited expectations)
+- Go: TestPurchasesCreateResolvedFYPaymentSplit — creates a bill WITHOUT
+  FinancialYearID (the exact defect path) and a ₹4,000 payment split on a
+  ₹10,000 bill; asserts the bill, the payments_out row AND the ledger row
+  all carry the RESOLVED open-year id (pre-fix the creation failed
+  outright); then asserts the marshalled WIRE SHAPE of the detail: `items`
+  unmarshals as a NUMBER (an array fails the assertion — the exact
+  contract-mismatch regression), `actions` {pay,payments} both true for an
+  active due-carrying bill in an open-FY world, `fy.id` = the resolved
+  year, `document` key present. The count is cross-checked against
+  purchase_rows in the DB.
+- Core contracts test: PurchaseDetail fixture now the compact shape (items
+  a number, actions, fy) with the authority documented.
+- Full purchases package re-run: ok 255.3s (all pre-existing flows green).
+
+#### Live verification (the export served on :8082 → the local Go server on
+:3001, the isolated TEST Supabase; 393×852)
+- BUILD-CONFIG CORRECTION (found while serving the export): app.json
+  web.output was the template leftover "server" — the mobile app has NO
+  api routes and NO server components (grep-verified), so the SSR render
+  bundle had zero consumers while making the browser target unhostable
+  (no index.html; deep links require a custom SSR host). Corrected to
+  "static" — the pure client-side SPA export (per-route SSG shells), the
+  same hosting model as the verified web workspace. The export gate
+  re-passed; the Android target is unaffected (web-only key).
+- DETAIL RENDER: PUR-2026-27-0004 renders the corrected surface — Items · 1,
+  the honest count note, Pay Party visible (actions.pay true for the
+  ₹6,000-due active bill), the payments history with per-payment Send
+  Receipt, the document version.
+- PAY E2E: Pay Party sheet (amount prefilled ₹6,000, the payment-context
+  gate) → ₹1,000 from Cash → POST /payments 200 → DB: paid 3,000→4,000,
+  due 6,000→5,000, a new payments_out row → the detail refreshes to
+  ₹4,000/₹5,000 with BOTH payment rows listed.
+- CREATION E2E (THE defect scenario): New Purchase → Galaxy Traders, one
+  Type-B phone (Regression Test One, IMEI …90123, ₹10,000 cost/₹13,000
+  MRP), Paid Now ₹4,000 from Cash, financial_year_id deliberately omitted
+  by the mobile payload (the new architecture) → POST /api/purchases
+  **201** → navigated to PUR-2026-27-0005 → Total ₹10,000 / Paid ₹4,000 /
+  Due ₹6,000 / Items · 1. DB cross-check: the bill, the payments_out row
+  AND the creation-split ledger row all carry the RESOLVED open-year id
+  (9e75a965…). Pre-fix this exact request failed and rolled back.
+- CLEANUP DISCIPLINE: both E2E records removed through the documented
+  maintenance path (message_jobs → account_transactions → payments_out →
+  purchase_items → purchases → the Type-B device → FY counter convergence
+  → the overdue-payable/old_inventory/trade-in alerts resolved); the
+  authoritative seed invariants re-verified ALL ZERO afterwards (badSales,
+  badPurchases arithmetic+trail, unpaired payments_out ledger backing,
+  payment FY attribution).
+
+#### Consumers audited
+- web PurchaseDetailPage: consumes only purchase + document (the PDF-first
+  workspace) — unaffected by the contract correction (typecheck + the full
+  549-test suite prove it).
+- web types barrel, router, pending-state test: type-level only, unaffected.
+- mobile api.ts: a typed pass-through; its stale "line items with their
+  inventory embeds" doc comment corrected to the compact-view contract.
+- The register list `items` usages are the PAGINATED PurchaseRow arrays —
+  a different type, correctly consumed.
+
+#### Local gates (re-executed after the batch)
+- Go build ./... + go vet + gofmt: clean. Purchases package: ok 255.3s.
+- typecheck web + core + mobile: 0 errors.
+- test:core 23 files / 312 PASS; test:web 58 files / 549 PASS; build:web
+  PASS; expo export --platform web PASS (static mode).
+
+#### Delivery
+- Commits after this entry; SHAs + remote CI recorded next.
+
+#### Next actions
+- Watch Android CI run #2 (SDK setup + prebuild already GREEN; the first
+  real Gradle assembleDebug in progress at check time).
+- Continue the §80 cross-device verification matrix (account-funds scenario
+  next), then the independent review (§84) and the v2.1.0 release track.

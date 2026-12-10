@@ -23,7 +23,7 @@
       "edgeToEdgeEnabled": true
     },
     "web": {
-      "output": "server",
+      "output": "static",
       "favicon": "./assets/images/logo.png"
     },
     "plugins": [

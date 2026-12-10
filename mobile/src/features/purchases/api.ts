@@ -67,8 +67,10 @@ export function usePurchasesPage(fy: string | null, search: string) {
 
 // ── Purchase detail (route-ID-first — no FY discovery, no prerequisite list) ─
 
-/** One purchase detail read — the bill with its party embed, the line items
- *  with their inventory embeds, and the raw store row. */
+/** One purchase detail read — the compact read-only view
+ *  (purchases.PurchaseView): the bill with its party embed, the line-item
+ *  COUNT (never an array), the authoritative action capabilities, the
+ *  record's FY context and the canonical document version. */
 export async function fetchPurchaseDetail(
   purchaseId: string,
   signal?: AbortSignal,

@@ -628,7 +628,7 @@ func (s *Service) Create(ctx context.Context, actorID string, input CreateInput)
                                         date, financial_year_id)
                                 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 				purchaseID, input.PartyID, paid, input.BankAccountID,
-				uuidOrNull(input.PaymentModeID), billDate, input.FinancialYearID); err != nil {
+				uuidOrNull(input.PaymentModeID), billDate, fyID); err != nil {
 				return mapPurchasesError(err)
 			}
 		}

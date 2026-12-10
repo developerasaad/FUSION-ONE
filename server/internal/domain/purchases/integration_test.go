@@ -5,6 +5,7 @@ package purchases
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -736,6 +737,148 @@ func cleanupDevices(t *testing.T, admin *database.Pool, records ...inventory.Rec
 	})
 	if err != nil {
 		t.Errorf("device cleanup failed: %v", err)
+	}
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The resolved-FY payment-split regression (the mobile purchase-creation
+// defect): a bill created WITHOUT an explicit FinancialYearID (the client
+// omits it; the server resolves the effective open year) must record its
+// creation payment split under the RESOLVED year. Before the fix, the
+// payments_out insert used the raw input.FinancialYearID — an empty string
+// — so any partially-paid creation relying on the server-resolved year
+// failed on the empty uuid and rolled back the whole bill.
+// ─────────────────────────────────────────────────────────────────────────────
+
+func TestPurchasesCreateResolvedFYPaymentSplit(t *testing.T) {
+	pool := connectPool(t)
+	admin := fixtureAdmin(t)
+	_ = admin // cleanup-only: nil degrades (fixtures accumulate without the admin credential)
+	ctx := context.Background()
+	service := NewService(pool, financialyear.NewResolver(pool))
+	ownerID := userIDByEmail(t, pool, ownerEmail)
+	openFY := yearIDByStatus(t, pool, "open")
+	counterBefore := purchaseCounter(t, pool, openFY)
+
+	// The client-omitted year: the ONE field the defect turned into an
+	// empty-uuid insert. Everything else is a valid partial-payment bill
+	// (paid 4000 of 10000 → due > 0, so the authoritative pay capability
+	// is exercised as TRUE).
+	input := baseInput(t, pool)
+	input.FinancialYearID = ""
+	input.Paid = f64(4000)
+	result, err := service.Create(ctx, ownerID, input)
+	if err != nil {
+		t.Fatalf("create with the server-resolved year + a payment split: %v", err)
+	}
+	t.Cleanup(func() {
+		cleanupBill(t, admin, result.PurchaseID, openFY, counterBefore, deviceIDsForBill(t, pool, result.PurchaseID)...)
+	})
+
+	// The bill itself resolves to the open year and claims its number.
+	var billFY string
+	if err := pool.QueryRow(ctx,
+		`SELECT financial_year_id::text FROM public.purchases WHERE id = $1`,
+		result.PurchaseID).Scan(&billFY); err != nil {
+		t.Fatalf("bill row: %v", err)
+	}
+	if billFY != openFY {
+		t.Fatalf("bill FY: want the resolved open year %s, got %s", openFY, billFY)
+	}
+
+	// The creation payment split: BOTH rows must carry the RESOLVED year —
+	// payments_out is the exact site that received the empty raw input.
+	var payFY, ledgerFY string
+	if err := pool.QueryRow(ctx,
+		`SELECT financial_year_id::text FROM public.payments_out WHERE purchase_id = $1`,
+		result.PurchaseID).Scan(&payFY); err != nil {
+		t.Fatalf("payments_out split row: %v (before the fix this insert failed on the empty uuid)", err)
+	}
+	if payFY != openFY {
+		t.Fatalf("payments_out FY: want the resolved open year %s, got %s", openFY, payFY)
+	}
+	if err := pool.QueryRow(ctx, `
+                SELECT financial_year_id::text FROM public.account_transactions
+                 WHERE reference_type = 'purchase' AND reference_id = $1`,
+		result.PurchaseID).Scan(&ledgerFY); err != nil {
+		t.Fatalf("account_transactions split row: %v", err)
+	}
+	if ledgerFY != openFY {
+		t.Fatalf("account_transactions FY: want the resolved open year %s, got %s", openFY, ledgerFY)
+	}
+
+	// The compact detail's WIRE SHAPE — the authoritative contract the
+	// shared-core PurchaseDetail type must mirror (the purchase-detail
+	// contract-mismatch regression): `items` serializes as a JSON NUMBER
+	// (the line-item count — an ARRAY here is the exact mismatch that once
+	// shipped in the shared contract), `actions` is the authoritative
+	// capability object, `fy` the record's context, `document` the
+	// canonical version reference (null when none). Established against
+	// the REAL marshal of our own bill, not a fixture copy.
+	view, err := service.View(ctx, result.PurchaseID)
+	if err != nil {
+		t.Fatalf("view our bill: %v", err)
+	}
+	wire, err := json.Marshal(view)
+	if err != nil {
+		t.Fatalf("marshal the view: %v", err)
+	}
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(wire, &probe); err != nil {
+		t.Fatalf("probe the wire shape: %v", err)
+	}
+	if _, ok := probe["purchase"]; !ok {
+		t.Fatal("wire must carry the `purchase` record key")
+	}
+	items, ok := probe["items"]
+	if !ok {
+		t.Fatal("wire must carry the `items` key (the line-item count)")
+	}
+	// THE type assertion (the contract-mismatch regression): unmarshaling
+	// into an int fails for a JSON array and for a JSON string — the count
+	// must be a JSON NUMBER, never an array of per-line rows.
+	var gotItems int
+	if err := json.Unmarshal(items, &gotItems); err != nil {
+		t.Fatalf("wire `items` must be a JSON NUMBER (the line-item count — never an array; the shared-contract mismatch regression): got %s (%v)", string(items), err)
+	}
+	var wantCount int
+	if err := pool.QueryRow(ctx,
+		`SELECT count(*) FROM public.purchase_items WHERE purchase_id = $1`,
+		result.PurchaseID).Scan(&wantCount); err != nil {
+		t.Fatal(err)
+	}
+	if gotItems != wantCount || view.Items != wantCount {
+		t.Fatalf("items count: wire=%d view=%d want=%d", gotItems, view.Items, wantCount)
+	}
+	var actions struct {
+		Pay      bool `json:"pay"`
+		Payments bool `json:"payments"`
+	}
+	if raw, ok := probe["actions"]; !ok {
+		t.Fatal("wire must carry the `actions` capability object")
+	} else if err := json.Unmarshal(raw, &actions); err != nil {
+		t.Fatalf("actions shape: %v", err)
+	}
+	// The authoritative semantics for OUR bill: active, due 6000 > 0, and
+	// an open year exists → pay/payments both TRUE (the client presents
+	// these; the backend still authorizes the actual payment).
+	if !actions.Pay || !actions.Payments {
+		t.Fatalf("actions: want pay=true payments=true for an active due-carrying bill in an open-FY world, got %+v", actions)
+	}
+	var fyCtx struct {
+		ID    string `json:"id"`
+		Label string `json:"label"`
+	}
+	if raw, ok := probe["fy"]; !ok {
+		t.Fatal("wire must carry the `fy` context key")
+	} else if err := json.Unmarshal(raw, &fyCtx); err != nil {
+		t.Fatalf("fy shape: %v", err)
+	}
+	if fyCtx.ID != openFY {
+		t.Fatalf("wire fy.id: want the resolved open year %s, got %s", openFY, fyCtx.ID)
+	}
+	if _, ok := probe["document"]; !ok {
+		t.Fatal("wire must carry the `document` key (the canonical version reference; null when none)")
 	}
 }
 

@@ -54,6 +54,8 @@ tsconfig.tsbuildinfo
 
 # live credentials — never publish (contains real Supabase + DB secrets)
 /DEV_CREDENTIALS.md
+# session-scoped git credential helper (askpass + operator PAT token)
+/.auth/
 # internal architecture/design dossiers (any name, any depth)
 *_DOSSIER.md
 
