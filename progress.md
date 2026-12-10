@@ -1782,3 +1782,41 @@ the local Go server on :3001, the isolated TEST Supabase)
 - Android native compilation CI (§87); the remaining §80 matrix
   scenarios (the financial cross-device verification); independent
   review (§84); release v2.1.0 preparation (§86–93).
+
+### 2026-12-10 — Milestone: the Android native compilation CI (§87) landed — android-ci.yml
+
+#### Status
+DELIVERED (workflow committed; the first remote run is the gate itself)
+
+#### Changes completed
+- .github/workflows/android-ci.yml — the repository-controlled native
+  Android compilation gate the plan promised (§30/§81/§87):
+  - `expo prebuild --platform android --no-install` regenerates the
+    android project FRESH from the TypeScript tree every run (the
+    native dirs stay uncommitted — mobile/.gitignore owns them), then
+    Gradle assembles the debug APK: a REAL native compile of every
+    native module (expo-modules-core, RN 0.88, gesture-handler,
+    screens, safe-area-context, react-native-svg) + the Metro JS bundle.
+  - Toolchain: Temurin 21 + android-actions/setup-android@v3 (licenses
+    accepted; gradle auto-installs the exact platform the template
+    requests); Gradle caches keyed on bun.lock + the mobile manifest.
+  - Deliberately UNSIGNED — this gate proves compilation, not
+    distribution; the SIGNED release build (AAB + the operator
+    keystore) stays the release pipeline's scope (§86–93). The debug
+    APK uploads as a 14-day workflow artifact only.
+  - The same mobile-relevant path filter as web-ci.yml; server stays in
+    server-ci.yml; the Windows installer stays tag-gated.
+
+#### Verification
+- YAML parses; the FIRST remote run IS the verification (this sandbox
+  has no JDK/Android SDK — recorded as the explicit plan since the
+  mobile foundation batch). The run's outcome + any toolchain iteration
+  records next.
+
+#### Delivery
+- Commit after this entry; the run result records next.
+
+#### Next actions
+- Watch the first android-ci run; iterate the toolchain if it fails.
+- The remaining §80 matrix scenarios (the financial cross-device
+  verification); independent review (§84); release v2.1.0 (§86–93).

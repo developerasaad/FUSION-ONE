@@ -1,0 +1,109 @@
+# Copyright (c) 2026 developerasaad
+# All rights reserved.
+
+name: Android CI
+
+# Native Android compilation gate for the Expo application
+# (unified-application §87): `expo prebuild` regenerates the android
+# project fresh from the TypeScript tree every run (the native dirs are
+# NEVER committed — mobile/.gitignore excludes them), and Gradle
+# assembles the debug APK — a REAL native compile of every native module
+# in the dependency tree (expo-modules-core, React Native 0.88,
+# gesture-handler, screens, safe-area-context, react-native-svg) plus
+# the Metro JS bundle for the Android target.
+#
+# Deliberately UNSIGNED: this gate proves compilation, not distribution.
+# The SIGNED release build (AAB + the operator's keystore) is the release
+# pipeline's scope (§86–93); the debug APK is uploaded as a workflow
+# artifact only (CI retention, never a Release asset).
+#
+# Runs when mobile-relevant paths change (the same path filter as
+# web-ci.yml plus this workflow). Server verification stays in
+# server-ci.yml; the Windows installer is tag-gated (desktop.yml).
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'mobile/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/android-ci.yml'
+  pull_request:
+    branches: ['**']
+    paths:
+      - 'mobile/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/android-ci.yml'
+
+permissions:
+  contents: read
+
+env:
+  # Public backend origin, inlined into the Metro JS bundle for the build
+  # (the same non-secret values web-ci.yml uses).
+  VITE_API_BASE_URL: https://fusionone-backend.fusiongadgets.in
+  EXPO_PUBLIC_API_BASE_URL: https://fusionone-backend.fusiongadgets.in
+  # Expo's non-interactive prebuild never prompts for the app name.
+  CI: 'true'
+
+jobs:
+  build:
+    name: build-android-debug
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install workspace dependencies
+        run: bun install --frozen-lockfile
+
+      # React Native / Expo SDK 58 toolchain: JDK + the Android SDK with
+      # accepted licenses (the gradle build auto-installs the exact
+      # platform/build-tools the prebuild template requests).
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      # Gradle caches keyed on the workspace lockfile + the Expo SDK
+      # (the generated gradle files change only with those).
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-gradle-${{ runner.os }}-${{ hashFiles('bun.lock', 'mobile/package.json') }}
+          restore-keys: |
+            android-gradle-${{ runner.os }}-
+
+      - name: Generate the android project (prebuild)
+        working-directory: mobile
+        run: bunx --bun expo prebuild --platform android --no-install
+
+      - name: Assemble the debug APK
+        working-directory: mobile/android
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Upload the debug APK (workflow artifact, unsigned)
+        uses: actions/upload-artifact@v4
+        with:
+          name: fusion-one-debug-apk
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+          if-no-files-found: error
