@@ -154,9 +154,39 @@ jobs:
         working-directory: packages/core
         run: bun run test
 
-      - name: Expo web verification (production web export)
+      - name: Expo web verification export (harness-served origin)
+        # The export is built against the harness's same-origin API base
+        # (127.0.0.1:8082) so EVERY /api/** request of the rendered
+        # application is intercepted and answered from the in-lane
+        # fixtures — isolated from production authentication and data by
+        # construction (no request leaves the runner).
         working-directory: mobile
+        env:
+          EXPO_PUBLIC_API_BASE_URL: http://127.0.0.1:8082
         run: bunx --bun expo export --platform web
+
+      - name: Rendered verification (the actual surfaces over controlled fixtures)
+        # The REAL application screens through Playwright with fixture
+        # interception: login at every mandated viewport, the authenticated
+        # dashboard (period-selector geometry through the pending
+        # transition, chart label non-intersection, internal tab switches,
+        # empty data, long amounts, console audit) and the sales register
+        # (collapsible region, search retention, due-line rule). Any
+        # assertion failure or page error FAILS this step (exit 1) —
+        # failures are genuine, never recorded-then-green.
+        run: |
+          pip install --quiet playwright==1.57.0
+          python3 -m playwright install --with-deps chromium
+          bun scripts/serve-static.ts 8082 mobile/dist &
+          SERVER_PID=$!
+          for i in $(seq 1 40); do
+            curl -sf http://127.0.0.1:8082/ >/dev/null 2>&1 && break
+            sleep 1
+          done
+          python3 scripts/verification/verify_web_export.py
+          EXIT=$?
+          kill $SERVER_PID 2>/dev/null || true
+          exit $EXIT
 
   # ── Optional verification (test=true): the unauthenticated startup smoke ────
   # The complete native runtime lifecycle of the previously green smoke
