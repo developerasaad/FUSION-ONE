@@ -4015,3 +4015,145 @@ operator-owned on exactly these gates:
   rewrite, no AI co-author attribution.
 - The archive refreshed at the session head into /home/sync/repo.tar (the
   boot-restored slot, outside the repository root).
+
+### 2026-12-11 — THE CORRECTIVE IMPLEMENTATION (the user-reported runtime defects fixed at their implementation boundaries): the rendering ownership, the dashboard period-selector geometry, the chart labels, the payment-meter caps, the register interaction, and THE NATIVE DOCUMENT BYTE CONTRACT (the root cause of the non-functional Preview/Save/Share/Print); the rendered verification rebuilt to measure the real surfaces over controlled fixtures
+
+#### The diagnosis discipline (the canonical source first)
+- The sandbox synchronized at the audit revision `2b9c2a6` (the stray
+  unpushed screenshot commit dropped — session-local evidence is never
+  committed; the repository's own recorded convention). Everything below
+  was diagnosed against the CURRENT locked dependency sources, never
+  assumed from browser behavior.
+
+#### The shared-boundary root cause (the device evidence confirmed)
+- The user's device error `undefined is not a function` on Print traced to
+  `writeDeliveryFile()`'s `blob.arrayBuffer()`: React Native's Blob
+  (Libraries/Blob/Blob.js of the locked RN 0.88.2) implements ONLY
+  `slice`/`close` — `arrayBuffer()` does not exist. Verified in the locked
+  sources; the same was verified for the whole pipeline: the durable cache's
+  `new Blob([bytes])` reconstruction and every other Blob consumer sat on
+  the same unsupported seam.
+- The VERIFIED native-compatible path: `Response.arrayBuffer()` — on the
+  browser natively, on native Android through whatwg-fetch 3.6.20's
+  readBlobAsArrayBuffer → RN FileReader.readAsArrayBuffer → the ANDROID
+  FileReaderModule.readAsDataURL implementation (verified in
+  ReactAndroid/.../blob/FileReaderModule.kt — the module exists on Android
+  with the blob-store integration). The pipeline's binary unit is therefore
+  the byte-exact `Uint8Array` end to end; `File.write(string | Uint8Array |
+  ArrayBuffer)` was verified in the locked expo-file-system 58.0.17 API.
+- The correction landed across the whole pipeline (five coherent commits):
+  client (DownloadedFile/DownloadedDocument carry `bytes`), the memory +
+  durable caches (native file store + the web IndexedDB variant), the
+  delivery store, the artifact ladder, the use-invoice-artifact hook, every
+  action adapter (native + web), the party-document dispositions, the
+  report exports and the preview surfaces. The web variants construct the
+  browser Blob at their own platform boundary from the same bytes.
+- The delivery store now creates ONE uniquely-scoped copy per invocation
+  (a per-run directory holding the canonical filename): identical
+  filenames, changed documents, concurrent operations and asynchronous
+  responses can never overwrite a file another operation still consumes;
+  a name-timestamp sweep bounds the store; scope transitions clear it.
+- The artifact hook records the version the acquisition RETURNED (never
+  the requested one); the preview's delivery write retries through its own
+  attempt counter (a cached re-serve can never strand a dead viewer); the
+  web preview's embed-mount race (the sheet's effect read the host ref
+  before the Modal's children had mounted — the embed never appeared) is
+  fixed by the DocumentEmbed component whose own mount commit guarantees
+  the ref; the internal PDF version identifiers are removed from the
+  invoice/bill/quotation headings.
+
+#### The rendering ownership (the layout-instability corrections)
+- MoneyText: the slot is latched ONCE from the parent-granted geometry
+  (only a layout width exceeding the rendered content by margin latches);
+  a formatted-value change NEVER resets the measurement and the adjustment
+  is a pure function of (owned slot, current estimate) — no post-layout
+  font cycle, no flash. Content-sized rows never latch (the parent adapts).
+- Button: the icon-and-label structure stays mounted through loading (the
+  spinner overlays the suppressed content) — the footprint is identical
+  before/during/after the in-flight operation.
+- The dashboard status slots render ONLY while an indication exists — the
+  permanently reserved 30dp blank band is gone (a notice that appears
+  expands the card within its existing content flow).
+- The dashboard header owns its geometry through PREDEFINED structure
+  alone: the title + period-selector row wraps on static widths only; the
+  API-dependent caption owns its own full-width line beneath (retaining
+  the FY metadata through period switches within one FY context; the
+  selected period's range resolves independently — the previous range
+  never presents as the new selection's).
+- SummaryCards keys its position retention by the ACTUAL FY context (the
+  hardcoded 'open' key is gone — retained positions cannot leak between
+  financial-year presentations).
+- The Business Activity chart: abbreviated axis labels (months for FY,
+  day numbers for the month) with density derived from the MEASURED plot
+  width and the label text (no forced-last collision); ONE stable plotting
+  viewport (the horizontal wrapper is permanent through pending/empty/
+  populated — the component tree never switches on data arrival; the
+  width is measured, never assumed).
+- The SettlementArc draws its cap disks explicitly (the round cap of a
+  stroke IS the disk of radius strokeWidth/2 at its endpoint, in the
+  gradient's endpoint colors): the settled arc continuously covers its
+  starting cap at ANY positive fraction — including the near-zero arc
+  whose stroked path degenerates; repeating strokeLinecap was not the fix.
+- The registers: the header + search region is a FIXED region OUTSIDE the
+  scrolling list — it collapses while browsing deeper and is IMMEDIATELY
+  visible and reachable the moment the scroll direction reverses at ANY
+  depth; the controller tracks TRUE directional movement (the extreme
+  offset since the last toggle anchors the hysteresis — never comparisons
+  against stored transition positions) and the region's animation cannot
+  feed back into scroll detection by construction. Applied across all six
+  registers; the Sales/Purchases due line renders only a PARTIAL record's
+  remaining outstanding (an unpaid record's due IS its total; the badge
+  states it).
+- The desktop change stayed EXACTLY within the permitted scope: the
+  Receivables/Payables normal-operation caption removed WITH its footprint
+  (historical closing disclosures preserved), the labels simplified to
+  Invoices/Bills; the desktop contract tests assert the corrected
+  presentation; nothing else in /web was touched.
+
+#### The rendered verification (rebuilt to measure, not to look)
+- `scripts/verification/verify_web_export.py` now renders the ACTUAL Expo
+  web export over CONTROLLED TEST FIXTURES: every /api/** request is
+  intercepted in-lane (isolated from production authentication and data
+  by construction — no request leaves the machine). The login surface is
+  verified at all mandated viewports; the AUTHENTICATED dashboard renders
+  with the fixture session and asserts BY MEASUREMENT: the period
+  selector's bounding box is IDENTICAL before/during/after a 1500ms
+  delayed period transition (all five phone viewports + the text-scaled
+  run); the FY label is retained through the switch; the previous FY
+  range never presents as the new selection's; chart axis labels never
+  intersect; the Business Activity and Payment Overview frames hold
+  their geometry through internal tab switches; the empty state keeps
+  the permanent chart frame; the long en-IN amount renders untruncated;
+  the console audit stays clean. The sales register asserts the region
+  collapse/reveal visibility at depth, the search retention and the
+  due-line rule; the sale detail asserts the document pipeline end to end
+  (acquisition → the preview's blob embed of the REAL PDF bytes).
+- FAILURES ARE GENUINE: any assertion failure or page error exits
+  non-zero (the old harness's record-then-green behavior is gone). The
+  CI verify-mobile job now runs this harness against its own export
+  (same-origin API base, serve-static, pinned Playwright 1.57.0).
+- The harness FOUND AND FIXED a real defect during its own construction:
+  the web preview's embed-mount race (above) — exactly the class of
+  defect final-loaded screenshots cannot see.
+
+#### Local verification (executed at the integrated head)
+- typecheck: web CLEAN, core CLEAN, mobile CLEAN.
+- test:web 550/550 PASS (the dashboard contracts updated to the corrected
+  presentation); test:core 319/319 PASS; web lint 0 errors.
+- The Expo production web export SUCCEEDS; the rendered verification
+  suite PASSES end to end (login, dashboard geometry, register,
+  document pipeline — all viewports, zero page errors).
+- The native runtime behaviors (the Android transports, the meter's cap
+  coverage at real fractions) are compiled into the APK below; the
+  physical-device acceptance remains the operator's (the honesty boundary).
+
+#### The version and the build
+- The release-history-derived version for the corrected build: **2.1.1**
+  (v2.0.2–v2.0.9 are the published tags; 2.1.0 was declared but never
+  tagged or published and its artifacts were rejected for the defects
+  corrected here — a different APK under the same version would
+  misrepresent what the operator tested). mobile/package.json, app.json
+  and tauri.conf.json advance to 2.1.1.
+- The corrected standalone Android APK is built from this integrated
+  commit through the existing android workflow (test=true,
+  publish=false — the dispatch-only contract; nothing is published).
