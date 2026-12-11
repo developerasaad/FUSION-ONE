@@ -3842,3 +3842,107 @@ retrieved, no accounts touched by this session)
   refresh-rate feel, and the v2.1.0 coordinated release (the stable
   publication gate — an existing version tag + the operator's Android
   release-keystore secrets).
+
+### 2026-12-11 — THE COMPREHENSIVE STABILIZATION RESIDUE: the dashboard content cleanup, the register density/scrolling work and the document lifecycle corrections (§7–§9 of the stabilization mandate), verified and committed at the integrated head
+
+#### The baseline
+- main == origin/main at 09f5d93 (the planning revision of the stabilization
+  mandate), clean tree; the working tree restored from /home/sync/repo.tar.
+  The audit against the ACTUAL source distinguished the confirmed residual
+  defects from the work earlier batches had already landed.
+
+#### §7.1 — the summary-card phone-count rows removed (BOTH targets)
+- The "Phones sold"/"Phones purchased" caption/count rows removed from the
+  mobile and web SummaryCards (the registers and the Analytics workspace own
+  device counts). The Today monetary row stays (current-FY contexts);
+  historical browsing omits the whole secondary region — never an empty
+  bordered box. The four-card arrangement, primary values, outstanding
+  counts, captions and retention contracts unchanged.
+
+#### §7.2 — the Business Activity totals footer removed (BOTH targets)
+- The monetary totals footer beneath the graph removed from both
+  BusinessActivityCards — the summary cards already state the period's
+  totals, the in-chart legend (inside the shared TrendChart) stays, the
+  graph plus its legend carry the information. NOT merged with the legend.
+
+#### §7.3 — the Payment Overview paidAmount duplication corrected (BOTH targets)
+- The context line under the semicircle now states "Payable <totalPayable>
+  <period>" — paidAmount appears exactly ONCE (the Received/Paid figure in
+  the balanced row). The Sales/Purchases tabs, the semicircle, the
+  document-state counts and the backend-authoritative percentage semantics
+  (unavailable ≠ 0%) unchanged; the complete accessible description keeps
+  the full paid-of-payable context.
+
+#### §8.1 — the zero-due presentation removed
+- Mobile Sales/Purchases rows render the Due line only for a meaningful
+  POSITIVE outstanding balance; the web registers' Due cell renders the
+  muted nothing-outstanding dash instead of "0.00 Rs.".
+
+#### §8.2 — the canonical pending rows (the eight registers)
+- Sales, Purchases, Proformas, Payments, Inventory, Parties, Exchange and
+  Account History now render their first loads through the SAME canonical
+  row cards with slot-matched placeholders (the independently constructed
+  RegisterSkeleton layouts removed — no second loading-only record design).
+  List virtualization, pagination and the shared scroll-to-load contract
+  unchanged.
+
+#### §8.3 — the synchronized collapsible search (the six searchable registers)
+- The ONE shared CollapsibleSearch region (mobile/src/features/list/):
+  the search collapses as the records scroll up beneath it and reveals the
+  moment the scroll direction reverses — no return to the top needed.
+  The existing scroll position is the only controlling input: hysteresis
+  thresholds (24dp down past the anchor below the top zone, 12dp up, always
+  expanded near the top), React state updates ONLY on actual toggles, one
+  Animated.timing over a single progress value (height+opacity, 200ms).
+  Focus suppresses collapse (an active typing session never loses its
+  field); the hidden region cannot intercept touches (pointerEvents none)
+  and hides from accessibility traversal; pull-to-refresh, pagination,
+  short/empty lists and insets fall out of the scroll contract; the query
+  and selected filters are NEVER reset. Sales, Purchases, Proformas,
+  Payments, Inventory (search + status-filter toolbar as one coordinated
+  row) and Parties adopted it. Desktop registers unchanged.
+
+#### §9.2 — the document actions' permanent structure
+- DocumentActionsSection's `if (!renderable) return null` removed — the
+  predefined action surface stays structurally present while the document
+  metadata resolves: the pending detail (version undefined) renders the
+  disabled actions in their allocation (Preview carries the acquisition
+  spinner); the confirmed non-renderable document keeps the disabled
+  actions under the parent heading's truthful note. WhatsApp send is
+  disabled until the document is resolved and renderable. The obsolete
+  "next-build capability" comments removed (the native transports are real
+  since e1c1320) — also the false "Sharing quotation PDFs arrives with the
+  documents batch" seam note on the proforma register.
+
+#### §9.5 — the artifact lifecycle and version-staleness truth
+- useInvoiceArtifact tracks the authoritative version the in-hand blob was
+  acquired for; `isReady` now requires the version match — an artifact of a
+  SUPERSEDED version (a version change whose refresh fails, or while the
+  new acquisition is in flight) stays viewable but is NEVER exportable as
+  the latest version; the same-version refresh failure keeps the in-hand
+  artifact usable. DocumentActionsSection renders the acquisition error
+  for first-load AND background refresh failures with the truthful
+  same-version/superseded context line and its own Retry (the old display
+  swallowed refresh failures behind status 'ready'). The preview surface
+  gates its Save/Share/Print row on the same staleness identity with the
+  truthful note (the web variant states it above the viewer).
+
+#### Local verification (executed at this revision)
+- mobile typecheck CLEAN; web typecheck CLEAN; core typecheck CLEAN.
+- test:web 550/550 PASS (the dashboard contract tests updated to the
+  corrected presentation); test:core 319/319 PASS.
+- The Expo production web export SUCCEEDS; the rendered-verification
+  harness re-run against the authorized TEST origin: the login surface at
+  ALL mandated viewports (320/360/393/412/432, landscape 852×393, tablet
+  768×1024, text-scaled 393×852) with ZERO page errors and a clean console
+  audit. Screenshots remain session-local evidence (not committed).
+- The authenticated surfaces and the native document transports remain the
+  android workflow's startup-smoke + the operator's device acceptance
+  (the honesty boundary of §13.4).
+
+#### Delivery
+- Three commits at the integrated head: the dashboard content cleanup
+  (7aac288), the register density/canonical-rows/collapsible-search batch
+  (232249b) and the document lifecycle batch (16e1c0d) — pushed as
+  developerasaad <developer.asaad@gmail.com>. The pushes trigger nothing
+  by construction (dispatch-only workflows in fact).
