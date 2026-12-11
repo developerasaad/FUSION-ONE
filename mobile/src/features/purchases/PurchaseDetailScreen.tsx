@@ -312,7 +312,7 @@ export function PurchaseDetailScreen() {
             title="Document"
             description={
               document != null
-                ? `Bill PDF available (version ${document.version})`
+                ? `Bill PDF available`
                 : unresolved
                   ? ''
                   : 'The bill PDF is not currently renderable.'

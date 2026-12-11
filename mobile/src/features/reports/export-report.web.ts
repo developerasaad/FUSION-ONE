@@ -45,8 +45,8 @@ function triggerDownload(blob: Blob, filename: string): void {
  * the filename the file was saved under.
  */
 export async function exportReport(id: ReportId, input: ReportExportInput): Promise<string | null> {
-  const { blob, filename } = await apiDownload(reportExportPath(id, input))
+  const { bytes, filename } = await apiDownload(reportExportPath(id, input))
   const resolved = filename ?? reportFallbackFilename(input, id)
-  triggerDownload(blob, resolved)
+  triggerDownload(new Blob([bytes as BlobPart]), resolved)
   return resolved
 }

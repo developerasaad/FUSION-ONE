@@ -55,7 +55,7 @@ export const MAX_TOTAL_BYTES = 32 * 1024 * 1024
 
 /** One persisted entry: the record metadata + its artifact file. */
 interface StoredEntry {
-  record: Omit<DocumentDurableRecord, 'blob'>
+  record: Omit<DocumentDurableRecord, 'bytes'>
 }
 
 /** The store directory (created idempotently, fail-open on any error). */
@@ -140,12 +140,11 @@ async function recordFor(entry: StoredEntry, dir: Directory): Promise<DocumentDu
   try {
     const file = new File(dir, artifactFileName(entry.record.scope, entry.record.kind, entry.record.id, entry.record.version))
     if (!file.exists) return null
-    // The blob is reconstructed from the STORED FILE's exact bytes —
+    // The artifact is reconstructed from the STORED FILE's exact bytes —
     // byte-precise, never a regeneration, never a stale substitute.
     const bytes = await file.bytes()
-    const blob = new Blob([bytes])
-    if (blob.size !== entry.record.byteSize) return null // integrity mismatch → miss
-    return { ...entry.record, blob }
+    if (bytes.byteLength !== entry.record.byteSize) return null // integrity mismatch → miss
+    return { ...entry.record, bytes }
   } catch {
     return null
   }
@@ -215,7 +214,7 @@ export async function durableCachePut(record: DocumentDurableRecord): Promise<vo
       dir,
       artifactFileName(record.scope, record.kind, record.id, record.version),
     )
-    file.write(new Uint8Array(await record.blob.arrayBuffer()))
+    file.write(record.bytes)
     await withIndex((entries) => {
       // Replace any same-key record (an exact-version re-store refreshes it).
       const next = entries.filter((e) => !sameKey(e.record, record))

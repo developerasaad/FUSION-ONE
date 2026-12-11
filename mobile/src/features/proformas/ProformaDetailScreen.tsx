@@ -318,7 +318,7 @@ export function ProformaDetailScreen() {
             title="Document"
             description={
               document != null
-                ? `Quotation PDF available (version ${document.version})`
+                ? `Quotation PDF available`
                 : unresolved
                   ? ''
                   : 'The quotation PDF is not currently renderable.'

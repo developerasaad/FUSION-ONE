@@ -46,9 +46,9 @@ export async function exportReport(
   id: ReportId,
   input: ReportExportInput,
 ): Promise<string | null> {
-  const { blob, filename } = await apiDownload(reportExportPath(id, input))
+  const { bytes, filename } = await apiDownload(reportExportPath(id, input))
   const resolved = filename ?? reportFallbackFilename(input, id)
-  const delivery = await writeDeliveryFile(blob, resolved)
+  const delivery = await writeDeliveryFile(bytes, resolved)
   const outcome = await saveFileViaSaf(delivery, resolved, XLSX_MIME)
   if (outcome === 'canceled') return null // the user closed the destination picker
   return resolved

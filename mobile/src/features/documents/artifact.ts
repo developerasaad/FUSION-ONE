@@ -90,10 +90,14 @@ export function invoicePdfFilename(billNumber: string): string {
 }
 
 export interface BuiltInvoiceArtifact {
-  blob: Blob
+  /** The exact artifact bytes (the pipeline's ONE binary representation —
+   *  see client.ts's DownloadedFile note). */
+  bytes: Uint8Array
   billNumber: string
   cached: boolean
-  /** The canonical document version the artifact was served under (when known). */
+  /** The canonical document version the artifact was ACTUALLY served under
+   *  (the server-issued identity of the response — the caller threads THIS,
+   *  never its requested version, as the in-hand artifact's identity). */
   version: string | null
 }
 
@@ -138,7 +142,7 @@ export function setDocumentArtifactScope(userId: string | null | undefined): voi
 // ── The bounded in-memory cache (exact-version entries + per-document newest) ─
 
 interface CachedArtifact {
-  blob: Blob
+  bytes: Uint8Array
   billNumber: string
   version: string
   /** The LRU clock — the bounded cache evicts the least-recently-served. */
@@ -263,14 +267,14 @@ async function acquireInvoiceArtifact(
     const memEntry = memoryCache.get(key)
     if (memEntry) {
       touchMemory(memEntry)
-      return { blob: memEntry.blob, billNumber: memEntry.billNumber, cached: true, version: memEntry.version }
+      return { bytes: memEntry.bytes, billNumber: memEntry.billNumber, cached: true, version: memEntry.version }
     }
     if (artifactScope) {
       const record = await durableCacheGet(artifactScope, invoiceType, invoiceId, version)
       if (record) {
         promoteToMemory(record)
         await durableCacheTouch(record)
-        return { blob: record.blob, billNumber: record.billNumber, cached: true, version: record.version }
+        return { bytes: record.bytes, billNumber: record.billNumber, cached: true, version: record.version }
       }
     }
   } else if (!force) {
@@ -283,7 +287,7 @@ async function acquireInvoiceArtifact(
       const fresh = await fetchAndStore(invoiceId, invoiceType, cached.version)
       if (fresh) return fresh
       // 304 Not Modified: the cached artifact IS the current document.
-      return { blob: cached.blob, billNumber: cached.billNumber, cached: true, version: cached.version }
+      return { bytes: cached.bytes, billNumber: cached.billNumber, cached: true, version: cached.version }
     }
   }
 
@@ -306,13 +310,13 @@ async function acquireInvoiceArtifact(
 async function newestCachedArtifact(
   invoiceType: InvoiceType,
   invoiceId: string,
-): Promise<{ blob: Blob; billNumber: string; version: string } | null> {
+): Promise<{ bytes: Uint8Array; billNumber: string; version: string } | null> {
   const memVersion = latestVersions.get(documentKey(invoiceType, invoiceId))
   if (memVersion) {
     const entry = memoryCache.get(versionedKey(invoiceType, invoiceId, memVersion))
     if (entry) {
       touchMemory(entry)
-      return { blob: entry.blob, billNumber: entry.billNumber, version: entry.version }
+      return { bytes: entry.bytes, billNumber: entry.billNumber, version: entry.version }
     }
   }
   if (!artifactScope) return null
@@ -320,7 +324,7 @@ async function newestCachedArtifact(
   if (!record) return null
   promoteToMemory(record)
   await durableCacheTouch(record)
-  return { blob: record.blob, billNumber: record.billNumber, version: record.version }
+  return { bytes: record.bytes, billNumber: record.billNumber, version: record.version }
 }
 
 /**
@@ -348,7 +352,7 @@ async function fetchAndStore(
   const version = result.version ?? revalidateVersion ?? ''
   const branded = !result.brandingDegraded && version !== ''
   if (branded) {
-    const entry: CachedArtifact = { blob: result.blob, billNumber, version, lastAccessedAt: Date.now() }
+    const entry: CachedArtifact = { bytes: result.bytes, billNumber, version, lastAccessedAt: Date.now() }
     memoryCache.set(versionedKey(invoiceType, invoiceId, version), entry)
     latestVersions.set(documentKey(invoiceType, invoiceId), version)
     evictToBound()
@@ -358,8 +362,8 @@ async function fetchAndStore(
         kind: invoiceType,
         id: invoiceId,
         version,
-        blob: result.blob,
-        byteSize: result.blob.size,
+        bytes: result.bytes,
+        byteSize: result.bytes.byteLength,
         cachedAt: Date.now(),
         lastAccessedAt: Date.now(),
         billNumber,
@@ -372,19 +376,19 @@ async function fetchAndStore(
         .catch(() => undefined) // the store is fail-open; persistence is best-effort
     }
   }
-  return { blob: result.blob, billNumber, cached: false, version: version || null }
+  return { bytes: result.bytes, billNumber, cached: false, version: version || null }
 }
 
 function promoteToMemory(record: {
   kind: string
   id: string
   version: string
-  blob: Blob
+  bytes: Uint8Array
   billNumber: string
 }): void {
   const kind = record.kind as InvoiceType
   memoryCache.set(versionedKey(kind, record.id, record.version), {
-    blob: record.blob,
+    bytes: record.bytes,
     billNumber: record.billNumber,
     version: record.version,
     lastAccessedAt: Date.now(),

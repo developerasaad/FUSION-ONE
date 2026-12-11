@@ -555,7 +555,7 @@ export function SaleDetailScreen() {
             title="Document"
             description={
               document != null
-                ? `Invoice PDF available (version ${document.version})`
+                ? `Invoice PDF available`
                 : unresolved
                   ? ''
                   : 'The invoice PDF is not currently renderable.'

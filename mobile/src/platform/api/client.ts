@@ -254,7 +254,15 @@ export async function apiUpload<T>(
 }
 
 export interface DownloadedFile {
-  blob: Blob
+  /** The exact response bytes. Uint8Array is the ONE binary representation
+   *  the whole mobile pipeline can rely on natively: RN's Blob implements
+   *  NO arrayBuffer()/text() (Blob.prototype has only slice/close — the
+   *  exact "undefined is not a function" of the previous device failures),
+   *  while Response.arrayBuffer() is supported on BOTH runtimes — the
+   *  browser natively, native Android through the verified chain
+   *  whatwg-fetch readBlobAsArrayBuffer -> RN FileReader.readAsArrayBuffer
+   *  -> the Android FileReaderModule's readAsDataURL base64 decode. */
+  bytes: Uint8Array
   /** Server-provided filename (Content-Disposition), null when absent. */
   filename: string | null
 }
@@ -309,7 +317,7 @@ export async function apiDownloadDocument(
     throw await toApiError(res)
   }
   return {
-    blob: await res.blob(),
+    bytes: new Uint8Array(await res.arrayBuffer()),
     filename: filenameFromDisposition(res.headers?.get?.('content-disposition') ?? null),
     version: res.headers?.get?.('x-document-version') ?? null,
     brandingDegraded: res.headers?.get?.('x-branding-degraded') === 'true',
@@ -337,7 +345,7 @@ export async function apiDownload(
     throw await toApiError(res)
   }
   return {
-    blob: await res.blob(),
+    bytes: new Uint8Array(await res.arrayBuffer()),
     filename: filenameFromDisposition(res.headers?.get?.('content-disposition') ?? null),
   }
 }

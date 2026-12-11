@@ -100,7 +100,7 @@ export function PartyDocumentsSection({ partyId }: PartyDocumentsSectionProps) {
   // ── The in-app preview (the decrypted stream through the platform pair).
   /** The document open in the in-app preview sheet. */
   const [previewTarget, setPreviewTarget] = useState<PartyDocument | null>(null)
-  const [previewBlob, setPreviewBlob] = useState<Blob | null>(null)
+  const [previewBytes, setPreviewBytes] = useState<Uint8Array | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [previewAttempt, setPreviewAttempt] = useState(0)
@@ -109,7 +109,7 @@ export function PartyDocumentsSection({ partyId }: PartyDocumentsSectionProps) {
   // for a document (the retry re-runs the same acquisition).
   useEffect(() => {
     if (previewTarget == null) {
-      setPreviewBlob(null)
+      setPreviewBytes(null)
       setPreviewError(null)
       setPreviewLoading(false)
       return
@@ -117,10 +117,10 @@ export function PartyDocumentsSection({ partyId }: PartyDocumentsSectionProps) {
     let alive = true
     setPreviewLoading(true)
     setPreviewError(null)
-    setPreviewBlob(null)
+    setPreviewBytes(null)
     fetchPartyDocumentPreview(partyId, previewTarget.id)
-      .then(({ blob }) => {
-        if (alive) setPreviewBlob(blob)
+      .then(({ bytes }) => {
+        if (alive) setPreviewBytes(bytes)
       })
       .catch((err: unknown) => {
         if (alive) {
@@ -409,7 +409,7 @@ export function PartyDocumentsSection({ partyId }: PartyDocumentsSectionProps) {
         visible={previewTarget != null}
         onClose={() => setPreviewTarget(null)}
         title={previewTarget?.file_name ?? 'Document'}
-        blob={previewBlob}
+        bytes={previewBytes}
         mime={previewTarget?.mime_type ?? 'application/pdf'}
         status={previewLoading ? 'loading' : previewError != null ? 'error' : 'ready'}
         error={previewError}

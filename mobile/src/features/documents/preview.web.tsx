@@ -41,8 +41,10 @@ export interface ArtifactPreviewSheetProps {
   onClose: () => void
   /** The artifact's display title (the canonical filename). */
   title: string
-  /** The acquired artifact (null while loading / on error). */
-  blob: Blob | null
+  /** The acquired artifact's exact bytes (null while loading / on error).
+   *  The web sheet constructs the browser Blob it embeds from these bytes
+   *  at its own platform boundary. */
+  bytes: Uint8Array | null
   /** The artifact's MIME type ('application/pdf' or an image type). */
   mime: string
   /** 'loading' while the artifact is being acquired. */
@@ -62,28 +64,18 @@ export interface ArtifactPreviewSheetProps {
  *  loading → ready transition (no layout shift when the embed mounts). */
 const EMBED_HEIGHT = 460
 
-export function ArtifactPreviewSheet({
-  visible,
-  onClose,
-  title,
-  blob,
-  mime,
-  status,
-  error,
-  stale = false,
-  onRetry,
-}: ArtifactPreviewSheetProps) {
-  const embedHostRef = useRef<ComponentRef<typeof View> | null>(null)
-
-  // The document viewer: create the artifact's blob URL and mount the
-  // platform embed under the host View — recreated when the artifact
-  // changes, removed + revoked on cleanup.
+/** The platform document embed: mounts the artifact's blob-URL viewer
+ * (an iframe for PDFs, an img for images) inside a host View whose OWN
+ * mount commit has attached its ref before the effect runs — the
+ * mount-timing contract the sheet-level effect could not guarantee. */
+function DocumentEmbed({ bytes, mime, title }: { bytes: Uint8Array; mime: string; title: string }) {
+  const hostRef = useRef<ComponentRef<typeof View> | null>(null)
   useEffect(() => {
-    if (!visible || status !== 'ready' || blob == null) return
-    const host = embedHostRef.current as unknown as HTMLDivElement | null
+    const host = hostRef.current as unknown as HTMLDivElement | null
     if (host == null) return
-
-    const url = URL.createObjectURL(blob)
+    // The browser's embed needs an object URL — the Blob is constructed at
+    // this platform boundary from the pipeline's byte-exact Uint8Array.
+    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }))
     let embed: HTMLIFrameElement | HTMLImageElement
     if (mime === 'application/pdf') {
       const frame = document.createElement('iframe')
@@ -107,7 +99,27 @@ export function ArtifactPreviewSheet({
       embed.remove()
       URL.revokeObjectURL(url)
     }
-  }, [visible, status, blob, mime, title])
+  }, [bytes, mime, title])
+  return <View ref={hostRef} style={styles.embedHost} />
+}
+
+export function ArtifactPreviewSheet({
+  visible,
+  onClose,
+  title,
+  bytes,
+  mime,
+  status,
+  error,
+  stale = false,
+  onRetry,
+}: ArtifactPreviewSheetProps) {
+  // The document viewer: the DocumentEmbed component below mounts the
+  // platform embed (the artifact's blob URL in an iframe / img) — its own
+  // effect runs on ITS mount commit, after its host ref has attached (the
+  // sheet's effect raced the Modal's child mount on the web target: the
+  // ref read at the sheet's effect time was still null and the embed never
+  // appeared).
 
   return (
     <ModalSheet visible={visible} onClose={onClose}>
@@ -115,7 +127,7 @@ export function ArtifactPreviewSheet({
         {title}
       </Text>
 
-      {stale && status === 'ready' && blob != null ? (
+      {stale && status === 'ready' && bytes != null ? (
         <Text accessibilityRole="alert" style={styles.staleNote}>
           The displayed document is not the latest version — the document actions stay unavailable until the current version loads.
         </Text>
@@ -133,16 +145,17 @@ export function ArtifactPreviewSheet({
               onPress={onRetry}
             />
           </View>
-        ) : status === 'loading' || blob == null ? (
+        ) : status === 'loading' || bytes == null ? (
           <View style={styles.messageBlock}>
             <Text accessibilityRole="progressbar" style={styles.messageBody}>
               Opening document…
             </Text>
           </View>
         ) : (
-          // The ref'd host — the platform embed mounts under this View on
-          // the web target (react-native-web renders it as the DOM node).
-          <View ref={embedHostRef} style={styles.embedHost} />
+          // The platform embed — the artifact's own blob-URL viewer (the
+          // Blob is constructed at this platform boundary from the
+          // pipeline's byte-exact Uint8Array).
+          <DocumentEmbed bytes={bytes} mime={mime} title={title} />
         )}
       </View>
 

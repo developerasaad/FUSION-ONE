@@ -68,8 +68,8 @@ export interface ArtifactPreviewSheetProps {
   onClose: () => void
   /** The artifact's display title (the canonical filename). */
   title: string
-  /** The acquired artifact — the exact bytes the renderer displays. */
-  blob: Blob | null
+  /** The acquired artifact's exact bytes — what the renderer displays. */
+  bytes: Uint8Array | null
   /** The artifact's MIME type ('application/pdf' or an image type). */
   mime: string
   /** 'loading' while the artifact is being acquired. */
@@ -91,7 +91,7 @@ export function ArtifactPreviewSheet({
   visible,
   onClose,
   title,
-  blob,
+  bytes,
   mime,
   status,
   error,
@@ -104,22 +104,29 @@ export function ArtifactPreviewSheet({
   const [page, setPage] = useState<{ current: number; total: number } | null>(null)
   const [transport, setTransport] = useState<TransportState>(null)
   const writeRunRef = useRef(0)
+  /** Bumped by the viewer's own Retry — a failed delivery write re-runs
+   *  even when the acquired bytes are identical (a cached artifact the
+   *  pipeline re-served unchanged would otherwise leave the viewer
+   *  permanently unable to retry). */
+  const [writeAttempt, setWriteAttempt] = useState(0)
 
   const isPdf = mime === 'application/pdf'
 
   // Write the EXACT acquired bytes into the delivery store once per
-  // (visible, blob) pair — the renderer and every transport consume this
-  // same file, so the displayed document and the saved/shared/printed
-  // document are byte-identical.
+  // (visible, bytes, attempt) — the renderer and every transport consume
+  // this same file, so the displayed document and the saved/shared/printed
+  // document are byte-identical. The Retry bumps `writeAttempt` so a
+  // write-side failure is always retryable (never a dead viewer).
   useEffect(() => {
-    if (!visible || blob == null) {
+    if (!visible || bytes == null) {
       setFileUri(null)
       setViewerError(null)
       setPage(null)
       return
     }
+    setViewerError(null)
     const runId = ++writeRunRef.current
-    writeDeliveryFile(blob, deliveryFilename(title, mime))
+    writeDeliveryFile(bytes, deliveryFilename(title, mime))
       .then((file) => {
         if (runId !== writeRunRef.current) return
         setFileUri(file.uri)
@@ -132,7 +139,7 @@ export function ArtifactPreviewSheet({
             : 'The document could not be opened.',
         )
       })
-  }, [visible, blob, title, mime])
+  }, [visible, bytes, title, mime, writeAttempt])
 
   // Reset the transport state when the surface closes.
   useEffect(() => {
@@ -143,7 +150,7 @@ export function ArtifactPreviewSheet({
     action: 'save' | 'share' | 'print',
     run: () => Promise<void>,
   ) => {
-    if (transport != null || blob == null) return
+    if (transport != null || bytes == null) return
     setTransport({ action, message: '' })
     try {
       await run()
@@ -158,16 +165,24 @@ export function ArtifactPreviewSheet({
   }
 
   const handleSave = () => {
-    if (blob == null) return
-    runTransport('save', () => saveInvoiceArtifactPdf(blob, deliveryFilename(title, mime)))
+    if (bytes == null) return
+    runTransport('save', () => saveInvoiceArtifactPdf(bytes, deliveryFilename(title, mime)))
   }
   const handleShare = () => {
-    if (blob == null) return
-    runTransport('share', () => shareInvoiceArtifactPdf(blob, deliveryFilename(title, mime)))
+    if (bytes == null) return
+    runTransport('share', () => shareInvoiceArtifactPdf(bytes, deliveryFilename(title, mime)))
   }
   const handlePrint = () => {
-    if (blob == null) return
-    runTransport('print', () => printInvoiceArtifactPdf(blob, deliveryFilename(title, mime)))
+    if (bytes == null) return
+    runTransport('print', () => printInvoiceArtifactPdf(bytes, deliveryFilename(title, mime)))
+  }
+
+  /** The viewer-side Retry: re-run BOTH the delivery write (bumping the
+   *  attempt) and the artifact acquisition — a failure on either side is
+   *  always retryable, never a permanently stuck error surface. */
+  const retryViewer = () => {
+    setWriteAttempt((a) => a + 1)
+    onRetry()
   }
 
   return (
@@ -210,14 +225,14 @@ export function ArtifactPreviewSheet({
               <FileText size={28} color={TEXT_DISABLED} />
               <Text style={styles.stateHeading}>The document could not be opened.</Text>
               <Text style={styles.stateBody}>{error}</Text>
-              <Button title="Retry" variant="outline" onPress={onRetry} />
+              <Button title="Retry" variant="outline" onPress={retryViewer} />
             </View>
           ) : viewerError != null ? (
             <View style={styles.stateCard}>
               <FileText size={28} color={TEXT_DISABLED} />
               <Text style={styles.stateHeading}>The document could not be rendered.</Text>
               <Text style={styles.stateBody}>{viewerError}</Text>
-              <Button title="Retry" variant="outline" onPress={onRetry} />
+              <Button title="Retry" variant="outline" onPress={retryViewer} />
             </View>
           ) : fileUri == null ? (
             <View style={styles.loadingCard}>
@@ -266,7 +281,7 @@ export function ArtifactPreviewSheet({
             as the latest version (§9.5) — the row is gated with the
             truthful note. */}
         <View style={[styles.actions, { paddingBottom: Math.max(insets.bottom, SPACE.xs) }]}>
-          {stale && blob != null ? (
+          {stale && bytes != null ? (
             <Text accessibilityRole="alert" style={styles.staleNote}>
               The displayed document is not the latest version — Save, Share and Print stay unavailable until the current version loads.
             </Text>
@@ -283,7 +298,7 @@ export function ArtifactPreviewSheet({
                 variant="outline"
                 onPress={handleSave}
                 loading={transport?.action === 'save' && !transport.message}
-                disabled={blob == null || stale || (transport != null && transport.action !== 'save')}
+                disabled={bytes == null || stale || (transport != null && transport.action !== 'save')}
                 fullWidth
                 accessibilityHint="Opens the Android save dialog for the document"
               />
@@ -294,7 +309,7 @@ export function ArtifactPreviewSheet({
                 variant="outline"
                 onPress={handleShare}
                 loading={transport?.action === 'share' && !transport.message}
-                disabled={blob == null || stale || (transport != null && transport.action !== 'share')}
+                disabled={bytes == null || stale || (transport != null && transport.action !== 'share')}
                 fullWidth
                 accessibilityHint="Opens the Android share panel with the document file"
               />
@@ -306,7 +321,7 @@ export function ArtifactPreviewSheet({
                   variant="outline"
                   onPress={handlePrint}
                   loading={transport?.action === 'print' && !transport.message}
-                  disabled={blob == null || stale || (transport != null && transport.action !== 'print')}
+                  disabled={bytes == null || stale || (transport != null && transport.action !== 'print')}
                   fullWidth
                   accessibilityHint="Opens the Android print interface for the PDF"
                 />

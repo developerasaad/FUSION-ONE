@@ -37,11 +37,13 @@ export async function downloadPartyDocumentFile(
   partyId: string,
   documentId: string,
 ): Promise<void> {
-  const { blob, filename } = await apiDownload(
+  const { bytes, filename } = await apiDownload(
     partyDocumentBytesPath(partyId, documentId, 'download'),
   )
   const resolved = filename ?? 'document'
-  const url = URL.createObjectURL(blob)
+  // The browser's download anchor needs a Blob — constructed at the
+  // platform boundary from the pipeline's byte-exact Uint8Array.
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart]))
   const a = document.createElement('a')
   a.href = url
   a.download = resolved

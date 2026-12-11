@@ -152,40 +152,40 @@ export function DocumentActionsSection({
     cause instanceof Error && cause.message ? cause.message : fallback
 
   const handleSave = useCallback(async () => {
-    if (!artifact.blob) return
+    if (!artifact.bytes) return
     setIsSaving(true)
     try {
-      await saveInvoiceArtifactPdf(artifact.blob, filename)
+      await saveInvoiceArtifactPdf(artifact.bytes, filename)
     } catch (cause) {
       alertDialog({ title: 'Save failed', message: messageOf(cause, 'The PDF could not be saved.') })
     } finally {
       setIsSaving(false)
     }
-  }, [artifact.blob, filename])
+  }, [artifact.bytes, filename])
 
   const handleShare = useCallback(async () => {
-    if (!artifact.blob) return
+    if (!artifact.bytes) return
     setIsSharing(true)
     try {
-      await shareInvoiceArtifactPdf(artifact.blob, filename)
+      await shareInvoiceArtifactPdf(artifact.bytes, filename)
     } catch (cause) {
       alertDialog({ title: 'Share failed', message: messageOf(cause, 'The PDF could not be shared.') })
     } finally {
       setIsSharing(false)
     }
-  }, [artifact.blob, filename])
+  }, [artifact.bytes, filename])
 
   const handlePrint = useCallback(async () => {
-    if (!artifact.blob) return
+    if (!artifact.bytes) return
     setIsPrinting(true)
     try {
-      await printInvoiceArtifactPdf(artifact.blob, filename)
+      await printInvoiceArtifactPdf(artifact.bytes, filename)
     } catch (cause) {
       alertDialog({ title: 'Print unavailable', message: messageOf(cause, 'The PDF could not be printed.') })
     } finally {
       setIsPrinting(false)
     }
-  }, [artifact.blob, filename])
+  }, [artifact.bytes, filename])
 
   const handleWhatsApp = useCallback(async () => {
     if (isWhatsAppSending) return
@@ -339,7 +339,7 @@ export function DocumentActionsSection({
         visible={isPreviewOpen}
         onClose={() => setIsPreviewOpen(false)}
         title={filename}
-        blob={artifact.blob}
+        bytes={artifact.bytes}
         mime="application/pdf"
         status={artifact.status}
         error={artifact.error}

@@ -16,9 +16,9 @@
  * store name is mobile-scoped ('fusionone-mobile-doc-cache') so it never
  * collides with the web application's store on the same origin.
  *
- * The native variant (durable-cache.ts) keeps the same interface with its
- * honest no-op — the app-private file store arrives with the native
- * file-adapter batch (expo-file-system).
+ * The native variant (durable-cache.ts) implements the same interface over
+ * the app-private file store (expo-file-system) — both tiers carry the
+ * pipeline's byte-exact Uint8Array artifacts.
  */
 import type { DocumentDurableRecord } from './durable-cache-types'
 

@@ -121,11 +121,11 @@ export async function archivePartyDocument(
 export async function fetchPartyDocumentPreview(
   partyId: string,
   documentId: string,
-): Promise<{ blob: Blob; fileName: string }> {
-  const { blob, filename } = await apiDownload(
+): Promise<{ bytes: Uint8Array; fileName: string }> {
+  const { bytes, filename } = await apiDownload(
     partyDocumentBytesPath(partyId, documentId, 'preview'),
   )
-  return { blob, fileName: filename ?? 'document' }
+  return { bytes, fileName: filename ?? 'document' }
 }
 
 // ── TanStack Query layer ───────────────────────────────────────────────────

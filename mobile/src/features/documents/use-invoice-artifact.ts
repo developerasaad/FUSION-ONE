@@ -37,8 +37,9 @@ import { buildInvoiceArtifact, type InvoiceType } from './artifact'
 export type InvoiceArtifactStatus = 'loading' | 'ready' | 'error'
 
 export interface InvoiceArtifactState {
-  /** The current artifact (the previous one stays in place during a refresh). */
-  blob: Blob | null
+  /** The current artifact's exact bytes (the previous one stays in place
+   *  during a refresh). */
+  bytes: Uint8Array | null
   /** The canonical bill number of the artifact (the Save/Share filename base). */
   billNumber: string | null
   /** Surface-level status: 'loading' until the first artifact is ready. */
@@ -76,13 +77,15 @@ export function useInvoiceArtifact(
    *  genuinely cannot consume one). */
   enabled = true,
 ): InvoiceArtifactState {
-  const [blob, setBlob] = useState<Blob | null>(null)
+  const [bytes, setBytes] = useState<Uint8Array | null>(null)
   const [billNumber, setBillNumber] = useState<string | null>(null)
   const [status, setStatus] = useState<InvoiceArtifactStatus>('loading')
   const [error, setError] = useState<string | null>(null)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  /** The authoritative version the IN-HAND blob was acquired for — the
+  /** The version the IN-HAND artifact was ACTUALLY acquired for (the
+   *  acquisition's returned identity — the server-issued version of the
+   *  bytes in hand, never merely the version the caller requested) — the
    *  staleness identity (§9.5): an artifact of a superseded version stays
    *  visible but never exportable as the current document. */
   const [blobVersion, setBlobVersion] = useState<string | null>(null)
@@ -119,12 +122,17 @@ export function useInvoiceArtifact(
     }
 
     buildInvoiceArtifact(invoiceId, invoiceType, { force, version: version ?? null })
-      .then(({ blob: next, billNumber: nextBillNumber }) => {
+      .then(({ bytes: next, billNumber: nextBillNumber, version: acquiredVersion }) => {
         if (runId !== runIdRef.current) return // superseded by a newer run
         hasArtifactRef.current = true
-        setBlob(next)
+        setBytes(next)
         setBillNumber(nextBillNumber)
-        setBlobVersion(version ?? null)
+        // The identity the acquisition actually RETURNED (the server-issued
+        // version of the bytes now in hand) — never the requested version:
+        // a revalidation answer or a fallback serving must be tracked by
+        // what it truly is, or a stale/different document would export as
+        // the current one.
+        setBlobVersion(acquiredVersion ?? null)
         setStatus('ready')
         setError(null)
       })
@@ -158,7 +166,7 @@ export function useInvoiceArtifact(
   }, [])
 
   return {
-    blob,
+    bytes,
     billNumber,
     status,
     error,
@@ -167,7 +175,7 @@ export function useInvoiceArtifact(
     // version the detail currently reports (an artifact of a superseded
     // version — or while a newer version's acquisition is still in
     // flight — is visible but never exportable as the current document).
-    isReady: status === 'ready' && blob != null && blobVersion === (version ?? null),
+    isReady: status === 'ready' && bytes != null && blobVersion === (version ?? null),
     refresh,
   }
 }

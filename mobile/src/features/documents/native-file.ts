@@ -11,11 +11,24 @@
  * The delivery CONTRACT (the native document batch's core discipline):
  * every byte that leaves the application for the platform — Save As,
  * Share, Print, the PDF renderer — is written ONCE from the EXACT
- * acquired artifact blob into the app-private delivery store, and every
- * transport consumes that same file. No base64 round-trips in the
- * acquisition path (the durable cache stores files; `File.write` takes
- * raw bytes), no repeated full-file copies per action beyond the single
- * per-press delivery write, and no public document URLs.
+ * acquired artifact bytes into the app-private delivery store, and every
+ * transport consumes that same file. The pipeline's binary representation
+ * is Uint8Array end to end (the correction at the shared boundary): RN's
+ * Blob implements NO arrayBuffer() — the exact native failure this file's
+ * previous writeDeliveryFile(blob) hit — so the delivery write takes the
+ * bytes directly through expo-file-system's verified File.write(
+ * string | Uint8Array | ArrayBuffer) contract.
+ *
+ * DELIVERY-FILE IDENTITY (the lifetime contract): every write creates its
+ * OWN uniquely-scoped copy in the app-private store — a per-invocation
+ * run directory holding the canonical filename. Identical filenames,
+ * changed documents, concurrent operations (the viewer's file beside an
+ * in-flight Save/Share/Print) and asynchronous responses can therefore
+ * NEVER overwrite a file another operation is still consuming. A best-
+ * effort sweep removes run directories older than the sweep horizon
+ * (bounded storage; the app-private sandbox confines anything the sweep
+ * misses) and the whole store clears at scope transitions (sign-out,
+ * account switch — clearDeliveryFiles).
  *
  * The modules (the dependency set this batch installs):
  *   - expo-file-system (the new File/Directory/Paths API): the
@@ -37,10 +50,14 @@ import { StorageAccessFramework } from 'expo-file-system/legacy'
 import { shareAsync } from 'expo-sharing'
 import { printAsync } from 'expo-print'
 
-/** The app-private delivery directory (the artifact hand-off store the
+/** The app-private delivery root (the artifact hand-off store the
  *  transports consume). Created idempotently; app-private by platform
  *  construction — never a public location. */
 const DELIVERY_DIR_NAME = 'fusion-document-delivery'
+/** Run directories older than this horizon are swept on the next write
+ *  (bounded storage; best-effort — the app-private sandbox confines what
+ *  a missed sweep leaves behind, and clearDeliveryFiles clears all). */
+const RUN_SWEEP_HORIZON_MS = 60 * 60 * 1000
 
 /** A name safe for a single path segment (SAF/FS-agnostic). */
 function sanitizeSegment(name: string): string {
@@ -48,8 +65,8 @@ function sanitizeSegment(name: string): string {
   return cleaned.length > 0 ? cleaned.slice(0, 96) : 'document'
 }
 
-/** The delivery directory (created on first use, fail-open). */
-function deliveryDir(): Directory {
+/** The delivery root (created on first use, fail-open). */
+function deliveryRoot(): Directory {
   const dir = new Directory(Paths.cache, DELIVERY_DIR_NAME)
   if (!dir.exists) {
     try {
@@ -62,17 +79,47 @@ function deliveryDir(): Directory {
   return dir
 }
 
+/** Best-effort sweep of run directories older than the horizon — bounded
+ *  storage for the uniquely-scoped delivery copies. A run directory's OWN
+ *  name carries its creation timestamp (`<epoch>-<counter>`), so the sweep
+ *  needs no filesystem metadata at all. */
+function sweepStaleRuns(root: Directory): void {
+  try {
+    const cutoff = Date.now() - RUN_SWEEP_HORIZON_MS
+    for (const entry of root.list()) {
+      if (!(entry instanceof Directory)) continue
+      const runStamp = Number(entry.name.split('-')[0])
+      if (!Number.isFinite(runStamp) || runStamp >= cutoff) continue
+      try {
+        entry.delete()
+      } catch {
+        // Best-effort hygiene only.
+      }
+    }
+  } catch {
+    // Best-effort hygiene only.
+  }
+}
+
+let deliveryRunCounter = 0
+
 /**
  * Write the EXACT artifact bytes into the app-private delivery store and
- * return the file every transport consumes. One write per invocation —
- * the bytes are always the acquired ones (never a stale same-sized file:
- * an identical name is overwritten with the current bytes; correctness
- * of the delivered document is worth the sub-millisecond rewrite).
+ * return the file every transport consumes — ONE uniquely-scoped copy per
+ * invocation (its own run directory holding the canonical filename):
+ * identical filenames, changed documents, concurrent operations and
+ * asynchronous responses can never overwrite a file another operation is
+ * still consuming. The bytes are written directly through File.write's
+ * Uint8Array contract — byte-exact, no Blob conversion on native.
  */
-export async function writeDeliveryFile(blob: Blob, filename: string): Promise<File> {
-  const file = new File(deliveryDir(), sanitizeSegment(filename))
-  const bytes = new Uint8Array(await blob.arrayBuffer())
+export async function writeDeliveryFile(bytes: Uint8Array, filename: string): Promise<File> {
+  const root = deliveryRoot()
+  const runId = `${Date.now()}-${++deliveryRunCounter}`
+  const runDir = new Directory(root, runId)
+  runDir.create()
+  const file = new File(runDir, sanitizeSegment(filename))
   file.write(bytes)
+  sweepStaleRuns(root)
   return file
 }
 

@@ -53,22 +53,22 @@ const PDF_MIME = 'application/pdf'
 /** Save the artifact: the Android Save-As flow (destination selection +
  *  canonical filename + the exact bytes). Cancellation is a normal
  *  outcome — it resolves without reporting an error. */
-export async function saveInvoiceArtifactPdf(blob: Blob, filename: string): Promise<void> {
-  const delivery = await writeDeliveryFile(blob, filename)
+export async function saveInvoiceArtifactPdf(bytes: Uint8Array, filename: string): Promise<void> {
+  const delivery = await writeDeliveryFile(bytes, filename)
   const outcome = await saveFileViaSaf(delivery, filename, PDF_MIME)
   if (outcome === 'canceled') return // the user closed the destination picker
 }
 
 /** Share the artifact through the Android system share panel, with the
  *  PDF FILE attached. */
-export async function shareInvoiceArtifactPdf(blob: Blob, filename: string): Promise<void> {
-  const delivery = await writeDeliveryFile(blob, filename)
+export async function shareInvoiceArtifactPdf(bytes: Uint8Array, filename: string): Promise<void> {
+  const delivery = await writeDeliveryFile(bytes, filename)
   await shareFile(delivery, PDF_MIME)
 }
 
 /** Print the artifact through the Android print interface over the
  *  existing PDF. */
-export async function printInvoiceArtifactPdf(blob: Blob, filename: string): Promise<void> {
-  const delivery = await writeDeliveryFile(blob, filename)
+export async function printInvoiceArtifactPdf(bytes: Uint8Array, filename: string): Promise<void> {
+  const delivery = await writeDeliveryFile(bytes, filename)
   await printPdfFile(delivery)
 }

@@ -26,8 +26,9 @@ export interface DocumentDurableRecord {
   id: string
   /** The backend-issued canonical document version this blob was rendered under. */
   version: string
-  /** The rendered PDF bytes. */
-  blob: Blob
+  /** The rendered PDF bytes (the ONE binary representation the mobile
+   *  pipeline relies on natively — see client.ts's DownloadedFile note). */
+  bytes: Uint8Array
   /** The blob's byte size (denormalized for bound checks without reading the blob). */
   byteSize: number
   /** When this artifact was first cached (epoch ms). */

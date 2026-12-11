@@ -57,8 +57,8 @@ function triggerDownload(blob: Blob, filename: string): void {
 }
 
 /** Save the artifact — a real browser download. */
-export async function saveInvoiceArtifactPdf(blob: Blob, filename: string): Promise<void> {
-  triggerDownload(blob, filename)
+export async function saveInvoiceArtifactPdf(bytes: Uint8Array, filename: string): Promise<void> {
+  triggerDownload(new Blob([bytes as BlobPart], { type: 'application/pdf' }), filename)
 }
 
 // ── Share (the Web Share API with files; fallback: the download) ─────────────
@@ -91,7 +91,8 @@ function isAbortError(cause: unknown): boolean {
  * user honestly). The user dismissing the platform dialog is a normal
  * outcome (AbortError) and resolves silently.
  */
-export async function shareInvoiceArtifactPdf(blob: Blob, filename: string): Promise<void> {
+export async function shareInvoiceArtifactPdf(bytes: Uint8Array, filename: string): Promise<void> {
+  const blob = new Blob([bytes as BlobPart], { type: 'application/pdf' })
   if (!isNativeFileShareSupported()) {
     // The honest fallback: the platform cannot hand a file to its share
     // sheet — deliver the download instead.
@@ -99,7 +100,7 @@ export async function shareInvoiceArtifactPdf(blob: Blob, filename: string): Pro
     return
   }
 
-  const file = new File([blob], filename, { type: 'application/pdf' })
+  const file = new File([bytes as BlobPart], filename, { type: 'application/pdf' })
   // Precise verdict for the actual file on this platform.
   if (!navigator.canShare({ files: [file] })) {
     triggerDownload(blob, filename)
@@ -136,9 +137,9 @@ const PRINT_FRAME_SETTLE_MS = 700
  * be a fake print). Engines whose viewer does not expose frame printing
  * reject honestly with the Save-PDF guidance.
  */
-export async function printInvoiceArtifactPdf(blob: Blob, filename: string): Promise<void> {
+export async function printInvoiceArtifactPdf(bytes: Uint8Array, filename: string): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    const url = URL.createObjectURL(blob)
+    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
     const frame = document.createElement('iframe')
     let settled = false
     const cleanup = () => {

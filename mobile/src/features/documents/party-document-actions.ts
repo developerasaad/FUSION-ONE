@@ -46,7 +46,7 @@ export async function downloadPartyDocumentFile(
   partyId: string,
   documentId: string,
 ): Promise<void> {
-  const { blob, filename } = await apiDownload(
+  const { bytes, filename } = await apiDownload(
     partyDocumentBytesPath(partyId, documentId, 'download'),
   )
   const resolved = filename ?? 'document'
@@ -60,7 +60,7 @@ export async function downloadPartyDocumentFile(
           : resolved.toLowerCase().endsWith('.webp')
             ? 'image/webp'
             : FALLBACK_MIME
-  const delivery = await writeDeliveryFile(blob, resolved)
+  const delivery = await writeDeliveryFile(bytes, resolved)
   const outcome = await saveFileViaSaf(delivery, resolved, mimeType)
   if (outcome === 'canceled') return // the user closed the destination picker
 }
