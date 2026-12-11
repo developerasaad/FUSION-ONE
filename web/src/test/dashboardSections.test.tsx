@@ -311,9 +311,11 @@ describe('DashboardPage — rendering contract', () => {
     // amounts (the period selector + the Payment Overview context row
     // carry it — 2 occurrences, the selector's tab and the context row).
     expect(screen.getAllByText('Financial Year').length).toBe(2)
-    // …and the position cards state their CONCISE cross-FY basis (the
-    // verbose repetition became "All FYs" — the corrected design).
-    expect(screen.getAllByText('All FYs · Outstanding now').length).toBe(2)
+    // …and the position cards carry NO normal-operation caption at all
+    // (the redundant "All FYs · Outstanding now" line was removed with
+    // its layout footprint — the historical closing disclosures still
+    // render when a closed year is browsed).
+    expect(screen.queryByText('All FYs · Outstanding now')).toBeNull()
     // §7.1: the phone-count rows are REMOVED — device counts live in the
     // registers and analytics, never on the dashboard cards.
     expect(screen.queryByText('Phones sold')).toBeNull()
@@ -324,11 +326,12 @@ describe('DashboardPage — rendering contract', () => {
     expect(screen.getAllByText('Today').length).toBe(2)
     // Amounts render from the fixtures.
     expect(screen.getByText('1,234')).toBeTruthy()
-    // The outstanding-document labels are meaningful (never bare
-    // "Documents"); the partially-paid inclusion explanation is
-    // accessible contextual help (title/aria), not a printed footnote.
-    expect(screen.getByText('Outstanding invoices')).toBeTruthy()
-    expect(screen.getByText('Outstanding bills')).toBeTruthy()
+    // The outstanding-document labels are the concise "Invoices" /
+    // "Bills" within their established context; the partially-paid
+    // inclusion explanation is accessible contextual help (title/aria),
+    // not a printed footnote.
+    expect(screen.getByText('Invoices')).toBeTruthy()
+    expect(screen.getByText('Bills')).toBeTruthy()
     expect(screen.queryByText('Includes partially paid documents')).toBeNull()
   })
 
@@ -425,7 +428,7 @@ describe('DashboardPage — failure states (never zero financial data)', () => {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0)
     }
     expect(screen.getAllByText('Today').length).toBe(2)
-    expect(screen.getByText('Outstanding invoices')).toBeTruthy()
+    expect(screen.getByText('Invoices')).toBeTruthy()
     // DASH-02: a failed first request never renders as zero financial
     // data — no money values render at all (unavailable placeholders,
     // not fabricated ₹0 figures).

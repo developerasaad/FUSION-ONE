@@ -67,10 +67,10 @@ function MetricCard({
   icon: React.ElementType
   iconBg: string
   primary: number | null
-  /** The concise context caption (the position cards keep one; the
-   *  activity cards omit it — the period selector already establishes
-   *  their period, §9.1). */
-  caption?: string
+  /** The HISTORICAL CLOSING disclosure only (see positionCaption): null in
+   *  normal operation renders no caption node and no reserved region (the
+   *  activity cards pass none). */
+  caption?: string | null
   secondary?: React.ReactNode
   pending: boolean
 }) {
@@ -99,7 +99,7 @@ function MetricCard({
         ) : (
           <Amount value={primary} size="lg" />
         )}
-        {caption ? (
+        {caption != null ? (
           <span className="text-[11px] text-slate-500 font-medium">{caption}</span>
         ) : null}
       </div>
@@ -161,11 +161,17 @@ function ActivitySecondary({
   )
 }
 
-/** The position-basis caption of the Receivables / Payables cards. */
-function positionCaption(position: DashboardPosition, fyEnd: string | undefined): string {
+/** The position-basis disclosure of the Receivables / Payables cards —
+ * ONLY the essential historical-closing semantics render (the distinctions
+ * that genuinely change what the figure MEANS). Normal operation (basis
+ * 'current') prints NO caption at all: the card's own context already
+ * states the subject and a permanent "All FYs · Outstanding now" line
+ * adds only layout footprint — no caption node and no reserved region
+ * exist in the normal case. */
+function positionCaption(position: DashboardPosition, fyEnd: string | undefined): string | null {
   switch (position.basis) {
     case 'current':
-      return 'All FYs · Outstanding now'
+      return null
     case 'closing':
       return `Closing position${fyEnd ? ` · ${fyEnd}` : ''}`
     case 'synthesized':
@@ -354,7 +360,7 @@ export function SummaryCards({
           label="Receivables"
           icon={ArrowDownToLine}
           iconBg="bg-emerald-50 text-emerald-500"
-          documentsLabel="Outstanding invoices"
+          documentsLabel="Invoices"
           position={receivables}
           fyEnd={fyEnd ?? retainedFyEnd}
           pending={positionPending}
@@ -363,7 +369,7 @@ export function SummaryCards({
           label="Payables"
           icon={ArrowUpFromLine}
           iconBg="bg-rose-50 text-rose-500"
-          documentsLabel="Outstanding bills"
+          documentsLabel="Bills"
           position={payables}
           fyEnd={fyEnd ?? retainedFyEnd}
           pending={positionPending}
