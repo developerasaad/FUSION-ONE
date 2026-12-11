@@ -15,18 +15,40 @@
  *
  * Platform honesty (the capability pair pattern the party-documents
  * upload adapter established):
- *   - WEB (the Expo web verification target): all four document actions are
- *     REAL — preview embeds the artifact (preview.web.tsx), save is a
- *     browser download, share is the Web Share API with files (download
- *     fallback), print is the artifact-frame print (actions.web.ts).
- *   - NATIVE: NO delivery module is in this build's dependency set (the
- *     PDF renderer + file/share/print modules are the next-build
- *     requirement), so the four document actions render as the honest
- *     capability note — never fake buttons.
+ *   - NATIVE: all four document actions are REAL (the native document
+ *     batch) — preview is the pdfium full-screen viewer, save is the
+ *     Android Storage Access Framework Save-As flow, share is the system
+ *     share panel with the PDF file, print is printAsync over the existing
+ *     file (actions.ts / native-file.ts).
+ *   - WEB (the Expo web verification target): all four are real through the
+ *     .web variants (the embedded viewer, the browser download, the Web
+ *     Share API, the artifact-frame print).
  *   - WhatsApp send is REAL on BOTH targets: it is the backend-owned
  *     messaging action (a durable 202 job the existing messaging surface
  *     observes to its truthful terminal outcome — data, message, PDF and
  *     transport are all server-side), and never a client artifact handoff.
+ *
+ * PERMANENT STRUCTURE (§9.2): the action section NEVER unmounts while the
+ * document metadata resolves — the old `if (!renderable) return null`
+ * removed the entire surface until renderability was established, which
+ * violated the permanent-interface rule. The predefined actions stay
+ * structurally present from the first frame; execution is disabled until
+ * the operation is valid and the artifact in hand is the current version:
+ *   - detail unresolved (version undefined) → the actions render disabled
+ *     in their pending allocation (Preview carries the acquisition
+ *     spinner); WhatsApp stays disabled (no execution on unresolved
+ *     eligibility);
+ *   - confirmed non-renderable (version null) → the actions stay
+ *     disabled; the parent heading already states the renderability truth;
+ *   - renderable + artifact ready → enabled; the artifact-staleness rule
+ *     (§9.5) keeps an artifact of a superseded version visible but NOT
+ *     exportable.
+ *
+ * FAILED REFRESHES ARE COMMUNICATED TRUTHFULLY (§9.5): the acquisition
+ * error renders whenever the pipeline last failed — a failed refresh of
+ * the SAME version keeps the in-hand artifact usable (stated so); a failed
+ * refresh of a NEWER version leaves the old artifact visible but not
+ * exportable (stated so, with its own Retry).
  */
 import { useCallback, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
@@ -118,6 +140,12 @@ export function DocumentActionsSection({
   const [isSharing, setIsSharing] = useState(false)
   const [isPrinting, setIsPrinting] = useState(false)
 
+  // §9.2: the detail's resolve state distinguishes the pending metadata
+  // (version undefined — the detail response is still in flight) from the
+  // confirmed non-renderable document (version null / renderable false).
+  const detailUnresolved = version === undefined
+  const whatsappDisabled = detailUnresolved || !renderable
+
   const filename = invoicePdfFilename(artifact.billNumber ?? billNumber ?? `${invoiceType}-invoice`)
 
   const messageOf = (cause: unknown, fallback: string) =>
@@ -184,12 +212,14 @@ export function DocumentActionsSection({
     }
   }, [invoiceId, invoiceType, noun, isWhatsAppSending, whatsappSend])
 
-  // Nothing renderable, nothing to act on — the section's parent heading
-  // already states the renderability truth.
-  if (!renderable) return null
-
   const acquiring = artifact.status === 'loading'
-  const artifactError = artifact.status === 'error' ? artifact.error : null
+  // §9.5: the acquisition error renders for BOTH first-load failures and
+  // failed refreshes — a refresh failure is communicated truthfully,
+  // never swallowed behind status 'ready'.
+  const artifactError = artifact.error
+  // Whether the artifact in hand is still the CURRENT version's (a
+  // superseded artifact stays visible but not exportable).
+  const artifactIsCurrent = artifact.isReady
 
   return (
     <View style={styles.section}>
@@ -268,30 +298,43 @@ export function DocumentActionsSection({
         </View>
       </View>
 
-      {/* The acquisition failure of the pipeline (first-load errors — the
-          server's own message; the retry re-runs the pipeline). */}
+      {/* The acquisition failure of the pipeline (§9.5 — rendered for
+          first-load failures AND failed refreshes alike): the server's own
+          message with the truthful context line (same-version: the in-hand
+          artifact stays usable; superseded version: it is no longer
+          exportable) and the retry that re-runs the pipeline. */}
       {artifactError != null ? (
         <View style={styles.errorBlock}>
           <Text accessibilityRole="alert" style={styles.errorText}>
             {artifactError}
+          </Text>
+          <Text style={styles.errorContext}>
+            {artifactIsCurrent
+              ? 'The document update failed — the version in hand remains available.'
+              : 'The latest document version could not be loaded.'}
           </Text>
           <Button title="Retry" variant="outline" onPress={artifact.refresh} />
         </View>
       ) : null}
 
       {/* The backend-owned WhatsApp send — real on BOTH targets; the
-          messaging pipeline owns data, message, PDF and transport. */}
+          messaging pipeline owns data, message, PDF and transport. Disabled
+          while the document metadata is unresolved or the document is
+          confirmed non-renderable (§9.2 — no execution before eligibility). */}
       <Button
         title={isWhatsAppSending ? 'Sending…' : 'Send on WhatsApp'}
         variant="outline"
         icon={MessageCircle}
         onPress={() => void handleWhatsApp()}
         loading={isWhatsAppSending}
+        disabled={whatsappDisabled}
         accessibilityHint="Queues the backend-owned WhatsApp delivery of the PDF"
       />
 
       {/* The preview surface — the same acquired artifact, embedded as a
-          document viewer (web) / the honest capability notice (native). */}
+          document viewer. A superseded-version artifact (§9.5) stays
+          viewable but its transport row is gated (stale) — it is never
+          exported as the latest version. */}
       <ArtifactPreviewSheet
         visible={isPreviewOpen}
         onClose={() => setIsPreviewOpen(false)}
@@ -300,6 +343,7 @@ export function DocumentActionsSection({
         mime="application/pdf"
         status={artifact.status}
         error={artifact.error}
+        stale={!artifactIsCurrent}
         onRetry={artifact.refresh}
       />
     </View>
@@ -336,6 +380,11 @@ const styles = StyleSheet.create({
   errorText: {
     fontSize: FONT.caption,
     color: DANGER,
+    textAlign: 'center',
+  },
+  errorContext: {
+    fontSize: FONT.caption,
+    color: TEXT_DISABLED,
     textAlign: 'center',
   },
 })

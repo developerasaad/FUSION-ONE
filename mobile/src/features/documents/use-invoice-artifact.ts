@@ -18,12 +18,17 @@
  *   3. regenerate when the AUTHORITATIVE document version changes (the
  *      detail response's `document.version`) or on manual refresh, while
  *      KEEPING the current document in hand until the refreshed one is
- *      ready (no blank states, no second fetch for the actions).
+ *      ready (no blank states, no second fetch for the actions),
+ *   4. expose whether the artifact IN HAND is the one the CURRENT version
+ *      refers to (`isReady`) — an outdated artifact is never silently
+ *      exportable as the latest version (§9.5: a refresh for a NEWER
+ *      version that fails leaves the old artifact visible but NOT ready;
+ *      a failed refresh of the SAME version keeps the in-hand artifact
+ *      usable with the failure communicated truthfully).
  *
  * `enabled` gates acquisition on the surface's real need: a target whose
- * platform offers NO artifact-consuming capability (the native build this
- * batch — no preview/save/share/print) never downloads bytes it cannot
- * use; the backend-owned WhatsApp send needs no client artifact.
+ * platform offers no artifact-consuming capability never downloads bytes
+ * it cannot use; the backend-owned WhatsApp send needs no client artifact.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 
@@ -38,11 +43,15 @@ export interface InvoiceArtifactState {
   billNumber: string | null
   /** Surface-level status: 'loading' until the first artifact is ready. */
   status: InvoiceArtifactStatus
-  /** Last failure message (background refresh failures keep status 'ready'). */
+  /** Last failure message — set for BOTH first-load failures and failed
+   *  refreshes (background refresh failures keep status 'ready'; the
+   *  failure is communicated truthfully, never swallowed). */
   error: string | null
   /** True while re-acquiring with an artifact already in hand. */
   isRefreshing: boolean
-  /** Whether the CURRENT artifact is in hand (gates the activation-bound actions). */
+  /** Whether the artifact IN HAND is the CURRENT document version's
+   *  artifact (gates the activation-bound export actions — an outdated
+   *  artifact is never silently exported as the latest version). */
   isReady: boolean
   /** Re-acquire through the pipeline (manual refresh / retry). */
   refresh: () => void
@@ -62,7 +71,9 @@ export function useInvoiceArtifact(
    */
   version: string | null | undefined,
   /** Whether this surface can consume an artifact at all (the platform
-   *  capability gate — false on the native build this batch). */
+   *  capability gate — the native transports are real this build, so this
+   *  stays true in practice; it exists for any target whose platform
+   *  genuinely cannot consume one). */
   enabled = true,
 ): InvoiceArtifactState {
   const [blob, setBlob] = useState<Blob | null>(null)
@@ -71,6 +82,10 @@ export function useInvoiceArtifact(
   const [error, setError] = useState<string | null>(null)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  /** The authoritative version the IN-HAND blob was acquired for — the
+   *  staleness identity (§9.5): an artifact of a superseded version stays
+   *  visible but never exportable as the current document. */
+  const [blobVersion, setBlobVersion] = useState<string | null>(null)
 
   const runIdRef = useRef(0)
   const hasArtifactRef = useRef(false)
@@ -109,6 +124,7 @@ export function useInvoiceArtifact(
         hasArtifactRef.current = true
         setBlob(next)
         setBillNumber(nextBillNumber)
+        setBlobVersion(version ?? null)
         setStatus('ready')
         setError(null)
       })
@@ -118,13 +134,13 @@ export function useInvoiceArtifact(
           cause instanceof Error && cause.message
             ? cause.message
             : 'Unable to load the document.'
-        if (hasArtifactRef.current) {
-          // Background refresh failed — keep the current artifact in hand;
-          // the surface surfaces the failure.
-          setError(message)
-        } else {
+        // The failure is communicated truthfully in BOTH cases: a first-load
+        // failure enters the error state; a refresh failure keeps the
+        // in-hand artifact visible (same-version: still usable — a
+        // superseded version: visible but no longer exportable).
+        setError(message)
+        if (!hasArtifactRef.current) {
           setStatus('error')
-          setError(message)
         }
       })
       .finally(() => {
@@ -147,7 +163,11 @@ export function useInvoiceArtifact(
     status,
     error,
     isRefreshing,
-    isReady: status === 'ready' && blob != null,
+    // The in-hand artifact is READY only when it was acquired for the
+    // version the detail currently reports (an artifact of a superseded
+    // version — or while a newer version's acquisition is still in
+    // flight — is visible but never exportable as the current document).
+    isReady: status === 'ready' && blob != null && blobVersion === (version ?? null),
     refresh,
   }
 }

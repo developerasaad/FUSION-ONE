@@ -49,6 +49,10 @@ export interface ArtifactPreviewSheetProps {
   status: 'loading' | 'ready' | 'error'
   /** The acquisition failure message (rendered when status is 'error'). */
   error: string | null
+  /** True when the artifact in hand is NOT the current document version
+   *  (§9.5) — stated truthfully above the viewer (the web sheet carries
+   *  no transport row; the section's actions are the export gates). */
+  stale?: boolean
   /** Re-acquire through the pipeline (the Retry affordance). */
   onRetry: () => void
 }
@@ -66,6 +70,7 @@ export function ArtifactPreviewSheet({
   mime,
   status,
   error,
+  stale = false,
   onRetry,
 }: ArtifactPreviewSheetProps) {
   const embedHostRef = useRef<ComponentRef<typeof View> | null>(null)
@@ -109,6 +114,12 @@ export function ArtifactPreviewSheet({
       <Text accessibilityRole="header" style={styles.title} numberOfLines={1}>
         {title}
       </Text>
+
+      {stale && status === 'ready' && blob != null ? (
+        <Text accessibilityRole="alert" style={styles.staleNote}>
+          The displayed document is not the latest version — the document actions stay unavailable until the current version loads.
+        </Text>
+      ) : null}
 
       <View style={styles.embedViewport}>
         {status === 'error' ? (
@@ -171,6 +182,11 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   messageBody: {
+    fontSize: FONT.caption,
+    color: TEXT_SECONDARY,
+    textAlign: 'center',
+  },
+  staleNote: {
     fontSize: FONT.caption,
     color: TEXT_SECONDARY,
     textAlign: 'center',

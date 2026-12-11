@@ -77,6 +77,10 @@ export interface ArtifactPreviewSheetProps {
   status: 'loading' | 'ready' | 'error'
   /** The acquisition failure message (rendered when status is 'error'). */
   error: string | null
+  /** True when the artifact in hand is NOT the current document version
+   *  (§9.5 — a superseded artifact stays VIEWABLE, but its transport row
+   *  is gated: it is never exported as the latest version). */
+  stale?: boolean
   /** Re-acquire through the pipeline (the Retry affordance). */
   onRetry: () => void
 }
@@ -92,6 +96,7 @@ export function ArtifactPreviewSheet({
   mime,
   status,
   error,
+  stale = false,
   onRetry,
 }: ArtifactPreviewSheetProps) {
   const insets = useSafeAreaInsets()
@@ -258,8 +263,15 @@ export function ArtifactPreviewSheet({
         {/* The compact action row — Save / Share / Print operate on the
             exact bytes the viewer displays, without consuming the viewing
             area. Print is a PDF transport (an image is never printed as a
-            PDF). */}
+            PDF). A stale (superseded-version) artifact is never exported
+            as the latest version (§9.5) — the row is gated with the
+            truthful note. */}
         <View style={[styles.actions, { paddingBottom: Math.max(insets.bottom, SPACE.xs) }]}>
+          {stale && blob != null ? (
+            <Text accessibilityRole="alert" style={styles.staleNote}>
+              The displayed document is not the latest version — Save, Share and Print stay unavailable until the current version loads.
+            </Text>
+          ) : null}
           {transport != null && transport.message ? (
             <Text accessibilityRole="alert" numberOfLines={2} style={styles.transportError}>
               {transport.message}
@@ -272,7 +284,7 @@ export function ArtifactPreviewSheet({
                 variant="outline"
                 onPress={handleSave}
                 loading={transport?.action === 'save' && !transport.message}
-                disabled={blob == null || (transport != null && transport.action !== 'save')}
+                disabled={blob == null || stale || (transport != null && transport.action !== 'save')}
                 fullWidth
                 accessibilityHint="Opens the Android save dialog for the document"
               />
@@ -283,7 +295,7 @@ export function ArtifactPreviewSheet({
                 variant="outline"
                 onPress={handleShare}
                 loading={transport?.action === 'share' && !transport.message}
-                disabled={blob == null || (transport != null && transport.action !== 'share')}
+                disabled={blob == null || stale || (transport != null && transport.action !== 'share')}
                 fullWidth
                 accessibilityHint="Opens the Android share panel with the document file"
               />
@@ -295,7 +307,7 @@ export function ArtifactPreviewSheet({
                   variant="outline"
                   onPress={handlePrint}
                   loading={transport?.action === 'print' && !transport.message}
-                  disabled={blob == null || (transport != null && transport.action !== 'print')}
+                  disabled={blob == null || stale || (transport != null && transport.action !== 'print')}
                   fullWidth
                   accessibilityHint="Opens the Android print interface for the PDF"
                 />
@@ -412,6 +424,11 @@ const styles = StyleSheet.create({
   transportError: {
     fontSize: FONT.caption,
     color: DANGER,
+    textAlign: 'center',
+  },
+  staleNote: {
+    fontSize: FONT.caption,
+    color: TEXT_SECONDARY,
     textAlign: 'center',
   },
 })

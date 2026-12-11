@@ -304,8 +304,9 @@ export function PurchaseDetailScreen() {
         {/* The document card — the version presence + the canonical
             document actions (Preview · Save · Share · Print over the ONE
             backend-rendered artifact, + the backend-owned WhatsApp send).
-            On the native target the artifact actions render as the honest
-            capability note — never fake buttons. */}
+            The action surface stays structurally present through the
+            metadata states (§9.2) — execution is disabled until the
+            artifact in hand is the current version. */}
         <View style={styles.card}>
           <SectionHeading
             title="Document"
