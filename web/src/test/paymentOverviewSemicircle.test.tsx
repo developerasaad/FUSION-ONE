@@ -87,8 +87,11 @@ describe('PaymentOverviewCard — the settlement state matrix', () => {
     expect(screen.getByText('Collected')).toBeTruthy()
     expect(screen.getByText('Received')).toBeTruthy()
     expect(screen.getByText('Outstanding')).toBeTruthy()
-    // The monetary context: paid of total payable.
-    expect(screen.getByText('of')).toBeTruthy()
+    // The monetary context: the period's payable total with its period
+    // basis (§7.3 — paidAmount is stated once, as the Received figure).
+    expect(screen.getByText('Payable')).toBeTruthy()
+    expect(screen.getByText('This Month')).toBeTruthy()
+    expect(screen.queryByText('of')).toBeNull()
     // Readable count blocks (never a tiny inline string).
     expect(screen.getByText('Paid')).toBeTruthy()
     expect(screen.getByText('Partial')).toBeTruthy()

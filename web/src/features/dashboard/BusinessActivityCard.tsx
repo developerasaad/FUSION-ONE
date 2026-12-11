@@ -12,25 +12,27 @@
  *
  * PERMANENT STRUCTURE (static interface, dynamic data): the card renders
  * its complete anatomy from the first frame — header + tabs, the chart
- * frame (grid, currency-axis region, zero baseline, timeline), the
- * series legend and the authoritative totals footer. Only the bars, the
- * axis VALUES, the timeline labels, the totals and the applicable state
+ * frame (grid, currency-axis region, zero baseline, timeline) and the
+ * series legend (inside the TrendChart). The redundant monetary totals
+ * footer beneath the graph is REMOVED (§7.2 — the summary cards already
+ * state the period's totals; the graph plus its legend carry the
+ * information; the footer merely repeated the same figures). Only the
+ * bars, the axis VALUES, the timeline labels and the applicable state
  * indication are dynamic:
  *
  *   deferred/loading — the frame stays mounted; no bars, no axis
- *       values, footer totals as unavailable placeholders (never
- *       fabricated zeros). The authoritative timeline stays visible
+ *       values. The authoritative timeline stays visible
  *       while switching tabs within the same resolved FY + period
  *       (the timeline identity is view-independent); an unresolved
  *       FY/period renders an unlabeled axis, never old dates presented
  *       as the new selection.
  *   confirmed empty  — the backend's all-zero authoritative series: the
  *       neutral grid + zero-labeled baseline + the REAL elapsed timeline,
- *       no bars, both totals shown as authoritative zeros, a concise
- *       contextual caption in the plot area. The global period selector
- *       already provides period switching — no duplicate action here.
+ *       no bars, a concise contextual caption in the plot area. The global
+ *       period selector already provides period switching — no duplicate
+ *       action here.
  *   error (no data)  — the frame stays; an inline error + Retry renders
- *       inside the existing plot region; totals stay unavailable.
+ *       inside the existing plot region.
  *   refresh failed with cached data — the cached values stay presented
  *       and the header states the update failed with its own Retry.
  */
@@ -38,7 +40,6 @@ import { useEffect, useRef, useState } from 'react'
 import { BarChart3 } from 'lucide-react'
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { TrendChart, SERIES, type TrendSeries } from '@/components/analytics/charts'
-import { money } from '@/components/analytics/format'
 import {
   useDashboardBusinessActivity,
   type DashboardPeriod,
@@ -132,7 +133,6 @@ export function BusinessActivityCard({
       values: authoritative?.values ?? null,
     }
   })
-  const totalsKnown = !!data && data.series.length > 0
 
   return (
     <div ref={sectionRef} className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col gap-3 h-full">
@@ -177,27 +177,6 @@ export function BusinessActivityCard({
             : 'Payments received and paid out per period'
         }
       />
-
-      {/* The permanent series-totals footer: authoritative totals when
-          resolved (zeros for a confirmed empty period), explicit
-          unavailable placeholders while pending — never fabricated zeros. */}
-      <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
-        {chartSeries.map((s) => {
-          const authoritative = data?.series.find((d) => d.key === s.key)
-          return (
-            <span key={s.key} className="flex items-baseline gap-1 text-[11px] min-w-0">
-              <span className="text-slate-500 shrink-0">{s.label}:</span>
-              {totalsKnown && authoritative ? (
-                <span className="font-semibold text-slate-900 tabular-nums">{money(authoritative.total)}</span>
-              ) : (
-                <span className="font-semibold text-slate-400">
-                  —<span className="sr-only">Unavailable</span>
-                </span>
-              )}
-            </span>
-          )
-        })}
-      </div>
     </div>
   )
 }

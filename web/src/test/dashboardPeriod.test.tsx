@@ -222,16 +222,19 @@ describe('DashboardPage — the period contract', () => {
       expect(screen.getByText('No sales or purchases this month.')).toBeTruthy(),
     )
     // The empty state renders the full chart structure — grid, timeline,
-    // legend, authoritative zero totals — and NO duplicate switch action:
-    // the global period selector already provides that functionality.
+    // legend — and NO duplicate switch action: the global period selector
+    // already provides that functionality (the totals footer is removed).
     expect(screen.queryByRole('button', { name: 'View Financial Year' })).toBeNull()
     expect(screen.getByRole('tab', { name: 'This Month', selected: true })).toBeTruthy()
     expect(document.querySelector('svg[viewBox="0 0 640 220"]')).toBeTruthy()
-    expect(screen.getByText('Sales:')).toBeTruthy()
-    expect(screen.getByText('Purchases:')).toBeTruthy()
-    // The authoritative zero totals are shown (never fabricated while
-    // loading, established zeros once the all-zero response resolves).
-    expect(screen.getAllByText('0.00 Rs.').length).toBe(2)
+    // The legend stays permanent — 3 occurrences of each series label:
+    // the sidebar nav item + the summary card label + the legend item
+    // (the totals footer is removed).
+    expect(screen.getAllByText('Sales').length).toBe(3)
+    expect(screen.getAllByText('Purchases').length).toBe(3)
+    // No monetary totals render beneath the graph (§7.2 — the summary
+    // cards already state the period's totals).
+    expect(screen.queryByText('0.00 Rs.')).toBeNull()
   })
 
   it('the empty Payments view names the payments basis; the business wording returns when switched back', async () => {

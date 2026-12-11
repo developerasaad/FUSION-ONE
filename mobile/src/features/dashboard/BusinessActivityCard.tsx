@@ -14,21 +14,22 @@
  *
  * PERMANENT STRUCTURE (§47): the card renders its complete anatomy from
  * the first frame — header + tabs, the chart frame (grid, currency-axis
- * region, zero baseline, timeline), the series legend and the authoritative
- * totals footer. Only the bars, the axis values, the timeline labels, the
- * totals and the applicable state indication are dynamic:
+ * region, zero baseline, timeline) and the series legend (inside the
+ * TrendChart). The redundant monetary totals footer beneath the graph is
+ * REMOVED (§7.2 — the summary cards already state the period's totals;
+ * the graph plus its legend carry the information; the footer merely
+ * repeated the same figures). Only the bars, the axis values, the timeline
+ * labels and the applicable state indication are dynamic:
  *
- *   deferred/loading — the frame stays mounted; no bars, no axis values,
- *       footer totals as unavailable placeholders (never fabricated zeros).
+ *   deferred/loading — the frame stays mounted; no bars, no axis values.
  *       The authoritative timeline stays visible while switching tabs
  *       within the same resolved FY + period (the timeline identity is
  *       view-independent).
  *   confirmed empty  — the backend's all-zero authoritative series: the
  *       neutral grid + zero-labeled baseline + the REAL elapsed timeline,
- *       no bars, both totals shown as authoritative zeros, the contextual
- *       caption in the plot area.
+ *       no bars, the contextual caption in the plot area.
  *   error (no data)  — the frame stays; an inline error + Retry renders
- *       inside the existing plot region; totals stay unavailable.
+ *       inside the existing plot region.
  *   refresh failed with cached data — the cached values stay presented and
  *       the status slot states the update failed with its own Retry.
  */
@@ -37,7 +38,7 @@ import { BarChart3 } from 'lucide-react-native'
 import { StyleSheet, Text, View } from 'react-native'
 
 import type { BusinessActivityView, DashboardBusinessActivity, DashboardPeriod } from '@fusion-one/core'
-import { BORDER, CHART, FONT, RADIUS, SPACE, SURFACE_CARD, TEXT_DISABLED, TEXT_PRIMARY, TEXT_SECONDARY } from '@/theme/tokens'
+import { BORDER, CHART, FONT, RADIUS, SPACE, SURFACE_CARD, TEXT_SECONDARY } from '@/theme/tokens'
 import { SegmentedTabs } from '@/ui/SegmentedTabs'
 import { useSectionInView } from './use-section-in-view'
 import {
@@ -49,7 +50,7 @@ import {
   sectionStates,
 } from './SectionState'
 import { useDashboardBusinessActivity } from './api'
-import { TrendChart, chartMoney, type TrendSeries } from './charts'
+import { TrendChart, type TrendSeries } from './charts'
 
 const VIEW_TABS = [
   { value: 'business' as const, label: 'Sales & Purchases' },
@@ -132,7 +133,6 @@ export function BusinessActivityCard({
       values: authoritative?.values ?? null,
     }
   })
-  const totalsKnown = !!data && data.series.length > 0
 
   return (
     <View ref={section.ref} style={styles.card}>
@@ -172,25 +172,6 @@ export function BusinessActivityCard({
         }
       />
 
-      {/* The permanent series-totals footer: authoritative totals when
-          resolved (zeros for a confirmed empty period), explicit
-          unavailable placeholders while pending — never fabricated zeros. */}
-      <View style={styles.totalsFooter}>
-        {chartSeries.map((s) => {
-          const authoritative = data?.series.find((d) => d.key === s.key)
-          return (
-            <View key={s.key} style={styles.totalItem}>
-              <Text style={styles.totalLabel}>{s.label}:</Text>
-              {totalsKnown && authoritative ? (
-                <Text style={styles.totalValue}>{chartMoney(authoritative.total)}</Text>
-              ) : (
-                <Text style={styles.totalUnavailable}>—</Text>
-              )}
-            </View>
-          )
-        })}
-      </View>
-
       {/* The reserved status slot — a refresh, a failed refresh or a quiet
           empty state never reflows the card. */}
       <SectionStatusSlot>
@@ -229,35 +210,5 @@ const styles = StyleSheet.create({
     fontSize: FONT.caption,
     fontWeight: '600',
     color: TEXT_SECONDARY,
-  },
-  totalsFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: SPACE.md,
-    borderTopWidth: 1,
-    borderTopColor: BORDER,
-    paddingTop: SPACE.sm,
-  },
-  totalItem: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: SPACE.xs,
-    flexShrink: 1,
-  },
-  totalLabel: {
-    fontSize: FONT.caption,
-    color: TEXT_SECONDARY,
-  },
-  totalValue: {
-    fontSize: FONT.caption,
-    fontWeight: '600',
-    color: TEXT_PRIMARY,
-    fontVariant: ['tabular-nums'],
-  },
-  totalUnavailable: {
-    fontSize: FONT.caption,
-    fontWeight: '600',
-    color: TEXT_DISABLED,
   },
 })

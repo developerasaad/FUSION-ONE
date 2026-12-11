@@ -6,11 +6,14 @@
  * from the Business Activity graph. A refined 180° semicircular settlement
  * arc (the settled portion in a soft violet gradient over a pale lavender
  * outstanding track) with the authoritative amount-based percentage inside
- * it, the concise monetary context under it, the balanced received/paid and
- * outstanding figures, and the readable invoice-state counts. For sales the
- * settled label is "Collected"; for purchases "Settled". It represents
- * actual monetary settlement of the period's invoices — never progress
- * toward an invented target.
+ * it, the concise payable-total + period context under it, the balanced
+ * received/paid and outstanding figures, and the readable invoice-state
+ * counts. For sales the settled label is "Collected"; for purchases
+ * "Settled". Each monetary value appears exactly ONCE (§7.3 — the paid
+ * amount previously appeared both in the context line and as the Received
+ * figure; the context line now states only the payable total and the
+ * period basis it belongs to). It represents actual monetary settlement of
+ * the period's invoices — never progress toward an invented target.
  *
  * PERMANENT STRUCTURE (static interface, dynamic data): the header, the
  * semicircle, the monetary-context line, the two-figure row, both dividers,
@@ -201,15 +204,11 @@ export function PaymentOverviewCard({
           }`}
         />
 
-        {/* The concise monetary context: paid of total payable, on the
-            selected period basis. */}
+        {/* The concise context line: the period's PAYABLE TOTAL on the
+            selected period basis (§7.3 — paidAmount is stated once, as the
+            Received/Paid figure below; the context never repeats it). */}
         <div className="flex items-baseline justify-center gap-1.5 -mt-1 flex-wrap">
-          {data?.paidAmount != null ? (
-            <Amount value={data.paidAmount} size="sm" />
-          ) : (
-            <Unavailable sm />
-          )}
-          <span className="text-[11px] text-slate-400">of</span>
+          <span className="text-[11px] text-slate-500">Payable</span>
           {data?.totalPayable != null ? (
             <Amount value={data.totalPayable} size="sm" dim={data.totalPayable === 0} />
           ) : (

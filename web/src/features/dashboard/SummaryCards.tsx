@@ -4,17 +4,18 @@
 /**
  * SummaryCards — the four headline metric cards of the dashboard's
  * Summary section: Sales and Purchases (the selected period's total with
- * clearly separated phone-count and today's-amount rows in current mode)
- * and the Receivables / Payables outstanding positions (current cross-FY
- * position in current mode; the frozen closing record in historical mode).
- * All figures are backend-authoritative; captions state the position basis.
+ * today's-amount row in current mode) and the Receivables / Payables
+ * outstanding positions (current cross-FY position in current mode; the
+ * frozen closing record in historical mode). All figures are
+ * backend-authoritative; captions state the position basis.
  *
- * The secondary information is deliberately separated: the phone count is
- * the period's actual device count (labelled per card — phones sold /
- * phones purchased), and "Today" is the monetary activity on the
- * authoritative business date — never merged into one ambiguous line.
- * Historical mode omits today's row entirely (the closing record carries
- * no business-date activity).
+ * The period's device counts are NO LONGER presented here (§7.1 — the
+ * redundant phone-count rows removed: the registers and the analytics
+ * workspace own device counts; the cards keep the monetary activity a
+ * glance actually needs). "Today" — the monetary activity on the
+ * authoritative business date — stays in current mode only; historical
+ * mode omits the row entirely (the closing record carries no
+ * business-date activity).
  *
  * PERMANENT STRUCTURE (static interface, dynamic data): the four-card
  * grid and every card region (heading, icon, primary amount slot, caption,
@@ -110,71 +111,52 @@ function MetricCard({
 }
 
 /**
- * The activity cards' clearly separated secondary rows: the period's
- * actual device count (with the card's contextual label and correct
- * singular/plural wording) and — in current mode only — today's monetary
- * activity on the authoritative business date. The row structure stays
- * allocated in every state: pending renders the slot skeletons, a failed
- * request renders explicit unavailable placeholders, loaded renders the
- * authoritative values.
+ * The activity cards' secondary row: today's monetary activity on the
+ * authoritative business date (§7.1: the period's device-count rows were
+ * removed as redundant presentation; the registers and analytics own
+ * device counts). The row structure stays allocated in every current-mode
+ * state: pending renders the slot skeleton, a failed request renders the
+ * explicit unavailable placeholder, loaded renders the value; historical
+ * mode has no row at all (the region is omitted, never an empty box).
  */
 function ActivitySecondary({
-  phonesLabel,
-  phones,
   today,
   showTodayRow,
   pending,
   failed,
 }: {
-  phonesLabel: string
-  phones: number | null
   today: number | null
-  /** Whether the current-mode contract carries today's row (drives the
-   *  placeholder geometry — historical mode never has it). */
+  /** Whether the current-mode contract carries today's row (historical
+   *  mode never has it). */
   showTodayRow: boolean
   pending: boolean
-  /** First request failed: the rows stay allocated with unavailable
-   *  placeholders (never fabricated zeros, never a missing row). */
+  /** First request failed: the row stays allocated with the unavailable
+   *  placeholder (never a fabricated zero, never a missing row). */
   failed: boolean
 }) {
+  if (!showTodayRow) return null
   const unresolved = pending || failed
   return (
     <div className="flex flex-col gap-1.5" aria-busy={pending || undefined}>
+      {/* Today's monetary activity — the authoritative business date. The
+          historical basis has no row at all; pending and failed
+          current-mode requests keep the row allocated with its
+          placeholder. */}
       <div className="flex items-center justify-between">
-        <span className={cn('text-[11px]', unresolved ? 'text-slate-400' : 'text-slate-500')}>
-          {phonesLabel}
-        </span>
+        <span className={cn('text-[11px]', unresolved ? 'text-slate-400' : 'text-slate-500')}>Today</span>
         {pending ? (
-          <Skeleton className="h-4 w-14" />
-        ) : phones === null ? (
-          <span className="text-xs font-semibold text-slate-400 tabular-nums">—</span>
+          // h-[20.5px] matches the loaded Amount(sm) baseline box
+          // exactly (text-sm mixed with the [11px] suffix on one
+          // baseline) — the slot keeps its geometry while pending.
+          <Skeleton className="h-[20.5px] w-16" />
+        ) : today === null ? (
+          // The unavailable placeholder carries the same 20.5px line box
+          // as the loaded Amount(sm) row it replaces.
+          <span className="text-sm font-semibold text-slate-400 leading-[20.5px] tabular-nums">—</span>
         ) : (
-          <span className="text-xs font-semibold text-slate-800 tabular-nums">
-            {phones} {phones === 1 ? 'phone' : 'phones'}
-          </span>
+          <Amount value={today} size="sm" dim={today === 0} />
         )}
       </div>
-      {/* Today's monetary activity — the authoritative business date; the
-          historical basis omits the row entirely (today is null there).
-          Pending and failed current-mode requests keep the row allocated
-          with its placeholder. */}
-      {showTodayRow && (today !== null || unresolved) && (
-        <div className="flex items-center justify-between">
-          <span className={cn('text-[11px]', unresolved ? 'text-slate-400' : 'text-slate-500')}>Today</span>
-          {pending ? (
-            // h-[20.5px] matches the loaded Amount(sm) baseline box
-            // exactly (text-sm mixed with the [11px] suffix on one
-            // baseline) — the slot keeps its geometry while pending.
-            <Skeleton className="h-[20.5px] w-16" />
-          ) : today === null ? (
-            // The unavailable placeholder carries the same 20.5px line box
-            // as the loaded Amount(sm) row it replaces.
-            <span className="text-sm font-semibold text-slate-400 leading-[20.5px] tabular-nums">—</span>
-          ) : (
-            <Amount value={today} size="sm" dim={today === 0} />
-          )}
-        </div>
-      )}
     </div>
   )
 }
@@ -346,8 +328,6 @@ export function SummaryCards({
           pending={activityPending}
           secondary={
             <ActivitySecondary
-              phonesLabel="Phones sold"
-              phones={summary?.sales.phones ?? null}
               today={summary?.sales.today ?? null}
               showTodayRow={showTodayRow}
               pending={activityPending}
@@ -363,8 +343,6 @@ export function SummaryCards({
           pending={activityPending}
           secondary={
             <ActivitySecondary
-              phonesLabel="Phones purchased"
-              phones={summary?.purchases.phones ?? null}
               today={summary?.purchases.today ?? null}
               showTodayRow={showTodayRow}
               pending={activityPending}

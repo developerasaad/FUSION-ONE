@@ -6,19 +6,19 @@
  * activity rearchitecture). One chart frame geometry serves every state:
  *
  *   populated / confirmed-empty / pending / error / refreshed — identical
- *   viewBox, padding, gridline count, baseline, timeline allocation,
- *   legend and totals footer. The dynamic elements are only the bars, the
- *   axis VALUES, the timeline labels, the authoritative totals and the
- *   applicable state indication:
+ *   viewBox, padding, gridline count, baseline, timeline allocation and
+ *   legend. The dynamic elements are only the bars, the axis VALUES, the
+ *   timeline labels and the applicable state indication. The redundant
+ *   monetary totals footer beneath the graph is REMOVED (§7.2 — the
+ *   summary cards already state the period's totals):
  *
  *   - confirmed empty: the REAL elapsed timeline, the neutral grid, the
- *     zero-labeled baseline, no bars, no invented nonzero axis values,
- *     the authoritative zero totals, the contextual caption — and NO
- *     duplicate period-switch action (the global selector owns that);
- *   - pending: the frame with no bars/axis values, unavailable totals
- *     (never fabricated zeros), the cached timeline while switching tabs
- *     within the SAME resolved FY + period — never another selection's
- *     dates;
+ *     zero-labeled baseline, no bars, no invented nonzero axis values, the
+ *     contextual caption — and NO duplicate period-switch action (the
+ *     global selector owns that);
+ *   - pending: the frame with no bars/axis values (never fabricated
+ *     zeros), the cached timeline while switching tabs within the SAME
+ *     resolved FY + period — never another selection's dates;
  *   - error: the frame + the inline Retry inside the plot region;
  *   - refresh failure: the cached chart stays + the header Retry;
  *   - the shared TrendChart keeps the Analytics message-only empty
@@ -128,13 +128,13 @@ beforeEach(() => {
 })
 
 describe('BusinessActivityCard — the permanent chart structure', () => {
-  it('populated: bars, currency-axis values, the real timeline, legend and authoritative totals', async () => {
+  it('populated: bars, currency-axis values, the real timeline and the permanent legend', async () => {
     fetchMock.mockImplementation((url: string) => {
       if (String(url).includes('view=payments')) return Promise.resolve(paymentsFixture())
       return Promise.resolve(businessFixture())
     })
     renderCard()
-    await waitFor(() => expect(screen.getByText('1,000.00 Rs.')).toBeTruthy())
+    await waitFor(() => expect(chartTexts()).toContain('1 k'))
     const svg = chartSvg()
     expect(svg).toBeTruthy()
     // 4 gridlines + the zero baseline — the permanent frame.
@@ -148,10 +148,12 @@ describe('BusinessActivityCard — the permanent chart structure', () => {
     for (const label of ['250', '500', '750', '1 k']) expect(texts).toContain(label)
     // The authoritative timeline labels render.
     for (const point of MONTHLY_POINTS) expect(texts).toContain(point)
-    // The legend and the totals footer are the permanent rows.
-    expect(screen.getByText('Sales:')).toBeTruthy()
-    expect(screen.getByText('Purchases:')).toBeTruthy()
-    expect(screen.getByText('500.00 Rs.')).toBeTruthy()
+    // The legend row stays the permanent series identity — the redundant
+    // monetary totals footer beneath the graph is REMOVED (§7.2: the
+    // summary cards already state the period's totals).
+    expect(screen.getByText('Sales')).toBeTruthy()
+    expect(screen.getByText('Purchases')).toBeTruthy()
+    expect(screen.queryByText('500.00 Rs.')).toBeNull()
     // The legend row carries the series swatch identities.
     expect(screen.getByText('Sales & Purchases')).toBeTruthy()
   })
@@ -178,10 +180,12 @@ describe('BusinessActivityCard — the permanent chart structure', () => {
     // No positive bars — zero values never render an artificial bar.
     const bars = svg!.querySelectorAll('rect')
     for (const bar of bars) expect(Number(bar.getAttribute('height'))).toBe(0)
-    // The permanent legend + the authoritative ZERO totals in the footer.
-    expect(screen.getAllByText('0.00 Rs.').length).toBe(2)
-    expect(screen.getByText('Sales:')).toBeTruthy()
-    expect(screen.getByText('Purchases:')).toBeTruthy()
+    // The permanent legend renders the static series identities; with
+    // the totals footer removed there is no monetary repetition beneath
+    // the graph.
+    expect(screen.getByText('Sales')).toBeTruthy()
+    expect(screen.getByText('Purchases')).toBeTruthy()
+    expect(screen.queryByText('0.00 Rs.')).toBeNull()
     // NO duplicate period-switch action — the global selector owns that.
     expect(screen.queryByRole('button', { name: 'View Financial Year' })).toBeNull()
   })
@@ -191,12 +195,12 @@ describe('BusinessActivityCard — the permanent chart structure', () => {
     renderCard()
     fireEvent.click(screen.getByRole('tab', { name: 'Payments' }))
     await waitFor(() => expect(screen.getByText('No payments recorded this financial year.')).toBeTruthy())
-    expect(screen.getAllByText('0.00 Rs.').length).toBe(2)
-    expect(screen.getByText('Received:')).toBeTruthy()
-    expect(screen.getByText('Paid out:')).toBeTruthy()
+    expect(screen.getByText('Received')).toBeTruthy()
+    expect(screen.getByText('Paid out')).toBeTruthy()
+    expect(screen.queryByText('0.00 Rs.')).toBeNull()
   })
 
-  it('pending: the frame stays mounted with no bars, no axis values, unavailable totals — never fabricated zeros', async () => {
+  it('pending: the frame stays mounted with no bars and no axis values — never fabricated figures', async () => {
     fetchMock.mockImplementation(() => new Promise(() => {}))
     renderCard()
     // The chart frame is fully mounted from the first frame.
@@ -206,12 +210,11 @@ describe('BusinessActivityCard — the permanent chart structure', () => {
     // No bars and NO axis labels while unresolved.
     expect(svg!.querySelectorAll('rect').length).toBe(0)
     expect(chartTexts()).toEqual([])
-    // The legend rows stay permanent.
-    expect(screen.getByText('Sales:')).toBeTruthy()
-    expect(screen.getByText('Purchases:')).toBeTruthy()
-    // The totals stay explicit unavailable placeholders — never zeros.
+    // The legend rows stay permanent (the static series identities).
+    expect(screen.getByText('Sales')).toBeTruthy()
+    expect(screen.getByText('Purchases')).toBeTruthy()
+    // No monetary values render at all — never fabricated zeros.
     expect(screen.queryByText('0.00 Rs.')).toBeNull()
-    expect(screen.getAllByText(/^—/).length).toBe(2)
   })
 
   it('tab switch within the same FY + period keeps the authoritative timeline mounted', async () => {
@@ -227,9 +230,9 @@ describe('BusinessActivityCard — the permanent chart structure', () => {
       return Promise.resolve(businessFixture())
     })
     renderCard()
-    await waitFor(() => expect(screen.getByText('1,000.00 Rs.')).toBeTruthy())
+    await waitFor(() => expect(chartTexts()).toContain('1 k'))
     fireEvent.click(screen.getByRole('tab', { name: 'Payments' }))
-    await waitFor(() => expect(screen.getByText('Received:')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Received')).toBeTruthy())
     // Pending payments view: the SAME period's monthly timeline stays
     // mounted (the timeline identity is FY + period, never the view).
     let texts = chartTexts()
@@ -239,7 +242,7 @@ describe('BusinessActivityCard — the permanent chart structure', () => {
     await act(async () => {
       resolvePayments?.(paymentsFixture())
     })
-    await waitFor(() => expect(screen.getByText('900.00 Rs.')).toBeTruthy())
+    await waitFor(() => expect(chartTexts()).toContain('28 Sep 2027'))
     texts = chartTexts()
     expect(texts).toContain('28 Sep 2027')
     expect(texts).not.toContain('Apr 2027')
@@ -284,9 +287,9 @@ describe('BusinessActivityCard — the permanent chart structure', () => {
     const svg = chartSvg()
     expect(svg).toBeTruthy()
     expect(svg!.querySelectorAll('line').length).toBe(5)
-    // The legend + footer regions stay; the totals stay unavailable.
-    expect(screen.getByText('Sales:')).toBeTruthy()
-    expect(screen.getByText('Purchases:')).toBeTruthy()
+    // The legend region stays; no fabricated money renders.
+    expect(screen.getByText('Sales')).toBeTruthy()
+    expect(screen.getByText('Purchases')).toBeTruthy()
     expect(screen.queryByText('0.00 Rs.')).toBeNull()
   })
 
@@ -297,19 +300,19 @@ describe('BusinessActivityCard — the permanent chart structure', () => {
       return Promise.resolve(businessFixture())
     })
     const { queryClient } = renderCard()
-    await waitFor(() => expect(screen.getByText('1,000.00 Rs.')).toBeTruthy())
+    await waitFor(() => expect(chartTexts()).toContain('1 k'))
     failRefresh = true
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: ['analytics', 'dashboard'] })
     })
     await waitFor(() => expect(screen.getByText('Update failed · Retry')).toBeTruthy())
-    // The cached bars and totals stay presented.
-    expect(screen.getByText('1,000.00 Rs.')).toBeTruthy()
+    // The cached bars stay presented.
+    expect(chartTexts()).toContain('1 k')
     expect(chartSvg()!.querySelectorAll('rect').length).toBeGreaterThan(0)
     failRefresh = false
     fireEvent.click(screen.getByRole('button', { name: 'Update failed · Retry' }))
     await waitFor(() => expect(screen.queryByText('Update failed · Retry')).toBeNull())
-    expect(screen.getByText('1,000.00 Rs.')).toBeTruthy()
+    expect(chartTexts()).toContain('1 k')
   })
 
   it("rapid view switching ends on the selected view's authoritative data", async () => {
@@ -319,17 +322,17 @@ describe('BusinessActivityCard — the permanent chart structure', () => {
       return Promise.resolve(businessFixture())
     })
     renderCard()
-    await waitFor(() => expect(screen.getByText('1,000.00 Rs.')).toBeTruthy())
+    await waitFor(() => expect(chartTexts()).toContain('1 k'))
     // Rapid switching: business → payments → business.
     fireEvent.click(screen.getByRole('tab', { name: 'Payments' }))
     fireEvent.click(screen.getByRole('tab', { name: 'Sales & Purchases' }))
     // The final selection's authoritative data renders; the other view's
     // series identities do not leak into the chart.
-    await waitFor(() => expect(screen.getByText('1,000.00 Rs.')).toBeTruthy())
-    expect(screen.getByText('Sales:')).toBeTruthy()
-    expect(screen.getByText('Purchases:')).toBeTruthy()
-    expect(screen.queryByText('Received:')).toBeNull()
-    expect(screen.queryByText('Paid out:')).toBeNull()
+    await waitFor(() => expect(chartTexts()).toContain('1 k'))
+    expect(screen.getByText('Sales')).toBeTruthy()
+    expect(screen.getByText('Purchases')).toBeTruthy()
+    expect(screen.queryByText('Received')).toBeNull()
+    expect(screen.queryByText('Paid out')).toBeNull()
   })
 
   it('dense daily timelines thin their labels without dropping buckets', async () => {
@@ -349,7 +352,7 @@ describe('BusinessActivityCard — the permanent chart structure', () => {
     )
     renderCard()
     fireEvent.click(screen.getByRole('tab', { name: 'Payments' }))
-    await waitFor(() => expect(screen.getByText('3,100.00 Rs.')).toBeTruthy())
+    await waitFor(() => expect(chartSvg()!.querySelectorAll('rect').length).toBe(62))
     const svg = chartSvg()!
     // All 31 buckets carry bars…
     expect(svg.querySelectorAll('rect').length).toBe(62)

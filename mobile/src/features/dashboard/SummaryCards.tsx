@@ -4,10 +4,17 @@
 /**
  * SummaryCards — the four headline metric cards of the mobile dashboard's
  * Summary section (the mobile mirror of the web target's SummaryCards):
- * Sales and Purchases (the selected period's total with clearly separated
- * phone-count and today's-amount rows) and the Receivables / Payables
- * outstanding positions. All figures are backend-authoritative (rendered
- * with MoneyText); captions state the position basis.
+ * Sales and Purchases (the selected period's total with today's-amount
+ * row in current contexts) and the Receivables / Payables outstanding
+ * positions. All figures are backend-authoritative (rendered with
+ * MoneyText); captions state the position basis.
+ *
+ * The period's device counts are NO LONGER presented here (§7.1 — the
+ * redundant phone-count rows removed: the registers and the analytics
+ * workspace own device counts; the dashboard card keeps the monetary
+ * activity that a glance actually needs). The "Today" row — today's
+ * monetary activity on the authoritative business date — stays (current-FY
+ * contexts only; historical browsing omits it entirely).
  *
  * PERMANENT STRUCTURE (§47 — static interface, dynamic data): the 2×2 card
  * grid and every card region (heading, icon, primary amount slot, caption,
@@ -16,8 +23,8 @@
  * summary request renders ONE shared error indication with a single Retry
  * beside the intact grid. Only the values inside the permanent slots are
  * dynamic; every placeholder matches the loaded slot's exact geometry
- * (the reserved amount slot is a fixed-height line, the phone/today rows
- * are fixed-height rows) — never a fabricated zero before the response.
+ * (the reserved amount slot is a fixed-height line, the today row is a
+ * fixed-height row) — never a fabricated zero before the response.
  *
  * The outstanding positions are period-INDEPENDENT, so an activity-period
  * switch inside the same financial year keeps the last authoritative
@@ -76,7 +83,9 @@ interface MetricCardProps {
   caption?: string
   /** True while no authoritative data exists yet (pending placeholders). */
   pending: boolean
-  secondary: React.ReactNode
+  /** The secondary region renders only when the mode carries a row
+   *  (historical activity cards have no today row). */
+  secondary: React.ReactNode | null
 }
 
 function MetricCard({ label, icon: Icon, iconBg, iconColor, primary, caption, pending, secondary }: MetricCardProps) {
@@ -105,67 +114,53 @@ function MetricCard({ label, icon: Icon, iconBg, iconColor, primary, caption, pe
           {caption}
         </Text>
       ) : null}
-      <View style={styles.secondary}>{secondary}</View>
+      {/* The secondary region renders only when the mode carries a row
+          (historical activity cards have no today row — the region is
+          omitted, never an empty bordered box). */}
+      {secondary != null ? <View style={styles.secondary}>{secondary}</View> : null}
     </View>
   )
 }
 
 /**
- * The activity cards' clearly separated secondary rows: the period's
- * actual device count (with the card's contextual label and correct
- * singular/plural wording) and today's monetary activity on the
- * authoritative business date (§9.1: today's activity renders ONLY in
- * current-FY contexts — it does not apply while browsing a historical
- * year). The row structure stays allocated in every state: pending renders
- * the slot skeleton, a failed request renders the explicit unavailable
- * placeholder, loaded renders the values.
+ * The activity cards' secondary row: today's monetary activity on the
+ * authoritative business date (§7.1: the period's device-count rows were
+ * removed as redundant presentation; the registers and analytics own
+ * device counts). Today's activity renders ONLY in current-FY contexts —
+ * it does not apply while browsing a historical year, so the whole row
+ * (and its region) is omitted there. The row structure stays allocated in
+ * every other state: pending renders the slot skeleton, a failed request
+ * renders the explicit unavailable placeholder, loaded renders the value.
  */
 function ActivitySecondary({
-  phonesLabel,
-  phones,
   today,
   pending,
   failed,
   showToday,
 }: {
-  phonesLabel: string
-  phones: number | null
   today: number | null
   pending: boolean
-  /** First request failed: the rows stay allocated with unavailable
-   *  placeholders (never fabricated zeros). */
+  /** First request failed: the row stays allocated with the unavailable
+   *  placeholder (never a fabricated zero). */
   failed: boolean
   /** False in a historical-FY context — today's activity does not
    *  apply there, so the row is omitted entirely (§9.1). */
   showToday: boolean
 }) {
+  if (!showToday) return null
   const unresolved = pending || failed
   return (
     <View style={styles.secondaryRows}>
       <View style={styles.secondaryRow}>
-        <Text style={[styles.secondaryLabel, unresolved && styles.secondaryLabelMuted]}>{phonesLabel}</Text>
+        <Text style={[styles.secondaryLabel, unresolved && styles.secondaryLabelMuted]}>Today</Text>
         {pending ? (
-          <Skeleton width={56} height={16} />
-        ) : phones === null ? (
+          <Skeleton width={64} height={16} />
+        ) : today === null ? (
           <Text style={styles.unavailable}>—</Text>
         ) : (
-          <Text style={styles.secondaryValue}>
-            {phones} {phones === 1 ? 'phone' : 'phones'}
-          </Text>
+          <MoneyText value={today} size="sm" tone="muted" />
         )}
       </View>
-      {showToday ? (
-        <View style={styles.secondaryRow}>
-          <Text style={[styles.secondaryLabel, unresolved && styles.secondaryLabelMuted]}>Today</Text>
-          {pending ? (
-            <Skeleton width={64} height={16} />
-          ) : today === null ? (
-            <Text style={styles.unavailable}>—</Text>
-          ) : (
-            <MoneyText value={today} size="sm" tone="muted" />
-          )}
-        </View>
-      ) : null}
     </View>
   )
 }
@@ -272,8 +267,6 @@ export function SummaryCards({
           pending={activityPending}
           secondary={
             <ActivitySecondary
-              phonesLabel="Phones sold"
-              phones={summary?.sales.phones ?? null}
               today={summary?.sales.today ?? null}
               pending={activityPending}
               failed={failed}
@@ -290,8 +283,6 @@ export function SummaryCards({
           pending={activityPending}
           secondary={
             <ActivitySecondary
-              phonesLabel="Phones purchased"
-              phones={summary?.purchases.phones ?? null}
               today={summary?.purchases.today ?? null}
               pending={activityPending}
               failed={failed}

@@ -314,12 +314,12 @@ describe('DashboardPage — rendering contract', () => {
     // …and the position cards state their CONCISE cross-FY basis (the
     // verbose repetition became "All FYs" — the corrected design).
     expect(screen.getAllByText('All FYs · Outstanding now').length).toBe(2)
-    // Phone counts are the period's actual device count with the card's
-    // contextual label — a SEPARATE row from today's monetary activity.
-    expect(screen.getByText('Phones sold')).toBeTruthy()
-    expect(screen.getByText('Phones purchased')).toBeTruthy()
-    expect(screen.getAllByText('3 phones').length).toBe(1)
-    expect(screen.getAllByText('2 phones').length).toBe(1)
+    // §7.1: the phone-count rows are REMOVED — device counts live in the
+    // registers and analytics, never on the dashboard cards.
+    expect(screen.queryByText('Phones sold')).toBeNull()
+    expect(screen.queryByText('Phones purchased')).toBeNull()
+    expect(screen.queryByText('3 phones')).toBeNull()
+    expect(screen.queryByText('2 phones')).toBeNull()
     // Today's monetary activity is its own clearly labelled row.
     expect(screen.getAllByText('Today').length).toBe(2)
     // Amounts render from the fixtures.
@@ -424,7 +424,7 @@ describe('DashboardPage — failure states (never zero financial data)', () => {
     for (const label of ['Sales', 'Purchases', 'Receivables', 'Payables']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0)
     }
-    expect(screen.getByText('Phones sold')).toBeTruthy()
+    expect(screen.getAllByText('Today').length).toBe(2)
     expect(screen.getByText('Outstanding invoices')).toBeTruthy()
     // DASH-02: a failed first request never renders as zero financial
     // data — no money values render at all (unavailable placeholders,
@@ -469,14 +469,18 @@ describe('DashboardPage — the permanent structural contract', () => {
     expect(screen.getAllByText('Today').length).toBe(2)
 
     // The Business Activity chart frame: the permanent SVG plot with its
-    // 4 gridlines + baseline, its legend and its totals footer.
+    // 4 gridlines + baseline and its legend (the redundant monetary
+    // totals footer beneath the graph is removed — §7.2).
     const chart = document.querySelector('svg[viewBox="0 0 640 220"]')
     expect(chart).toBeTruthy()
     expect(chart!.querySelectorAll('line').length).toBe(5)
     expect(screen.getByText('Sales & Purchases')).toBeTruthy()
     expect(screen.getByRole('tablist', { name: 'Business activity view' })).toBeTruthy()
-    expect(screen.getByText('Sales:')).toBeTruthy()
-    expect(screen.getByText('Purchases:')).toBeTruthy()
+    // The legend stays permanent — 3 occurrences of each series label:
+    // the sidebar nav item + the summary card label + the legend item
+    // (the totals footer is gone).
+    expect(screen.getAllByText('Sales').length).toBe(3)
+    expect(screen.getAllByText('Purchases').length).toBe(3)
 
     // The Payment Overview permanent anatomy: tabs, semicircle, rows,
     // count blocks.

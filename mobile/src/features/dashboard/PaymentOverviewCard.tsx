@@ -7,9 +7,13 @@
  * semicircular settlement arc (the settled portion in the soft violet
  * gradient over a pale lavender outstanding track — the native SVG
  * SettlementArc) with the authoritative amount-based percentage inside it,
- * the concise monetary context under it, the balanced received/paid and
- * outstanding figures, and the readable invoice-state counts. For sales
- * the settled label is "Collected"; for purchases "Settled".
+ * the concise payable-total + period context under it, the balanced
+ * received/paid and outstanding figures, and the readable invoice-state
+ * counts. For sales the settled label is "Collected"; for purchases
+ * "Settled". Each monetary value appears exactly ONCE (§7.3 — the paid
+ * amount previously appeared both in the context line and as the
+ * Received figure; the context line now states only the payable total and
+ * the period basis it belongs to).
  *
  * PERMANENT STRUCTURE (§47): the header, the semicircle, the
  * monetary-context line, the two-figure row, the document-count region and
@@ -192,15 +196,11 @@ export function PaymentOverviewCard({
           accessibilityLabel={`Settlement of ${periodLabel}: ${ariaDescription}`}
         />
 
-        {/* The concise monetary context: paid of total payable, on the
-            selected period basis. */}
+        {/* The concise context line: the period's PAYABLE TOTAL on the
+            selected period basis (§7.3 — paidAmount is stated once, as the
+            Received/Paid figure below; the context never repeats it). */}
         <View style={styles.contextRow}>
-          {data?.paidAmount != null ? (
-            <MoneyText value={data.paidAmount} size="sm" />
-          ) : (
-            <Text style={styles.unavailableSm}>—</Text>
-          )}
-          <Text style={styles.contextJoin}>of</Text>
+          <Text style={styles.contextLead}>Payable</Text>
           {data?.totalPayable != null ? (
             <MoneyText value={data.totalPayable} size="sm" tone={data.totalPayable === 0 ? 'muted' : 'default'} />
           ) : (
@@ -312,9 +312,9 @@ const styles = StyleSheet.create({
     gap: SPACE.sm,
     flexWrap: 'wrap',
   },
-  contextJoin: {
+  contextLead: {
     fontSize: FONT.caption,
-    color: TEXT_DISABLED,
+    color: TEXT_SECONDARY,
   },
   contextPeriod: {
     fontSize: FONT.caption,
