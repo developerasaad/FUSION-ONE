@@ -41,7 +41,9 @@ from playwright.sync_api import sync_playwright
 
 PORT = 8082
 BASE = f"http://127.0.0.1:{PORT}"
-OUT = "/home/z/my-project/scripts/verification/web"
+# The evidence directory — relative to THIS script (the same checkout it
+# verifies, whether the development sandbox or a CI runner).
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 os.makedirs(OUT, exist_ok=True)
 
 VIEWPORTS = [
