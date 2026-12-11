@@ -29,7 +29,10 @@
  * The outstanding positions are period-INDEPENDENT, so an activity-period
  * switch inside the same financial year keeps the last authoritative
  * position figures visible instead of flashing placeholders (the same
- * retention contract as the web card).
+ * retention contract as the web card). The retention identity is the
+ * ACTUAL financial-year context — the explicit historical FY id, or the
+ * open year in normal operation — so one financial-year context's
+ * retained positions can never leak into a different year's presentation.
  */
 import { useEffect, useRef } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
@@ -58,10 +61,10 @@ function pendingPosition(): DashboardPosition {
  *  CONCISE cross-financial-year context (§9.1: the verbose repeated
  *  explanation became "All FYs"), with the explicit closing-position
  *  distinctions preserved for historical browsing. */
-function positionCaption(position: DashboardPosition): string {
+function positionCaption(position: DashboardPosition): string | null {
   switch (position.basis) {
     case 'current':
-      return 'All FYs · Outstanding now'
+      return null
     case 'closing':
       return 'Closing position'
     case 'synthesized':
@@ -80,7 +83,7 @@ interface MetricCardProps {
   /** The concise context caption (the position cards keep one; the
    *  activity cards omit it — the global period selector already
    *  establishes their period, §9.1). */
-  caption?: string
+  caption?: string | null
   /** True while no authoritative data exists yet (pending placeholders). */
   pending: boolean
   /** The secondary region renders only when the mode carries a row
@@ -109,7 +112,7 @@ function MetricCard({ label, icon: Icon, iconBg, iconColor, primary, caption, pe
           <MoneyText value={primary} size="lg" />
         )}
       </View>
-      {caption ? (
+      {caption != null ? (
         <Text style={styles.caption} numberOfLines={2}>
           {caption}
         </Text>
@@ -212,19 +215,27 @@ interface RetainedPositions {
 export function SummaryCards({
   query,
   historical = false,
+  fyId = null,
 }: {
   query: UseQueryResult<DashboardSummary>
   /** True while the user deliberately browses a historical financial
    *  year — today's activity does not apply there (§9.1). */
   historical?: boolean
+  /** The ACTUAL financial-year context identity — the explicit historical
+   *  FY id, or null for the open year. The position-retention key derives
+   *  from it, so retained positions are always scoped to the same FY
+   *  context (an open-year presentation never inherits a closed year's
+   *  positions, and one closed year never inherits another's). */
+  fyId?: string | null
 }) {
   const summary = query.data
   const pending = !summary && !query.isError
   const failed = query.isError && !summary
 
-  // The retention identity: the explicit FY context, or the open year.
-  // A different FY context never inherits another year's positions.
-  const retentionKey = 'open'
+  // The retention identity: the ACTUAL FY context (the explicit
+  // historical id while browsing history; the open year otherwise). A
+  // different FY context never inherits another year's positions.
+  const retentionKey = fyId ?? 'open'
   const positionsRef = useRef<Map<string, RetainedPositions>>(new Map())
   useEffect(() => {
     if (summary) {
@@ -300,7 +311,7 @@ export function SummaryCards({
           primary={receivables.amount}
           caption={positionCaption(receivables)}
           pending={positionPending}
-          secondary={<PositionDocuments label="Outstanding invoices" position={receivables} pending={positionPending} />}
+          secondary={<PositionDocuments label="Invoices" position={receivables} pending={positionPending} />}
         />
         <MetricCard
           label="Payables"
@@ -310,7 +321,7 @@ export function SummaryCards({
           primary={payables.amount}
           caption={positionCaption(payables)}
           pending={positionPending}
-          secondary={<PositionDocuments label="Outstanding bills" position={payables} pending={positionPending} />}
+          secondary={<PositionDocuments label="Bills" position={payables} pending={positionPending} />}
         />
       </View>
     </View>

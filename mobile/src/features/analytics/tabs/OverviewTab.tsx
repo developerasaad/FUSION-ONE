@@ -119,7 +119,6 @@ export function OverviewTab({ request, onFyEcho, isPeriodEmpty }: AnalyticsTabPr
               values: datasetPending ? null : trend.map((t) => t.purchases),
             },
           ]}
-          labelStride={2}
           emptyMessage="No sales or purchases in this period yet."
           accessibilityLabel="Monthly sales and purchases trend"
         />

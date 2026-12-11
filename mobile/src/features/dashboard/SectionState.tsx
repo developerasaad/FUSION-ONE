@@ -5,16 +5,20 @@
  * SectionState — the shared per-section state presentations of the mobile
  * dashboard (the counterpart of the web target's features/dashboard/
  * SectionState.tsx): the inline error + Retry, the refresh indication and
- * the refresh-failed indication, each rendered inside the PERMANENTLY
- * ALLOCATED status slot every section card reserves (a fixed-height region
- * — the permanent-card-geometry discipline §47).
+ * the refresh-failed indication.
  *
- * WEB-DEVIATION (documented): the web kit renders its refresh indicators as
- * zero-footprint header overlays (CSS absolute positioning); native has no
- * such layout-free overlay need — the states render inside the card's
- * reserved status slot, so a state transition still never reflows any card
- * region, and the section-state VOCABULARY (deferred / loading /
- * refreshing / refreshFailed / error) is the identical core derivation.
+ * STATUS-SLOT OWNERSHIP (the geometry contract): the status slot reserves
+ * NO permanent vertical space — a region that is quiet renders NOTHING (no
+ * blank band, no reserved strip whose only content is absence), and a
+ * state indication that appears EXPANDS the card naturally within its
+ * existing content flow. Permanent interface geometry means the chart,
+ * the meter, the header and the data regions keep their allocated
+ * geometry — it never means permanently allocating a large empty area
+ * for hypothetical messages. The consuming cards render the slot only
+ * while a state indication exists (the quiet states contribute no node at
+ * all), so a notice appearing or disappearing is the card's own honest
+ * content change — never a pre-reserved blank that pretends to be
+ * structure.
  */
 import { StyleSheet, Text, View } from 'react-native'
 
@@ -27,7 +31,9 @@ import { DANGER, FONT, SPACE, TEXT_DISABLED, TEXT_SECONDARY } from '@/theme/toke
 // their feature module.
 export { sectionStates, type SectionStates } from '@fusion-one/core'
 
-/** The permanently allocated status region every section card reserves. */
+/** The status region a card renders ONLY while a state indication exists
+ * (a quiet section renders no node at all — see the ownership contract
+ * above; the region takes exactly the height its message needs). */
 export function SectionStatusSlot({ children }: { children: React.ReactNode }) {
   return <View style={styles.slot}>{children}</View>
 }
@@ -98,9 +104,7 @@ export function SectionUnavailableNote({ children }: { children: string }) {
 
 const styles = StyleSheet.create({
   slot: {
-    minHeight: 30,
     alignItems: 'center',
-    justifyContent: 'center',
     alignSelf: 'stretch',
   },
   inlineRow: {

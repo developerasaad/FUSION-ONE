@@ -98,6 +98,20 @@ export function StockOverviewCard({ fy }: { fy: string | null }) {
         ? DANGER
         : TEXT_DISABLED
 
+  // The status indication — present only when there is one (the quiet
+  // states contribute no node at all; see SectionState's ownership note).
+  const statusContent = states.error ? (
+    <SectionErrorInline onRetry={() => void query.refetch()} message="Couldn't load the stock overview." />
+  ) : states.refreshFailed ? (
+    <SectionRefreshFailed onRetry={() => void query.refetch()} />
+  ) : data?.basis === 'missing' ? (
+    <Text style={styles.notice}>
+      No closing record exists for this financial year — its stock position cannot be shown.
+    </Text>
+  ) : states.refreshing ? (
+    <SectionRefreshing active={states.refreshing} />
+  ) : null
+
   return (
     <View ref={section.ref} style={styles.card}>
       <View style={styles.header}>
@@ -174,20 +188,10 @@ export function StockOverviewCard({ fy }: { fy: string | null }) {
         </View>
       </View>
 
-      {/* The contextual status slot — permanently allocated. */}
-      <SectionStatusSlot>
-        {states.error ? (
-          <SectionErrorInline onRetry={() => void query.refetch()} message="Couldn't load the stock overview." />
-        ) : states.refreshFailed ? (
-          <SectionRefreshFailed onRetry={() => void query.refetch()} />
-        ) : data?.basis === 'missing' ? (
-          <Text style={styles.notice}>
-            No closing record exists for this financial year — its stock position cannot be shown.
-          </Text>
-        ) : (
-          <SectionRefreshing active={states.refreshing} />
-        )}
-      </SectionStatusSlot>
+      {/* The contextual status region — rendered ONLY while an error, a
+          failed refresh, a closing-data disclosure or a refresh indication
+          exists (a quiet card contributes no node and no reserved band). */}
+      {statusContent != null ? <SectionStatusSlot>{statusContent}</SectionStatusSlot> : null}
     </View>
   )
 }

@@ -8,9 +8,17 @@
  * outline (the restrained outlined action) and destructive (the
  * financial-danger action). Pressed states stay in the design language:
  * the primary uses the INDIGO_PRESSED token; the other variants dim
- * slightly. Every control honors the 44dp minimum touch target (§76), the
- * loading state swaps the content for a spinner (the width never jumps),
- * and every instance carries an accessibility label.
+ * slightly. Every control honors the 44dp minimum touch target (§76), and
+ * every instance carries an accessibility label.
+ *
+ * LOADING KEEPS THE FOOTPRINT (the ownership contract): the button's
+ * intrinsic dimensions are established by its icon-and-label structure,
+ * and a loading state NEVER swaps that structure for a bare spinner —
+ * the icon and label stay mounted (visually suppressed), preserving the
+ * exact intrinsic width and height, while the spinner overlays the
+ * content centered. The button's geometry is therefore identical before,
+ * during and after the in-flight operation — no shrinking to a spinner,
+ * no reflow of the surrounding layout when the action completes.
  */
 import { useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
@@ -68,8 +76,6 @@ export function Button({
     },
   }[variant]
 
-  const showIcon = Icon != null && !loading
-
   return (
     <Pressable
       accessibilityRole="button"
@@ -88,21 +94,34 @@ export function Button({
         variant === 'outline' && !disabled && styles.outlineBorder,
       ]}
     >
-      {loading ? (
-        <View style={styles.loadingRow}>
-          <ActivityIndicator color={palette.spinner} size="small" />
-        </View>
-      ) : (
-        <View style={styles.contentRow}>
-          {showIcon && <Icon size={ICON} color={disabled ? TEXT_DISABLED : palette.foreground} />}
-          <Text
-            style={[styles.title, { color: disabled ? TEXT_DISABLED : palette.foreground }]}
-            numberOfLines={1}
-          >
-            {title}
-          </Text>
-        </View>
-      )}
+      {/* The ONE permanent icon-and-label structure — the loading state
+          suppresses its content visually WITHOUT unmounting it, so the
+          button keeps its exact footprint (the icon slot and the label
+          keep their measured widths; the spinner overlays the center). */}
+      <View style={styles.contentRow}>
+        {Icon != null ? (
+          <View style={styles.iconSlot} pointerEvents="none" accessible={false} accessibilityElementsHidden={loading}>
+            <Icon
+              size={ICON}
+              color={disabled ? TEXT_DISABLED : palette.foreground}
+              style={loading ? styles.suppressed : undefined}
+            />
+          </View>
+        ) : null}
+        <Text
+          style={[styles.title, { color: disabled ? TEXT_DISABLED : palette.foreground }, loading && styles.suppressed]}
+          numberOfLines={1}
+          accessible={false}
+          accessibilityElementsHidden={loading}
+        >
+          {title}
+        </Text>
+        {loading ? (
+          <View style={styles.spinnerOverlay} pointerEvents="none">
+            <ActivityIndicator color={palette.spinner} size="small" />
+          </View>
+        ) : null}
+      </View>
     </Pressable>
   )
 }
@@ -131,15 +150,29 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: BORDER,
   },
-  loadingRow: {
-    minHeight: ICON,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   contentRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: SPACE.sm,
+  },
+  iconSlot: {
+    width: ICON,
+    height: ICON,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  suppressed: {
+    opacity: 0,
+  },
+  spinnerOverlay: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   title: {
     fontSize: FONT.body,

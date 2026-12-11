@@ -115,7 +115,6 @@ export function MoneyTab({ request, onFyEcho, isPeriodEmpty }: AnalyticsTabProps
             { key: 'in', label: 'Money In', color: SERIES.moneyIn, values: datasetPending ? null : trend.map((t) => t.paymentsIn) },
             { key: 'out', label: 'Money Out', color: SERIES.moneyOut, values: datasetPending ? null : trend.map((t) => t.paymentsOut) },
           ]}
-          labelStride={2}
           emptyMessage="No payments recorded in this period."
           accessibilityLabel="Monthly money in and money out trend"
         />

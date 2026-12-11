@@ -18,27 +18,34 @@
  *
  * THE MOBILE-NATIVE GEOMETRY (§10 — the correction of the previous
  * desktop-viewBox aspect scaling): the chart geometry is derived from the
- * ACTUAL available dimensions — the plot width is the measured content
- * width (never a desktop aspect ratio), the plot height is a deliberate
- * phone-appropriate band (244dp), and every coordinate (paddings, bars,
- * labels) is computed in dp at 1:1. Dense daily timelines (up to 31
- * buckets) keep usable bar widths through a minimum group width with
- * horizontal scrolling — never squeezed into unreadability; monthly
- * timelines fit naturally.
+ * ACTUAL available dimensions — the viewport width is the measured
+ * content width (never a desktop aspect ratio, never an assumed
+ * default), the plot height is a deliberate phone-appropriate band
+ * (244dp), and every coordinate (paddings, bars, labels) is computed in
+ * dp at 1:1. Dense daily timelines (up to 31 buckets) keep usable bar
+ * widths through a minimum group width with horizontal scrolling — never
+ * squeezed into unreadability; monthly timelines fit naturally.
  *
- * NATIVE TAP INSPECTION (§10.4): each bucket group is a touch target;
- * tapping it highlights its bars (the others recede) and anchors a small
- * tooltip in the plot area with the EXACT authoritative values (full
- * money format — never compact approximations). The tooltip is an
- * absolute overlay — it never reflows the chart — and one further tap
- * dismisses it.
+ * ONE STABLE PLOTTING VIEWPORT (the ownership contract): the horizontal
+ * ScrollView wrapper is part of the chart's permanent structure in
+ * EVERY state — pending, empty and populated content all render through
+ * the same component tree, so data arriving never swaps the structure
+ * (the viewport width and the scrollable content width are DISTINCT:
+ * the viewport is the measured card width; the content extends beyond
+ * it only when the dense timeline's minimum group widths require it, and
+ * then the same wrapper scrolls).
  *
- * Every chart renders an accessible wrapper (role image + label) and
- * degrades to meaningful honest states — never a fabricated zero axis,
- * never an invented bar.
+ * AXIS LABELS (the collision-proof density rule): the displayed label is
+ * the ABBREVIATION the timeline actually has room for — monthly buckets
+ * render their three-letter month ("Apr"), daily buckets their day
+ * number ("12") — while the FULL authoritative label stays on the tap
+ * inspection tooltip and the accessibility description (every data
+ * bucket is preserved; only the printed axis text abbreviates). The
+ * printed density is derived from the MEASURED plot width and the
+ * label's own text requirement — never a fixed point-count heuristic.
  */
 import { useEffect, useId, useState } from 'react'
-import Svg, { Defs, LinearGradient, Line, Path, Rect, Stop, Text as SvgText } from 'react-native-svg'
+import Svg, { Circle, Defs, LinearGradient, Line, Path, Rect, Stop, Text as SvgText } from 'react-native-svg'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { ReactNode } from 'react'
 
@@ -81,14 +88,13 @@ export interface TrendSeries {
 }
 
 export interface TrendChartProps {
-  /** Bucket labels (e.g. "Apr 2026" monthly, "12 Oct 2026" daily). null =
-   *  the authoritative timeline is not yet resolved: the frame keeps its
-   *  geometry, the axis simply has no labels yet. */
+  /** Bucket labels (the FULL authoritative form — e.g. "Apr 2026" monthly,
+   *  "12 Oct 2026" daily). null = the authoritative timeline is not yet
+   *  resolved: the frame keeps its geometry, the axis simply has no labels
+   *  yet. The FULL label stays available to the inspection tooltip and
+   *  accessibility; the printed axis abbreviates it to fit. */
   points: string[] | null
   series: TrendSeries[]
-  /** Render only every Nth axis label (display density only, never data
-   *  loss). */
-  labelStride?: number
   /** Shown centered in the plot area when the dataset RESOLVES to
    *  all-zero (a confirmed empty period — never while unresolved). */
   emptyMessage: string
@@ -110,18 +116,36 @@ const CHART_HEIGHT = PLOT_HEIGHT + PAD.top + PAD.bottom
 /** The minimum group width a dense timeline keeps before the chart
  *  scrolls horizontally (§10.3 — usable bar widths over squeezed density). */
 const MIN_GROUP_W = 24
-/** The measured-width default before layout settles (dp). */
-const DEFAULT_CONTAINER_W = 360
+/** The estimated advance width of one axis-label glyph at the label font
+ * size (tabular numerals ≈ 0.6em at fontSize 9 ≈ 5.4dp). */
+const LABEL_GLYPH_W = 5.4
+/** The minimum breathing room between two adjacent printed labels (dp). */
+const LABEL_GAP = 6
+
+/** The printed axis abbreviation of a FULL authoritative bucket label —
+ * monthly ("Apr 2026") prints its three-letter month; daily ("12 Oct
+ * 2026") prints its day number. An unrecognized form prints verbatim
+ * (never a fabricated abbreviation). */
+function axisLabel(full: string): string {
+  const monthly = /^([A-Za-z]{3,})\s+(\d{4})$/.exec(full)
+  if (monthly) return monthly[1].slice(0, 3)
+  const daily = /^(\d{1,2})\s+[A-Za-z]{3,}\s+\d{4}$/.exec(full)
+  if (daily) return daily[1]
+  return full
+}
 
 export function TrendChart({
   points,
   series,
-  labelStride = 1,
   emptyMessage,
   overlay,
   accessibilityLabel,
 }: TrendChartProps) {
-  const [containerWidth, setContainerWidth] = useState(DEFAULT_CONTAINER_W)
+  // The measured viewport width — null until the container's first layout
+  // (no assumed default: a guessed 360dp on a 320dp screen is exactly the
+  // wrong-width flash the ownership contract forbids). The permanent frame
+  // renders from the first frame; its SVG geometry engages once measured.
+  const [viewportWidth, setViewportWidth] = useState<number | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
 
   const resolved = series.every((s) => s.values != null)
@@ -129,15 +153,32 @@ export function TrendChart({
   const confirmedEmpty = resolved && !hasData
   const pointList = points ?? []
 
-  // THE DP-NATIVE GEOMETRY: the frame width is the measured content width;
-  // a dense timeline (buckets × MIN_GROUP_W beyond it) extends the content
-  // and scrolls horizontally instead of squeezing the bars.
+  // THE DP-NATIVE GEOMETRY (viewport vs. content): the VIEWPORT is the
+  // measured container width; the CONTENT width is the larger of that and
+  // the dense timeline's minimum group widths. Before the first
+  // measurement the content stays empty (no fabricated width) and the
+  // permanent structure (frame wrapper, legend) is already in place.
+  const measured = viewportWidth ?? 0
   const contentForBuckets = PAD.left + PAD.right + Math.max(pointList.length, 1) * MIN_GROUP_W
-  const chartW = Math.max(containerWidth, contentForBuckets)
-  const scrollable = chartW > containerWidth + 1
+  const chartW = viewportWidth == null ? 0 : Math.max(measured, contentForBuckets)
   const plotW = chartW - PAD.left - PAD.right
   const groupW = pointList.length > 0 ? plotW / pointList.length : plotW
   const barW = Math.min(22, (groupW * 0.62) / Math.max(series.length, 1))
+
+  // The printed-label density from the ACTUAL geometry: a label (plus its
+  // breathing room) must fit one group width times the stride — derived per
+  // timeline from the measured plot, never a fixed point-count heuristic.
+  // The final bucket prints only when it clears the previous printed one
+  // by half a stride (no forced-last collision).
+  const axisLabels = pointList.map(axisLabel)
+  const widestLabel = axisLabels.reduce(
+    (max, label) => Math.max(max, label.length * LABEL_GLYPH_W),
+    0,
+  )
+  const stride =
+    pointList.length > 0 && groupW > 0
+      ? Math.max(1, Math.ceil((widestLabel + LABEL_GAP) / groupW))
+      : 1
 
   const max = Math.max(1, ...series.flatMap((s) => s.values ?? [0]))
   const niceMax = niceCeil(max)
@@ -164,16 +205,13 @@ export function TrendChart({
         )
       : 0
 
-  const chart = (
-    <View
-      accessibilityRole="image"
-      accessibilityLabel={accessibilityLabel}
-      style={styles.trendWrap}
-      onLayout={(e) => setContainerWidth(e.nativeEvent.layout.width)}
-    >
+  const frame = (
+    <View accessibilityRole="image" accessibilityLabel={accessibilityLabel} style={styles.chartFrame}>
       {/* The ONE permanent chart frame — populated, empty, pending and
-          error states all render through it (identical dp geometry). */}
-      <View style={styles.chartFrame}>
+          error states all render through it (identical dp geometry). The
+          frame is content-sized inside the scroll wrapper (the Svg's own
+          explicit width) — the viewport wrapper OUTSIDE owns the measured
+          available width. */}
         <Svg width={chartW} height={CHART_HEIGHT} viewBox={`0 0 ${chartW} ${CHART_HEIGHT}`}>
           {gridlines.map((y, i) => (
             <Line
@@ -247,11 +285,14 @@ export function TrendChart({
               )
             }),
           )}
-          {/* The displayed timeline labels (a selected group's label stays
-              emphasized — the inspection anchor). */}
+          {/* The printed timeline labels — the ABBREVIATED axis form, at
+              the density the measured geometry supports (a selected group's
+              label stays emphasized — the inspection anchor; the tooltip
+              carries the FULL authoritative label). */}
           {pointList.map((label, i) => {
-            const showLabel = i % labelStride === 0 || i === pointList.length - 1
-            if (!showLabel) return null
+            const lastIdx = pointList.length - 1
+            const clearsPrevious = i % stride === 0 || (i === lastIdx && lastIdx % stride > stride / 2)
+            if (!clearsPrevious) return null
             const emphasized = selected === i
             return (
               <SvgText
@@ -263,15 +304,16 @@ export function TrendChart({
                 fontWeight={emphasized ? '600' : '400'}
                 fill={emphasized ? TEXT_PRIMARY : TEXT_DISABLED}
               >
-                {label}
+                {axisLabels[i]}
               </SvgText>
             )
           })}
         </Svg>
 
         {/* The native tap-inspection targets — one per bucket group,
-            covering the plot column (large, arm-friendly targets). */}
-        {pointList.length > 0 ? (
+            covering the plot column (large, arm-friendly targets); the
+            plot engages once the viewport is measured. */}
+        {pointList.length > 0 && viewportWidth != null ? (
           <View style={[styles.tapRow, { left: PAD.left, width: plotW, top: PAD.top, height: PLOT_HEIGHT }]}>
             {pointList.map((label, i) => (
               <Pressable
@@ -316,26 +358,31 @@ export function TrendChart({
             {overlay}
           </View>
         ) : null}
-      </View>
-      {series.length > 1 ? <ChartLegend series={series} /> : null}
     </View>
   )
 
-  // Dense daily timelines scroll horizontally (usable bar widths); monthly
-  // timelines render statically at the measured width.
-  if (scrollable) {
-    return (
+  // ONE STABLE PLOTTING VIEWPORT (the ownership contract): the measured
+  // width comes from the NON-scrolling outer wrapper — the viewport the
+  // card grants the chart. The horizontal ScrollView is part of the
+  // chart's PERMANENT structure in every state (pending, empty, populated;
+  // static or dense-scrollable all render the same tree); the frame inside
+  // it sizes to the CONTENT width, which extends beyond the viewport only
+  // when the timeline's minimum group widths require it (a static chart
+  // simply cannot scroll). The legend stays in the viewport — always
+  // visible, never scrolled away.
+  return (
+    <View style={styles.trendWrap} onLayout={(e) => setViewportWidth(e.nativeEvent.layout.width)}>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        accessibilityLabel={accessibilityLabel}
+        alwaysBounceHorizontal={false}
         contentContainerStyle={styles.scrollContent}
       >
-        {chart}
+        {frame}
       </ScrollView>
-    )
-  }
-  return chart
+      {series.length > 1 ? <ChartLegend series={series} /> : null}
+    </View>
+  )
 }
 
 // ── SettlementArc — the 180° settlement semicircle ─────────────────────────
@@ -366,9 +413,15 @@ export interface SettlementArcProps {
 export function SettlementArc({ fraction, centerValue, centerLabel, accessibilityLabel }: SettlementArcProps) {
   // useId keeps gradient identifiers unique across simultaneous instances.
   const gradientId = `settlement-gradient-${useId()}`
-  const [containerWidth, setContainerWidth] = useState(280)
-  const arcW = Math.min(Math.max(containerWidth - SPACE.lg * 2, 200), SETTLEMENT_MAX_W)
-  const arcH = Math.round((arcW * SETTLEMENT_VB_H) / SETTLEMENT_VB_W)
+  // The measured available width — null until the first layout (the arc
+  // itself renders only once measured; the permanent wrapper structure is
+  // already mounted).
+  const [containerWidth, setContainerWidth] = useState<number | null>(null)
+  const arcWFinal =
+    containerWidth == null
+      ? 0
+      : Math.min(Math.max(containerWidth - SPACE.lg * 2, 200), SETTLEMENT_MAX_W)
+  const arcH = Math.round((arcWFinal * SETTLEMENT_VB_H) / SETTLEMENT_VB_W)
   const settled = fraction !== null && fraction > 0
   const clamped = fraction !== null ? Math.min(Math.max(fraction, 0), 1) : 0
   // The settled stroke: an arc of angle `theta = clamped·180°` starting at
@@ -383,6 +436,22 @@ export function SettlementArc({ fraction, centerValue, centerLabel, accessibilit
   const settledPath = settled
     ? `M ${startX} ${startY} A ${SETTLEMENT_R} ${SETTLEMENT_R} 0 0 1 ${endX.toFixed(3)} ${endY.toFixed(3)}`
     : null
+  // THE CAP DISKS (the coverage guarantee): the round cap of a stroke that
+  // ends at point P is EXACTLY the disk of radius strokeWidth/2 centered at
+  // P — the native renderers' stroke-cap handling of short gradient-stroked
+  // arcs is the observed defect (the exposed, unfilled starting cap on
+  // Android), so the caps are drawn EXPLICITLY as filled circles in the
+  // gradient's own endpoint colors (the start cap in the gradient's 0%
+  // color, the end cap in its 100% color — the exact colors the stroke
+  // carries at those points). The settled arc therefore continuously
+  // covers its starting cap whenever settlement is positive, at ANY
+  // fraction — including the extremely-small-positive arc whose stroked
+  // path alone degenerates to a near-zero-length segment.
+  const capR = SETTLEMENT_STROKE / 2
+  // Both caps render whenever settlement is positive — at 100% the end disk
+  // coincides with the track's right cap (the settled arc covers it).
+  const startCapVisible = settled
+  const endCapVisible = settled
 
   return (
     <View
@@ -391,8 +460,9 @@ export function SettlementArc({ fraction, centerValue, centerLabel, accessibilit
       style={styles.arcWrap}
       onLayout={(e) => setContainerWidth(e.nativeEvent.layout.width)}
     >
-      <Svg width={arcW} height={arcH} viewBox={`0 0 ${SETTLEMENT_VB_W} ${SETTLEMENT_VB_H}`}>
-        <Defs>
+      {containerWidth != null ? (
+        <Svg width={arcWFinal} height={arcH} viewBox={`0 0 ${SETTLEMENT_VB_W} ${SETTLEMENT_VB_H}`}>
+          <Defs>
           {/* The soft violet gradient for the settled portion — scoped to
               this instance via useId (multiple arcs never collide). */}
           <LinearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="0%">
@@ -412,17 +482,29 @@ export function SettlementArc({ fraction, centerValue, centerLabel, accessibilit
           strokeLinecap="round"
         />
         {/* The settled portion: 0% renders nothing (no artifact); 100%
-            coincides with the track's right end (no gap, no clipping). */}
+            coincides with the track's right end (no gap, no clipping). The
+            explicit CAP DISKS below continuously cover the arc's starting
+            cap whenever settlement is positive (the native coverage
+            guarantee — see the geometry note above). */}
         {settled && settledPath != null ? (
-          <Path
-            d={settledPath}
-            fill="none"
-            stroke={`url(#${gradientId})`}
-            strokeWidth={SETTLEMENT_STROKE}
-            strokeLinecap="round"
-          />
+          <>
+            <Path
+              d={settledPath}
+              fill="none"
+              stroke={`url(#${gradientId})`}
+              strokeWidth={SETTLEMENT_STROKE}
+              strokeLinecap="round"
+            />
+            {startCapVisible ? (
+              <Circle cx={startX} cy={startY} r={capR} fill={CHART.settlementGradientStart} />
+            ) : null}
+            {endCapVisible ? (
+              <Circle cx={endX} cy={endY} r={capR} fill={CHART.settlementGradientEnd} />
+            ) : null}
+          </>
         ) : null}
-      </Svg>
+        </Svg>
+      ) : null}
       {/* The center figure + restrained supporting label, in the WIDE part
           of the semicircle (the lower band near the baseline — at the arc's
           waist the text would collide with the stroke). */}

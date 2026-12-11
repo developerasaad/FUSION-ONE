@@ -118,10 +118,6 @@ export function BusinessActivityCard({
   }, [data, timelineIdentity])
   const points = data?.points ?? timelineRef.current.get(timelineIdentity) ?? null
 
-  // Dense daily timelines thin the displayed axis labels without dropping
-  // the underlying buckets (≤ 10 labels for a 31-day month).
-  const labelStride = points && points.length > 12 ? Math.max(1, Math.ceil(points.length / 10)) : 1
-
   // The chart series: static identity per view; per-bucket values exist
   // only once this view's authoritative response arrives.
   const chartSeries: TrendSeries[] = VIEW_SERIES[view].map((s) => {
@@ -133,6 +129,14 @@ export function BusinessActivityCard({
       values: authoritative?.values ?? null,
     }
   })
+
+  // The status indication — present only when there is one (the quiet
+  // states contribute no node at all; see SectionState's ownership note).
+  const statusContent = states.refreshFailed ? (
+    <SectionRefreshFailed onRetry={() => void query.refetch()} />
+  ) : states.refreshing ? (
+    <SectionRefreshing active={states.refreshing} />
+  ) : null
 
   return (
     <View ref={section.ref} style={styles.card}>
@@ -152,11 +156,14 @@ export function BusinessActivityCard({
       </View>
 
       {/* The ONE permanent chart frame — populated, empty, pending and
-          error states all render through it (identical geometry). */}
+          error states all render through it (identical geometry); the chart
+          owns its printed-label density from the measured plot width and
+          the labels' own text requirements (every authoritative bucket is
+          preserved — the tap inspection carries the full label and the
+          exact values). */}
       <TrendChart
         points={points}
         series={chartSeries}
-        labelStride={labelStride}
         emptyMessage={emptyMessage(view, period)}
         overlay={
           states.error ? (
@@ -172,15 +179,10 @@ export function BusinessActivityCard({
         }
       />
 
-      {/* The reserved status slot — a refresh, a failed refresh or a quiet
-          empty state never reflows the card. */}
-      <SectionStatusSlot>
-        {states.refreshFailed ? (
-          <SectionRefreshFailed onRetry={() => void query.refetch()} />
-        ) : (
-          <SectionRefreshing active={states.refreshing} />
-        )}
-      </SectionStatusSlot>
+      {/* The status region — rendered ONLY while a state indication exists
+          (a quiet section contributes no node and no reserved band; the
+          indication expands the card within its existing content flow). */}
+      {statusContent != null ? <SectionStatusSlot>{statusContent}</SectionStatusSlot> : null}
     </View>
   )
 }

@@ -21,11 +21,22 @@
  * loading, invalidation and refresh — the target never switches periods
  * based on whether data exists.
  *
+ * HEADER GEOMETRY (the ownership contract): the period selector's position
+ * is established by PREDEFINED structure only — the title + selector row's
+ * wrapping is decided by the static title and the static control widths
+ * against the viewport, never by the API-dependent caption below it (the
+ * caption owns its own full-width line). The selector therefore holds
+ * the same position and dimensions before, during and after a period
+ * switch. The FY metadata is retained independently while switching
+ * periods within one financial-year context; the selected period's date
+ * range resolves independently (a resolving placeholder while pending —
+ * never the PREVIOUS period's range presented as the new selection's).
+ *
  * FRESHNESS: the pull-to-refresh control invalidates the shared
  * ['analytics'] family (every dashboard section refreshes together with
  * the centralized business-mutation family). No polling.
  */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useQueryClient } from '@tanstack/react-query'
 
@@ -79,13 +90,36 @@ export function DashboardScreen() {
   // section-state family of the summary renders inside SummaryCards — the
   // shared error band with its ONE Retry.)
   const summaryQuery = useDashboardSummary(fy, period)
-  const fyEcho = summaryQuery.data?.fy
-  const fyLabel = fyEcho?.label ?? '—'
+
+  // The independently valid FY metadata — RETAINED while the activity
+  // query of a period switch re-resolves within the SAME financial-year
+  // context (the FY echo is a property of the FY context, not of the
+  // period), and cleared the moment the FY context identity itself
+  // changes (a different year's label never leaks into its successor).
+  const retainedFyRef = useRef<{ ctx: string | null; label: string } | null>(null)
+  const [fyLabel, setFyLabel] = useState<string>('—')
+  const echoedLabel = summaryQuery.data?.fy?.label
+  useEffect(() => {
+    if (echoedLabel != null && echoedLabel !== '') {
+      retainedFyRef.current = { ctx: fy, label: echoedLabel }
+      setFyLabel(echoedLabel)
+    } else if (retainedFyRef.current?.ctx !== fy) {
+      // A genuinely different FY context never inherits the previous
+      // year's retained label (pending resolves to the placeholder).
+      retainedFyRef.current = null
+      setFyLabel('—')
+    }
+  }, [echoedLabel, fy])
+
+  // The selected period's date range — resolved independently of the FY
+  // metadata: while the response for THIS selection is pending the
+  // caption carries the resolving placeholder, never the PREVIOUS
+  // period's range presented as the new selection's.
   const periodLabel = periodCaption(period)
   const resolvedRange = summaryQuery.data?.period
   const rangeText = resolvedRange
     ? `${formatRangeDate(resolvedRange.from)} – ${formatRangeDate(resolvedRange.to)}`
-    : null
+    : '…'
 
   const [refreshing, setRefreshing] = useState(false)
   const handleRefresh = async () => {
@@ -114,18 +148,18 @@ export function DashboardScreen() {
       {/* The historical-mode banner — the clear persistent indicator on
           this FY-scoped surface (normal operation renders nothing). */}
       <HistoricalFYBanner />
-      {/* ── header — static chrome; the quick actions live in the shell's
-          Create control (§38–39), never duplicated here. ───────────────── */}
+      {/* ── header — the predefined structure owns the geometry: the title +
+          period-selector row wraps on the STATIC widths alone (the title is
+          fixed text, the control is a fixed control — the wrap decision is
+          viewport-dependent only), and the API-dependent caption owns its
+          own full-width line beneath, so the selector holds its position
+          and dimensions before, during and after every period change. The
+          quick actions live in the shell's Create control (§38–39), never
+          duplicated here. ─────────────────────────────────────────────── */}
       <View style={styles.headerRow}>
-        <View style={styles.headerTextBlock}>
-          <Text accessibilityRole="header" style={styles.title}>
-            Overview
-          </Text>
-          <Text style={styles.caption}>
-            FY {fyLabel}
-            {rangeText != null ? ` · ${rangeText}` : ''}
-          </Text>
-        </View>
+        <Text accessibilityRole="header" style={styles.title}>
+          Overview
+        </Text>
         <SegmentedTabs
           tabs={PERIOD_TABS}
           value={period}
@@ -133,9 +167,12 @@ export function DashboardScreen() {
           accessibilityLabel="Dashboard period"
         />
       </View>
+      <Text style={styles.caption} numberOfLines={1}>
+        FY {fyLabel} · {rangeText}
+      </Text>
 
       {/* ── summary — the four headline cards ───────────────────────── */}
-      <SummaryCards query={summaryQuery} historical={fy != null} />
+      <SummaryCards query={summaryQuery} historical={fy != null} fyId={fy} />
 
       {/* ── the graph card + the separate settlement card + the stock
               overview + the activity preview (independently gated) ────── */}
@@ -160,19 +197,16 @@ const styles = StyleSheet.create({
   },
   headerRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACE.md,
     flexWrap: 'wrap',
-  },
-  headerTextBlock: {
-    flexShrink: 1,
-    gap: SPACE.xs,
   },
   title: {
     fontSize: FONT.heading,
     fontWeight: '600',
     color: TEXT_PRIMARY,
+    flexShrink: 1,
   },
   caption: {
     fontSize: FONT.caption,

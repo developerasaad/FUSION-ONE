@@ -169,7 +169,6 @@ export function PurchaseTab({ request, onFyEcho, isPeriodEmpty }: AnalyticsTabPr
           ]}
           // Display density only (never data loss): ~6 labels fit the
           // mobile plot width; the underlying buckets all remain.
-          labelStride={Math.max(1, Math.ceil(trend.length / 6))}
           emptyMessage="No qualifying supplier purchases in this period."
           accessibilityLabel="Qualifying purchase value over time"
         />

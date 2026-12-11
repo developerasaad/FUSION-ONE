@@ -156,6 +156,20 @@ export function PaymentOverviewCard({
   // The integrity warning keeps its established rose presentation.
   const noticeIsWarning = data?.state === 'inconsistent'
 
+  // The status indication — present only when there is one (the quiet
+  // states contribute no node at all; see SectionState's ownership note).
+  const statusContent = states.error ? (
+    <SectionErrorInline onRetry={() => void query.refetch()} message="Couldn't load the payment overview." />
+  ) : states.refreshFailed ? (
+    <SectionRefreshFailed onRetry={() => void query.refetch()} />
+  ) : notice != null ? (
+    <Text style={[styles.notice, noticeIsWarning && styles.noticeWarning]} accessibilityLabel={notice}>
+      {notice}
+    </Text>
+  ) : states.refreshing ? (
+    <SectionRefreshing active={states.refreshing} />
+  ) : null
+
   const ariaDescription = !data
     ? 'loading'
     : data.state === 'empty'
@@ -252,24 +266,11 @@ export function PaymentOverviewCard({
           </View>
         </View>
 
-        {/* The contextual status slot — permanently allocated, so a notice,
-            an error or a disclosure never moves the card. */}
-        <SectionStatusSlot>
-          {states.error ? (
-            <SectionErrorInline onRetry={() => void query.refetch()} message="Couldn't load the payment overview." />
-          ) : states.refreshFailed ? (
-            <SectionRefreshFailed onRetry={() => void query.refetch()} />
-          ) : notice != null ? (
-            <Text
-              style={[styles.notice, noticeIsWarning && styles.noticeWarning]}
-              accessibilityLabel={notice}
-            >
-              {notice}
-            </Text>
-          ) : (
-            <SectionRefreshing active={states.refreshing} />
-          )}
-        </SectionStatusSlot>
+        {/* The contextual status region — rendered ONLY while a notice, an
+            error or a refresh indication exists (a quiet card contributes no
+            node and no reserved band; an indication that appears expands the
+            card within its existing content flow). */}
+        {statusContent != null ? <SectionStatusSlot>{statusContent}</SectionStatusSlot> : null}
       </View>
     </View>
   )
