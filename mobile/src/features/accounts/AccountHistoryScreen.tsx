@@ -80,15 +80,31 @@ function TransactionListRow({ tx }: { tx: TransactionRow }) {
   )
 }
 
-/** The geometry-matched skeleton rows of the first load. */
+/** The canonical pending row — the SAME row card as a loaded record with
+ * placeholder slots for the unresolved fields (§8.2: no second,
+ * independently styled loading-only record layout). */
+function TransactionRowPending() {
+  return (
+    <View style={styles.rowCard} accessible={false}>
+      <View style={styles.rowMain}>
+        <Skeleton width={130} height={14} />
+        <Skeleton width={160} height={12} />
+        <Skeleton width={64} height={12} />
+      </View>
+      <View style={styles.rowRight}>
+        <Skeleton width={72} height={14} />
+        <Skeleton width={48} height={12} />
+      </View>
+    </View>
+  )
+}
+
+/** The first load: six pending records through the canonical row. */
 function RegisterSkeleton() {
   return (
     <View style={styles.skeletonBlock}>
       {Array.from({ length: 6 }, (_, i) => (
-        <View key={i} style={styles.skeletonCard}>
-          <Skeleton width={120} height={14} />
-          <Skeleton width={200} height={12} />
-        </View>
+        <TransactionRowPending key={i} />
       ))}
     </View>
   )
@@ -266,14 +282,6 @@ const styles = StyleSheet.create({
     color: TEXT_DISABLED,
   },
   skeletonBlock: {
-    gap: SPACE.sm,
-  },
-  skeletonCard: {
-    backgroundColor: SURFACE_CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: RADIUS.sm,
-    padding: SPACE.md,
     gap: SPACE.sm,
   },
 })

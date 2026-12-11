@@ -101,7 +101,7 @@ export default function PurchasesPage() {
       cellClassName: 'text-right',
       render: (p: any) => Number(p.due) > 0
         ? <span className="text-xs font-semibold tabular-nums text-rose-600">{Number(p.due).toLocaleString('en-IN', { minimumFractionDigits: 2 })} Rs.</span>
-        : <span className="text-xs font-semibold tabular-nums text-slate-300">0.00 Rs.</span>,
+        : <span className="text-xs font-semibold text-slate-300" aria-label="Nothing outstanding">—</span>,
     },
     {
       id: 'actions',

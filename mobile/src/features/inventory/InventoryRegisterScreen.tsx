@@ -34,6 +34,7 @@ import { withAlpha } from '@/ui/color'
 import { useShellContentInsets } from '@/components/shell'
 import { useDebouncedValue } from '@/features/use-debounced-value'
 import { ListFirstLoadError, ListStatusTail } from '@/features/list/ListStatusTail'
+import { CollapsibleSearchRegion, useCollapsibleSearch } from '@/features/list/CollapsibleSearch'
 import { useInfiniteListPagination } from '@/features/list/use-list-pagination'
 import { INVENTORY_PAGE_KEY, INVENTORY_SEARCH_KEY, type InventoryItem } from '@fusion-one/core'
 import { useInventoryPage, useInventorySearch, type InventorySearchRow } from './api'
@@ -83,16 +84,31 @@ function InventoryListRow({ item, onPress }: { item: InventoryItem; onPress: () 
   )
 }
 
-/** The geometry-matched skeleton rows of the first load. */
+/** The canonical pending row — the SAME row card as a loaded record with
+ * placeholder slots for the unresolved fields (§8.2: no second,
+ * independently styled loading-only record layout). */
+function InventoryRowPending() {
+  return (
+    <View style={styles.rowCard} accessible={false}>
+      <View style={styles.rowMain}>
+        <Skeleton width={140} height={14} />
+        <Skeleton width={150} height={12} />
+        <Skeleton width={90} height={12} />
+      </View>
+      <View style={styles.rowRight}>
+        <Skeleton width={64} height={16} />
+        <Skeleton width={72} height={16} />
+      </View>
+    </View>
+  )
+}
+
+/** The first load: six pending records through the canonical row. */
 function RegisterSkeleton() {
   return (
     <View style={styles.skeletonBlock}>
       {Array.from({ length: 6 }, (_, i) => (
-        <View key={i} style={styles.skeletonCard}>
-          <Skeleton width={140} height={14} />
-          <Skeleton width={180} height={12} />
-          <Skeleton width={90} height={18} />
-        </View>
+        <InventoryRowPending key={i} />
       ))}
     </View>
   )
@@ -102,6 +118,9 @@ export function InventoryRegisterScreen() {
   const router = useRouter()
   const contentInsets = useShellContentInsets()
   const queryClient = useQueryClient()
+
+  // §8.3: the scroll-synchronized collapse/reveal of the search toolbar.
+  const searchCollapse = useCollapsibleSearch()
 
   // Server-side search: the input is immediate; the ranked search receives
   // the debounced value (one request per pause, not per keystroke).
@@ -208,6 +227,8 @@ export function InventoryRegisterScreen() {
         )}
         onEndReached={searchActive ? undefined : browsePagination.loadMore}
         onEndReachedThreshold={0.5}
+        onScroll={searchCollapse.onScroll}
+        scrollEventThrottle={searchCollapse.scrollEventThrottle}
         ListHeaderComponent={
           <View style={styles.header}>
             <View style={styles.headerRow}>
@@ -228,28 +249,36 @@ export function InventoryRegisterScreen() {
                 />
               ) : null}
             </View>
-            <View style={styles.toolbarRow}>
-              <View style={styles.searchBox}>
-                <Search size={16} color={TEXT_SECONDARY} />
-                <TextInput
-                  accessibilityLabel="Search inventory by IMEI, brand or model"
-                  value={searchInput}
-                  onChangeText={setSearchInput}
-                  placeholder="IMEI, brand or model…"
-                  placeholderTextColor={TEXT_DISABLED}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  returnKeyType="search"
-                  style={styles.searchInput}
+            {/* §8.3: the search (with its status-filter toolbar — one
+                coordinated row) collapses as the records scroll up and
+                reveals the moment the scroll reverses; the query and the
+                selected filter are never reset. */}
+            <CollapsibleSearchRegion collapse={searchCollapse}>
+              <View style={styles.toolbarRow} onLayout={searchCollapse.measure}>
+                <View style={styles.searchBox}>
+                  <Search size={16} color={TEXT_SECONDARY} />
+                  <TextInput
+                    accessibilityLabel="Search inventory by IMEI, brand or model"
+                    value={searchInput}
+                    onChangeText={setSearchInput}
+                    placeholder="IMEI, brand or model…"
+                    placeholderTextColor={TEXT_DISABLED}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    returnKeyType="search"
+                    onFocus={() => searchCollapse.setFocused(true)}
+                    onBlur={() => searchCollapse.setFocused(false)}
+                    style={styles.searchInput}
+                  />
+                </View>
+                <SegmentedTabs
+                  tabs={STATUS_TABS}
+                  value={statusFilter}
+                  onChange={setStatusFilter}
+                  accessibilityLabel="Inventory status filter"
                 />
               </View>
-              <SegmentedTabs
-                tabs={STATUS_TABS}
-                value={statusFilter}
-                onChange={setStatusFilter}
-                accessibilityLabel="Inventory status filter"
-              />
-            </View>
+            </CollapsibleSearchRegion>
             {atSearchLimit ? (
               <Text style={styles.searchLimitNote}>
                 Showing top 50 matches — refine your search to narrow results.
@@ -381,14 +410,6 @@ const styles = StyleSheet.create({
     gap: SPACE.xs,
   },
   skeletonBlock: {
-    gap: SPACE.sm,
-  },
-  skeletonCard: {
-    backgroundColor: SURFACE_CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: RADIUS.sm,
-    padding: SPACE.md,
     gap: SPACE.sm,
   },
 })

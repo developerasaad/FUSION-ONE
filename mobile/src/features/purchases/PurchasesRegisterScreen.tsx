@@ -11,12 +11,19 @@
  * the "Load more" tail (the shared scroll-to-load contract) and
  * pull-to-refresh (the whole register refetches honestly).
  *
- * Every figure is backend-authoritative: total and due render verbatim
+ * Every figure is backend-authoritative: total renders verbatim
  * (MoneyText + the core money format), the status badge derives through the
  * one display-status vocabulary (cancelled/partial/unpaid/paid/active), and
- * a cancelled row dims with the derived Cancelled badge. Row press opens
- * the purchase detail. The register header carries the New Purchase action
- * (the Create sheet's Create Purchase action opens the same editor).
+ * a cancelled row dims with the derived Cancelled badge. The Due line
+ * renders ONLY a meaningful positive outstanding balance (§8.1 — a zero
+ * due adds nothing the status badge does not already state). Row press
+ * opens the purchase detail. The register header carries the New Purchase
+ * action (the Create sheet's Create Purchase action opens the same editor).
+ *
+ * The first load renders pending records through the SAME canonical row
+ * card with placeholder slots (§8.2 — no independently styled loading-only
+ * record layout), and the search collapses/reveals with the scroll
+ * direction (§8.3 — the shared CollapsibleSearch region).
  *
  * FULL-BLEED PUSHED SURFACE (the shell-visibility contract): this route is
  * one level deeper than the tabs — no AppHeader, no BottomNav, no FAB —
@@ -50,6 +57,7 @@ import { useHistoricalFY } from '@/features/fy/fy-context'
 import { withAlpha } from '@/ui/color'
 import { useDebouncedValue } from '@/features/use-debounced-value'
 import { ListFirstLoadError, ListStatusTail } from '@/features/list/ListStatusTail'
+import { CollapsibleSearchRegion, useCollapsibleSearch } from '@/features/list/CollapsibleSearch'
 import { useInfiniteListPagination } from '@/features/list/use-list-pagination'
 import { INVOICE_STATUS_PRESENTATION, deriveInvoiceStatus } from '@/features/sales/invoice-status'
 import { usePurchasesPage } from './api'
@@ -95,25 +103,41 @@ function PurchaseListRow({ purchase }: { purchase: PurchaseRow }) {
       </View>
       <View style={styles.rowRight}>
         <MoneyText value={purchase.total} tone={cancelled ? 'muted' : 'default'} />
-        <Text style={[styles.dueText, due > 0 ? styles.dueOwed : styles.dueClear]}>
-          Due ₹{formatMoney(due)}
-        </Text>
+        {/* §8.1: the due line renders only a MEANINGFUL positive balance —
+            a zero due communicates nothing the status badge does not. */}
+        {due > 0 ? <Text style={styles.dueOwed}>Due ₹{formatMoney(due)}</Text> : null}
         <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
       </View>
     </Pressable>
   )
 }
 
-/** The geometry-matched skeleton rows of the first load. */
+/** The canonical pending row — the SAME row card as a loaded record with
+ * placeholder slots for the unresolved fields (§8.2: no second,
+ * independently styled loading-only record layout). The slot skeletons
+ * match the loaded fields' line boxes exactly. */
+function PurchaseRowPending() {
+  return (
+    <View style={styles.rowCard} accessible={false}>
+      <View style={styles.rowMain}>
+        <Skeleton width={110} height={14} />
+        <Skeleton width={140} height={12} />
+        <Skeleton width={64} height={12} />
+      </View>
+      <View style={styles.rowRight}>
+        <Skeleton width={88} height={16} />
+        <Skeleton width={72} height={16} />
+      </View>
+    </View>
+  )
+}
+
+/** The first load: six pending records through the canonical row. */
 function RegisterSkeleton() {
   return (
     <View style={styles.skeletonBlock}>
       {Array.from({ length: 6 }, (_, i) => (
-        <View key={i} style={styles.skeletonCard}>
-          <Skeleton width={120} height={14} />
-          <Skeleton width={200} height={12} />
-          <Skeleton width={96} height={20} />
-        </View>
+        <PurchaseRowPending key={i} />
       ))}
     </View>
   )
@@ -123,6 +147,9 @@ export function PurchasesRegisterScreen() {
   const router = useRouter()
   const insets = useSafeAreaInsets()
   const queryClient = useQueryClient()
+
+  // §8.3: the scroll-synchronized collapse/reveal of the search field.
+  const searchCollapse = useCollapsibleSearch()
 
   // Server-side search: the input is immediate; the query receives the
   // debounced value (one paginated request per pause, not per keystroke).
@@ -193,6 +220,8 @@ export function PurchasesRegisterScreen() {
         renderItem={({ item }) => <PurchaseListRow purchase={item} />}
         onEndReached={pagination.loadMore}
         onEndReachedThreshold={0.5}
+        onScroll={searchCollapse.onScroll}
+        scrollEventThrottle={searchCollapse.scrollEventThrottle}
         ListHeaderComponent={
           <View style={styles.header}>
             <HistoricalFYBanner />
@@ -207,20 +236,27 @@ export function PurchasesRegisterScreen() {
                 <Button title="New Purchase" onPress={() => router.push('/purchases/new' as Href)} />
               ) : null}
             </View>
-            <View style={styles.searchBox}>
-              <Search size={16} color={TEXT_SECONDARY} />
-              <TextInput
-                accessibilityLabel="Search bills or suppliers"
-                value={searchInput}
-                onChangeText={setSearchInput}
-                placeholder="Search bills or suppliers…"
-                placeholderTextColor={TEXT_DISABLED}
-                autoCapitalize="none"
-                autoCorrect={false}
-                returnKeyType="search"
-                style={styles.searchInput}
-              />
-            </View>
+            {/* §8.3: the search collapses as the records scroll up and
+                reveals the moment the scroll reverses — the shared
+                scroll-synchronized region (query and filters never reset). */}
+            <CollapsibleSearchRegion collapse={searchCollapse}>
+              <View style={styles.searchBox} onLayout={searchCollapse.measure}>
+                <Search size={16} color={TEXT_SECONDARY} />
+                <TextInput
+                  accessibilityLabel="Search bills or suppliers"
+                  value={searchInput}
+                  onChangeText={setSearchInput}
+                  placeholder="Search bills or suppliers…"
+                  placeholderTextColor={TEXT_DISABLED}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="search"
+                  onFocus={() => searchCollapse.setFocused(true)}
+                  onBlur={() => searchCollapse.setFocused(false)}
+                  style={styles.searchInput}
+                />
+              </View>
+            </CollapsibleSearchRegion>
           </View>
         }
         ListEmptyComponent={listEmpty()}
@@ -321,26 +357,13 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     gap: SPACE.xs,
   },
-  dueText: {
-    fontSize: FONT.caption,
-    fontVariant: ['tabular-nums'],
-  },
   dueOwed: {
+    fontSize: FONT.caption,
     color: DANGER,
     fontWeight: '600',
-  },
-  dueClear: {
-    color: TEXT_DISABLED,
+    fontVariant: ['tabular-nums'],
   },
   skeletonBlock: {
-    gap: SPACE.sm,
-  },
-  skeletonCard: {
-    backgroundColor: SURFACE_CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: RADIUS.sm,
-    padding: SPACE.md,
     gap: SPACE.sm,
   },
 })

@@ -48,6 +48,7 @@ import { useHistoricalFY } from '@/features/fy/fy-context'
 import { withAlpha } from '@/ui/color'
 import { useDebouncedValue } from '@/features/use-debounced-value'
 import { ListFirstLoadError, ListStatusTail } from '@/features/list/ListStatusTail'
+import { CollapsibleSearchRegion, useCollapsibleSearch } from '@/features/list/CollapsibleSearch'
 import { useInfiniteListPagination } from '@/features/list/use-list-pagination'
 import { ReceiptSendButton, useReceiptSend } from '@/features/payments/receipt-send'
 import { usePaymentsRegister } from './api'
@@ -115,16 +116,31 @@ function PaymentListRow({
   )
 }
 
-/** The geometry-matched skeleton rows of the first load. */
+/** The canonical pending row — the SAME row card as a loaded record with
+ * placeholder slots for the unresolved fields (§8.2: no second,
+ * independently styled loading-only record layout). */
+function PaymentRowPending() {
+  return (
+    <View style={styles.rowCard} accessible={false}>
+      <View style={styles.rowMain}>
+        <Skeleton width={120} height={14} />
+        <Skeleton width={72} height={12} />
+        <Skeleton width={64} height={12} />
+      </View>
+      <View style={styles.rowRight}>
+        <Skeleton width={88} height={16} />
+        <Skeleton width={64} height={12} />
+      </View>
+    </View>
+  )
+}
+
+/** The first load: six pending records through the canonical row. */
 function RegisterSkeleton() {
   return (
     <View style={styles.skeletonBlock}>
       {Array.from({ length: 6 }, (_, i) => (
-        <View key={i} style={styles.skeletonCard}>
-          <Skeleton width={140} height={14} />
-          <Skeleton width={200} height={12} />
-          <Skeleton width={96} height={20} />
-        </View>
+        <PaymentRowPending key={i} />
       ))}
     </View>
   )
@@ -133,6 +149,9 @@ function RegisterSkeleton() {
 export function PaymentsRegisterScreen() {
   const insets = useSafeAreaInsets()
   const queryClient = useQueryClient()
+
+  // §8.3: the scroll-synchronized collapse/reveal of the search field.
+  const searchCollapse = useCollapsibleSearch()
 
   // Payments In / Payments Out — the application's ONE segmented tab
   // selector; the direction rides the query key (a changed tab is a fresh
@@ -225,6 +244,8 @@ export function PaymentsRegisterScreen() {
         )}
         onEndReached={pagination.loadMore}
         onEndReachedThreshold={0.5}
+        onScroll={searchCollapse.onScroll}
+        scrollEventThrottle={searchCollapse.scrollEventThrottle}
         ListHeaderComponent={
           <View style={styles.header}>
             <HistoricalFYBanner />
@@ -244,20 +265,27 @@ export function PaymentsRegisterScreen() {
                   ? 'Received and made payments'
                   : 'Made purchase payments'}
             </Text>
-            <View style={styles.searchBox}>
-              <Search size={16} color={TEXT_SECONDARY} />
-              <TextInput
-                accessibilityLabel="Search by party or bill number"
-                value={searchInput}
-                onChangeText={setSearchInput}
-                placeholder="Search by party or bill number"
-                placeholderTextColor={TEXT_DISABLED}
-                autoCapitalize="none"
-                autoCorrect={false}
-                returnKeyType="search"
-                style={styles.searchInput}
-              />
-            </View>
+            {/* §8.3: the search collapses as the records scroll up and
+                reveals the moment the scroll reverses — the shared
+                scroll-synchronized region (query and filters never reset). */}
+            <CollapsibleSearchRegion collapse={searchCollapse}>
+              <View style={styles.searchBox} onLayout={searchCollapse.measure}>
+                <Search size={16} color={TEXT_SECONDARY} />
+                <TextInput
+                  accessibilityLabel="Search by party or bill number"
+                  value={searchInput}
+                  onChangeText={setSearchInput}
+                  placeholder="Search by party or bill number"
+                  placeholderTextColor={TEXT_DISABLED}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="search"
+                  onFocus={() => searchCollapse.setFocused(true)}
+                  onBlur={() => searchCollapse.setFocused(false)}
+                  style={styles.searchInput}
+                />
+              </View>
+            </CollapsibleSearchRegion>
             {/* The read-only note while browsing a closed financial year —
                 the receipt sends stay disabled, exactly like the web. */}
             {fy != null ? (
@@ -390,14 +418,6 @@ const styles = StyleSheet.create({
     color: TEXT_DISABLED,
   },
   skeletonBlock: {
-    gap: SPACE.sm,
-  },
-  skeletonCard: {
-    backgroundColor: SURFACE_CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: RADIUS.sm,
-    padding: SPACE.md,
     gap: SPACE.sm,
   },
 })

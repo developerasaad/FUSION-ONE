@@ -44,6 +44,7 @@ import { Skeleton } from '@/ui/Skeleton'
 import { withAlpha } from '@/ui/color'
 import { useDebouncedValue } from '@/features/use-debounced-value'
 import { ListFirstLoadError, ListStatusTail } from '@/features/list/ListStatusTail'
+import { CollapsibleSearchRegion, useCollapsibleSearch } from '@/features/list/CollapsibleSearch'
 import { useInfiniteListPagination } from '@/features/list/use-list-pagination'
 import { useProformasPage } from './api'
 
@@ -92,16 +93,31 @@ function ProformaListRow({ proforma }: { proforma: ProformaRow }) {
   )
 }
 
-/** The geometry-matched skeleton rows of the first load. */
+/** The canonical pending row — the SAME row card as a loaded record with
+ * placeholder slots for the unresolved fields (§8.2: no second,
+ * independently styled loading-only record layout). */
+function ProformaRowPending() {
+  return (
+    <View style={styles.rowCard} accessible={false}>
+      <View style={styles.rowMain}>
+        <Skeleton width={110} height={14} />
+        <Skeleton width={140} height={12} />
+        <Skeleton width={64} height={12} />
+      </View>
+      <View style={styles.rowRight}>
+        <Skeleton width={72} height={16} />
+        <Skeleton width={88} height={16} />
+      </View>
+    </View>
+  )
+}
+
+/** The first load: six pending records through the canonical row. */
 function RegisterSkeleton() {
   return (
     <View style={styles.skeletonBlock}>
       {Array.from({ length: 6 }, (_, i) => (
-        <View key={i} style={styles.skeletonCard}>
-          <Skeleton width={140} height={14} />
-          <Skeleton width={200} height={12} />
-          <Skeleton width={96} height={20} />
-        </View>
+        <ProformaRowPending key={i} />
       ))}
     </View>
   )
@@ -111,6 +127,9 @@ export function ProformasRegisterScreen() {
   const router = useRouter()
   const insets = useSafeAreaInsets()
   const queryClient = useQueryClient()
+
+  // §8.3: the scroll-synchronized collapse/reveal of the search field.
+  const searchCollapse = useCollapsibleSearch()
 
   // Server-side search: the input is immediate; the query receives the
   // debounced value (one paginated request per pause, not per keystroke).
@@ -181,6 +200,8 @@ export function ProformasRegisterScreen() {
         renderItem={({ item }) => <ProformaListRow proforma={item} />}
         onEndReached={pagination.loadMore}
         onEndReachedThreshold={0.5}
+        onScroll={searchCollapse.onScroll}
+        scrollEventThrottle={searchCollapse.scrollEventThrottle}
         ListHeaderComponent={
           <View style={styles.header}>
             <HistoricalFYBanner />
@@ -195,27 +216,27 @@ export function ProformasRegisterScreen() {
                 <Button title="New Proforma" onPress={() => router.push('/proformas/new' as Href)} />
               ) : null}
             </View>
-            <View style={styles.searchBox}>
-              <Search size={16} color={TEXT_SECONDARY} />
-              <TextInput
-                accessibilityLabel="Search proformas or customers"
-                value={searchInput}
-                onChangeText={setSearchInput}
-                placeholder="Search proformas or customers…"
-                placeholderTextColor={TEXT_DISABLED}
-                autoCapitalize="none"
-                autoCorrect={false}
-                returnKeyType="search"
-                style={styles.searchInput}
-              />
-            </View>
-            {/* The honest document/messaging seam — the web register's row
-                quick actions (Save PDF / Share / WhatsApp / Print) ride the
-                invoice-artifact + messaging pipelines, later mobile
-                batches; no fake controls render. */}
-            <Text style={styles.seamNote}>
-              Sharing quotation PDFs arrives with the documents batch.
-            </Text>
+            {/* §8.3: the search collapses as the records scroll up and
+                reveals the moment the scroll reverses — the shared
+                scroll-synchronized region (query and filters never reset). */}
+            <CollapsibleSearchRegion collapse={searchCollapse}>
+              <View style={styles.searchBox} onLayout={searchCollapse.measure}>
+                <Search size={16} color={TEXT_SECONDARY} />
+                <TextInput
+                  accessibilityLabel="Search proformas or customers"
+                  value={searchInput}
+                  onChangeText={setSearchInput}
+                  placeholder="Search proformas or customers…"
+                  placeholderTextColor={TEXT_DISABLED}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="search"
+                  onFocus={() => searchCollapse.setFocused(true)}
+                  onBlur={() => searchCollapse.setFocused(false)}
+                  style={styles.searchInput}
+                />
+              </View>
+            </CollapsibleSearchRegion>
           </View>
         }
         ListEmptyComponent={listEmpty()}
@@ -273,11 +294,6 @@ const styles = StyleSheet.create({
     color: TEXT_PRIMARY,
     paddingVertical: SPACE.sm,
   },
-  seamNote: {
-    fontSize: FONT.caption,
-    color: TEXT_DISABLED,
-    textAlign: 'center',
-  },
   rowCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -323,14 +339,6 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   skeletonBlock: {
-    gap: SPACE.sm,
-  },
-  skeletonCard: {
-    backgroundColor: SURFACE_CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: RADIUS.sm,
-    padding: SPACE.md,
     gap: SPACE.sm,
   },
 })

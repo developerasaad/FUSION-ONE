@@ -102,16 +102,32 @@ function TradeInListRow({ tradeIn }: { tradeIn: TradeInRegisterRow }) {
   )
 }
 
-/** The geometry-matched skeleton rows of the first load. */
+/** The canonical pending row — the SAME row card as a loaded record with
+ * placeholder slots for the unresolved fields (§8.2: no second,
+ * independently styled loading-only record layout). */
+function TradeInRowPending() {
+  return (
+    <View style={styles.rowCard} accessible={false}>
+      <View style={styles.rowMain}>
+        <Skeleton width={130} height={14} />
+        <Skeleton width={110} height={12} />
+        <Skeleton width={150} height={12} />
+        <Skeleton width={72} height={16} />
+      </View>
+      <View style={styles.rowRight}>
+        <Skeleton width={64} height={14} />
+        <Skeleton width={80} height={12} />
+      </View>
+    </View>
+  )
+}
+
+/** The first load: five pending records through the canonical row. */
 function RegisterSkeleton() {
   return (
     <View style={styles.skeletonBlock}>
       {Array.from({ length: 5 }, (_, i) => (
-        <View key={i} style={styles.skeletonCard}>
-          <Skeleton width={160} height={14} />
-          <Skeleton width={120} height={12} />
-          <Skeleton width={96} height={20} />
-        </View>
+        <TradeInRowPending key={i} />
       ))}
     </View>
   )
@@ -295,14 +311,6 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   skeletonBlock: {
-    gap: SPACE.sm,
-  },
-  skeletonCard: {
-    backgroundColor: SURFACE_CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: RADIUS.sm,
-    padding: SPACE.md,
     gap: SPACE.sm,
   },
 })

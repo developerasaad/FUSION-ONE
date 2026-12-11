@@ -39,6 +39,7 @@ import { Button } from '@/ui/Button'
 import { ScreenHeader } from '@/components/ScreenHeader'
 import { useDebouncedValue } from '@/features/use-debounced-value'
 import { ListFirstLoadError, ListStatusTail } from '@/features/list/ListStatusTail'
+import { CollapsibleSearchRegion, useCollapsibleSearch } from '@/features/list/CollapsibleSearch'
 import { useInfiniteListPagination } from '@/features/list/use-list-pagination'
 import { usePartiesPage } from './api'
 import { PartyFormSheet } from './PartyFormSheet'
@@ -79,20 +80,28 @@ function PartyListRow({ party }: { party: PartyApiRow }) {
   )
 }
 
-/** The geometry-matched skeleton rows of the first load. */
+/** The canonical pending row — the SAME row card as a loaded record with
+ * placeholder slots for the unresolved fields (§8.2: no second,
+ * independently styled loading-only record layout): the avatar circle and
+ * the name/phone lines in the loaded row's exact geometry. */
+function PartyRowPending() {
+  return (
+    <View style={styles.rowCard} accessible={false}>
+      <Skeleton width={36} height={36} style={styles.skeletonAvatar} />
+      <View style={styles.rowMain}>
+        <Skeleton width={160} height={14} />
+        <Skeleton width={110} height={12} />
+      </View>
+    </View>
+  )
+}
+
+/** The first load: six pending records through the canonical row. */
 function RegisterSkeleton() {
   return (
     <View style={styles.skeletonBlock}>
       {Array.from({ length: 6 }, (_, i) => (
-        <View key={i} style={styles.skeletonCard}>
-          <View style={styles.skeletonRow}>
-            <Skeleton width={36} height={36} style={styles.skeletonAvatar} />
-            <View style={styles.skeletonLines}>
-              <Skeleton width={160} height={14} />
-              <Skeleton width={110} height={12} />
-            </View>
-          </View>
-        </View>
+        <PartyRowPending key={i} />
       ))}
     </View>
   )
@@ -101,6 +110,9 @@ function RegisterSkeleton() {
 export function PartiesRegisterScreen() {
   const insets = useSafeAreaInsets()
   const queryClient = useQueryClient()
+
+  // §8.3: the scroll-synchronized collapse/reveal of the search field.
+  const searchCollapse = useCollapsibleSearch()
 
   // Server-side search: the input is immediate; the query receives the
   // debounced value (one paginated request per pause, not per keystroke).
@@ -166,6 +178,8 @@ export function PartiesRegisterScreen() {
         renderItem={({ item }) => <PartyListRow party={item} />}
         onEndReached={pagination.loadMore}
         onEndReachedThreshold={0.5}
+        onScroll={searchCollapse.onScroll}
+        scrollEventThrottle={searchCollapse.scrollEventThrottle}
         ListHeaderComponent={
           <View style={styles.header}>
             <View style={styles.headerRow}>
@@ -177,20 +191,27 @@ export function PartiesRegisterScreen() {
                   resolves any FY context the ledger needs itself). */}
               <Button title="Add Party" onPress={() => setFormOpen(true)} />
             </View>
-            <View style={styles.searchBox}>
-              <Search size={16} color={TEXT_SECONDARY} />
-              <TextInput
-                accessibilityLabel="Search by name or number"
-                value={searchInput}
-                onChangeText={setSearchInput}
-                placeholder="Search by name or number…"
-                placeholderTextColor={TEXT_DISABLED}
-                autoCapitalize="none"
-                autoCorrect={false}
-                returnKeyType="search"
-                style={styles.searchInput}
-              />
-            </View>
+            {/* §8.3: the search collapses as the records scroll up and
+                reveals the moment the scroll reverses — the shared
+                scroll-synchronized region (the query is never reset). */}
+            <CollapsibleSearchRegion collapse={searchCollapse}>
+              <View style={styles.searchBox} onLayout={searchCollapse.measure}>
+                <Search size={16} color={TEXT_SECONDARY} />
+                <TextInput
+                  accessibilityLabel="Search by name or number"
+                  value={searchInput}
+                  onChangeText={setSearchInput}
+                  placeholder="Search by name or number…"
+                  placeholderTextColor={TEXT_DISABLED}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="search"
+                  onFocus={() => searchCollapse.setFocused(true)}
+                  onBlur={() => searchCollapse.setFocused(false)}
+                  style={styles.searchInput}
+                />
+              </View>
+            </CollapsibleSearchRegion>
           </View>
         }
         ListEmptyComponent={listEmpty()}
@@ -307,23 +328,7 @@ const styles = StyleSheet.create({
   skeletonBlock: {
     gap: SPACE.sm,
   },
-  skeletonCard: {
-    backgroundColor: SURFACE_CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: RADIUS.sm,
-    padding: SPACE.md,
-  },
-  skeletonRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACE.md,
-  },
   skeletonAvatar: {
     borderRadius: 18,
-  },
-  skeletonLines: {
-    flex: 1,
-    gap: SPACE.sm,
   },
 })
