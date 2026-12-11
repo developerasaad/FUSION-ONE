@@ -75,12 +75,18 @@ function PurchaseListRow({ purchase }: { purchase: PurchaseRow }) {
     deriveInvoiceStatus(purchase.status, Number(purchase.paid), Number(purchase.due))
   ]
   const due = Number(purchase.due)
+  const total = Number(purchase.total)
+  // §8.1 (the redundancy correction): the due line renders only when it
+  // conveys something the total + status badge do not — a PARTIALLY paid
+  // record's REMAINING outstanding. A completely unpaid record's due IS its
+  // total (the Unpaid badge already states it); a paid record has none.
+  const showDue = due > 0 && due < total
   const supplierName = purchase.parties?.name ?? null
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Bill ${purchase.bill_number}${supplierName != null ? `, ${supplierName}` : ''}, ${formatMoney(purchase.total)} rupees${due > 0 ? `, ${formatMoney(due)} due` : ''}`}
+      accessibilityLabel={`Bill ${purchase.bill_number}${supplierName != null ? `, ${supplierName}` : ''}, ${formatMoney(purchase.total)} rupees${showDue ? `, ${formatMoney(due)} due` : ''}`}
       accessibilityHint="Open the bill"
       onPress={() => router.push({ pathname: '/purchases/[id]', params: { id: purchase.id } } as Href)}
       style={({ pressed }) => [styles.rowCard, pressed && styles.rowPressed]}
@@ -103,9 +109,10 @@ function PurchaseListRow({ purchase }: { purchase: PurchaseRow }) {
       </View>
       <View style={styles.rowRight}>
         <MoneyText value={purchase.total} tone={cancelled ? 'muted' : 'default'} />
-        {/* §8.1: the due line renders only a MEANINGFUL positive balance —
-            a zero due communicates nothing the status badge does not. */}
-        {due > 0 ? <Text style={styles.dueOwed}>Due ₹{formatMoney(due)}</Text> : null}
+        {/* §8.1: the due line renders only a PARTIAL record's remaining
+            outstanding — a completely unpaid record's due IS its total (the
+            badge states it); a paid record has none. */}
+        {showDue ? <Text style={styles.dueOwed}>Due ₹{formatMoney(due)}</Text> : null}
         <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
       </View>
     </Pressable>
@@ -209,21 +216,8 @@ export function PurchasesRegisterScreen() {
   return (
     <View style={styles.screen}>
       <ScreenHeader title="Purchases" fallbackHref="/more" />
-      <FlatList
-        style={styles.list}
-        contentContainerStyle={[
-          styles.content,
-          { paddingBottom: insets.bottom + SPACE.xl },
-        ]}
-        data={purchases}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <PurchaseListRow purchase={item} />}
-        onEndReached={pagination.loadMore}
-        onEndReachedThreshold={0.5}
-        onScroll={searchCollapse.onScroll}
-        scrollEventThrottle={searchCollapse.scrollEventThrottle}
-        ListHeaderComponent={
-          <View style={styles.header}>
+        <CollapsibleSearchRegion collapse={searchCollapse}>
+          <View style={styles.headerBlock} onLayout={searchCollapse.measure}>
             <HistoricalFYBanner />
             <View style={styles.headerRow}>
               <Text style={styles.subtitle}>
@@ -236,11 +230,11 @@ export function PurchasesRegisterScreen() {
                 <Button title="New Purchase" onPress={() => router.push('/purchases/new' as Href)} />
               ) : null}
             </View>
-            {/* §8.3: the search collapses as the records scroll up and
-                reveals the moment the scroll reverses — the shared
-                scroll-synchronized region (query and filters never reset). */}
-            <CollapsibleSearchRegion collapse={searchCollapse}>
-              <View style={styles.searchBox} onLayout={searchCollapse.measure}>
+            {/* §8.3: the FIXED header + search region collapses while the
+                user browses deeper into the records and is immediately
+                reachable the moment the scroll direction reverses, at any
+                depth (query and filters never reset). */}
+              <View style={styles.searchBox}>
                 <Search size={16} color={TEXT_SECONDARY} />
                 <TextInput
                   accessibilityLabel="Search bills or suppliers"
@@ -256,9 +250,21 @@ export function PurchasesRegisterScreen() {
                   style={styles.searchInput}
                 />
               </View>
-            </CollapsibleSearchRegion>
           </View>
-        }
+        </CollapsibleSearchRegion>
+      <FlatList
+        style={styles.list}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: insets.bottom + SPACE.xl },
+        ]}
+        data={purchases}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => <PurchaseListRow purchase={item} />}
+        onEndReached={pagination.loadMore}
+        onEndReachedThreshold={0.5}
+        onScroll={searchCollapse.onScroll}
+        scrollEventThrottle={searchCollapse.scrollEventThrottle}
         ListEmptyComponent={listEmpty()}
         ListFooterComponent={<ListStatusTail pagination={pagination} hasRows={purchases.length > 0} />}
         refreshControl={
@@ -283,9 +289,10 @@ const styles = StyleSheet.create({
     paddingTop: SPACE.md,
     gap: SPACE.sm,
   },
-  header: {
+  headerBlock: {
+    paddingHorizontal: SPACE.lg,
     gap: SPACE.md,
-    marginBottom: SPACE.sm,
+    paddingBottom: SPACE.sm,
   },
   headerRow: {
     flexDirection: 'row',

@@ -189,21 +189,8 @@ export function ProformasRegisterScreen() {
   return (
     <View style={styles.screen}>
       <ScreenHeader title="Proforma" fallbackHref="/more" />
-      <FlatList
-        style={styles.list}
-        contentContainerStyle={[
-          styles.content,
-          { paddingBottom: insets.bottom + SPACE.xl },
-        ]}
-        data={proformas}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <ProformaListRow proforma={item} />}
-        onEndReached={pagination.loadMore}
-        onEndReachedThreshold={0.5}
-        onScroll={searchCollapse.onScroll}
-        scrollEventThrottle={searchCollapse.scrollEventThrottle}
-        ListHeaderComponent={
-          <View style={styles.header}>
+        <CollapsibleSearchRegion collapse={searchCollapse}>
+          <View style={styles.headerBlock} onLayout={searchCollapse.measure}>
             <HistoricalFYBanner />
             <View style={styles.headerRow}>
               <Text style={styles.subtitle}>
@@ -216,11 +203,11 @@ export function ProformasRegisterScreen() {
                 <Button title="New Proforma" onPress={() => router.push('/proformas/new' as Href)} />
               ) : null}
             </View>
-            {/* §8.3: the search collapses as the records scroll up and
-                reveals the moment the scroll reverses — the shared
-                scroll-synchronized region (query and filters never reset). */}
-            <CollapsibleSearchRegion collapse={searchCollapse}>
-              <View style={styles.searchBox} onLayout={searchCollapse.measure}>
+            {/* §8.3: the FIXED header + search region collapses while the
+                user browses deeper into the records and is immediately
+                reachable the moment the scroll direction reverses, at any
+                depth (query and filters never reset). */}
+              <View style={styles.searchBox}>
                 <Search size={16} color={TEXT_SECONDARY} />
                 <TextInput
                   accessibilityLabel="Search proformas or customers"
@@ -236,9 +223,21 @@ export function ProformasRegisterScreen() {
                   style={styles.searchInput}
                 />
               </View>
-            </CollapsibleSearchRegion>
           </View>
-        }
+        </CollapsibleSearchRegion>
+      <FlatList
+        style={styles.list}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: insets.bottom + SPACE.xl },
+        ]}
+        data={proformas}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => <ProformaListRow proforma={item} />}
+        onEndReached={pagination.loadMore}
+        onEndReachedThreshold={0.5}
+        onScroll={searchCollapse.onScroll}
+        scrollEventThrottle={searchCollapse.scrollEventThrottle}
         ListEmptyComponent={listEmpty()}
         ListFooterComponent={<ListStatusTail pagination={pagination} hasRows={proformas.length > 0} />}
         refreshControl={
@@ -262,9 +261,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACE.lg,
     gap: SPACE.sm,
   },
-  header: {
+  headerBlock: {
+    paddingHorizontal: SPACE.lg,
     gap: SPACE.md,
-    marginBottom: SPACE.sm,
+    paddingBottom: SPACE.sm,
   },
   headerRow: {
     flexDirection: 'row',

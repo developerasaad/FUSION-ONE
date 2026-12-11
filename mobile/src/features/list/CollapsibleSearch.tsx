@@ -6,63 +6,78 @@
  * region for the searchable mobile registers (§8.3 of the stabilization
  * mandate):
  *
- *   - the search stays in its normal position at the top of the register;
- *   - it COLLAPSES naturally as the user scrolls DOWN through records;
- *   - it becomes accessible again the moment the user REVERSES the scroll
- *     direction — no need to return to the beginning of the register;
- *   - the movement is coordinated with the list: the region lives inside
- *     the FlatList's list-header area, so the records scroll up beneath
- *     the collapsing field and the transition is continuous.
+ *   - the register's header block (the title row + the search field) is a
+ *     FIXED region of the screen's column layout — it lives OUTSIDE the
+ *     scrolling list, directly above it;
+ *   - it COLLAPSES naturally as the user browses deeper into the records;
+ *   - it becomes visible and reachable again the moment the user REVERSES
+ *     the scroll direction — REGARDLESS of how far down the list has been
+ *     scrolled (the previous in-list header expanded far above the
+ *     viewport, where the user could neither see nor touch it);
+ *   - the header region and the scrollable content operate as one
+ *     coordinated interaction: the same scroll controller drives the one
+ *     region, there are no disconnected overlays, no duplicate search
+ *     controls, and no second list framework.
  *
- * Mechanics (the existing scroll position is the ONLY controlling input —
- * no second scrolling framework, no competing animation system):
+ * ANIMATION-FEEDBACK-FREE BY CONSTRUCTION: the region is outside the list
+ * content, so its height animation produces NO scroll-content changes and
+ * therefore no scroll events — the direction detection can never see the
+ * animation's own layout work and oscillate. (The list's own height
+ * change as the region collapses does not move the scroll offset.)
  *
- *   - the collapse state flips only through the HYSTERESIS thresholds
- *     (a downward movement of COLLAPSE_DELTA past the anchored offset,
- *     only below the TOP_ZONE; any upward movement of REVEAL_DELTA, or
- *     arriving at the top zone, reveals) — rapid direction changes inside
- *     the dead zone toggle nothing;
- *   - React state updates happen ONLY on an actual toggle (never on every
- *     scroll event; the per-event work is a few arithmetic comparisons);
- *   - the transition itself is one Animated.timing over a single progress
- *     value (height + opacity interpolated from it, ~200ms) — the JS
- *     driver, because height cannot run natively;
+ * Direction tracking (the actual-movement contract):
+ *
+ *   - the controller tracks the EXTREME offset reached since the last
+ *     toggle — the anchor. While expanded the anchor is the HIGHEST offset
+ *     reached (it follows any upward movement); collapse requires net
+ *     DOWNWARD movement of COLLAPSE_DELTA from that anchor, below the top
+ *     zone. While collapsed the anchor is the DEEPEST offset reached (it
+ *     follows any further downward movement); reveal requires net UPWARD
+ *     movement of REVEAL_DELTA from that anchor, or arriving at the top
+ *     zone (pull-to-refresh offsets are negative — they reveal too).
+ *     Rapid reversals inside the deltas toggle nothing (hysteresis); the
+ *     detector reads ACTUAL directional movement, never a comparison of
+ *     the current offset against a stored transition position.
+ *   - React state updates happen ONLY on an actual toggle (never per
+ *     scroll event; the per-event work is a few arithmetic comparisons).
  *   - an ACTIVE typing session never collapses its own field away (focus
- *     suppresses collapse); the query text and filters are NEVER reset by
- *     a collapse or reveal — the input stays mounted and keeps its state;
+ *     reveals and suppresses collapse); the query text and filters are
+ *     NEVER reset by a collapse or reveal — the input stays mounted and
+ *     keeps its state;
  *   - a hidden region cannot intercept touches (pointerEvents none while
  *     fully collapsed) and hides from accessibility traversal;
- *   - pull-to-refresh (content offset ≤ 0), pagination, short/empty lists
- *     (no scroll events at all → the field simply stays) and safe-area
- *     insets (the region is inside the content insets) need no special
- *     cases — they fall out of the scroll-position contract.
+ *   - pagination, short/empty lists (no scroll events — the region simply
+ *     stays) and safe-area insets need no special cases.
  *
  * Usage inside a register screen:
  *
  *   const searchCollapse = useCollapsibleSearch()
- *   <FlatList
- *     onScroll={searchCollapse.onScroll}
- *     scrollEventThrottle={searchCollapse.scrollEventThrottle}
- *     ListHeaderComponent={<>
- *       <View style={styles.header}>…title block…</View>
- *       <CollapsibleSearchRegion collapse={searchCollapse}>
- *         <View style={styles.searchBox} onLayout={searchCollapse.measure}>
- *           …search field (attach setFocused to its TextInput)…
- *         </View>
- *       </CollapsibleSearchRegion>
- *     </>}
- *   />
+ *   <View style={styles.screen}>
+ *     <CollapsibleSearchRegion collapse={searchCollapse}>
+ *       <View style={styles.headerBlock} onLayout={searchCollapse.measure}>
+ *         …title row…
+ *         …search field (attach setFocused to its TextInput)…
+ *       </View>
+ *     </CollapsibleSearchRegion>
+ *     <FlatList
+ *       onScroll={searchCollapse.onScroll}
+ *       scrollEventThrottle={searchCollapse.scrollEventThrottle}
+ *       …records…
+ *     />
+ *   </View>
  */
 import { useCallback, useRef, useState } from 'react'
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import { Animated, StyleSheet } from 'react-native'
 
-/** Downward movement (from the anchored offset, below the top zone) needed
- *  to collapse — the hysteresis that keeps rapid reversals from toggling. */
+/** Net downward movement (from the expanded extreme, below the top zone)
+ *  needed to collapse — the hysteresis that keeps rapid reversals from
+ *  toggling. */
 const COLLAPSE_DELTA = 24
-/** Upward movement needed to reveal again (smaller: revealing is cheap). */
+/** Net upward movement (from the collapsed extreme) needed to reveal
+ *  again (smaller: revealing is cheap). */
 const REVEAL_DELTA = 12
-/** The near-top zone where the field is always expanded (pull-to-refresh
+/** The near-top zone where the region is always expanded (pull-to-refresh
  *  pulls the offset negative — that reveals too). */
 const TOP_ZONE = 48
 /** The transition duration. */
@@ -76,20 +91,24 @@ export interface CollapsibleSearchController {
   onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void
   /** The throttle to use with onScroll (bounded JS-thread frequency). */
   scrollEventThrottle: 16
-  /** Attach to the search box's onLayout — measures the natural height the
-   *  region animates between. (A structural event type: the exact RN
+  /** Attach to the header block's onLayout — measures the natural height
+   *  the region animates between. (A structural event type: the exact RN
    *  synthetic-event generic varies across the workspace's RN type
    *  surfaces; the structural contract is the stable one.) */
   measure: (event: { nativeEvent: { layout: { height: number } } }) => void
   /** Attach to the search TextInput's onFocus/onBlur — an active typing
-   *  session never collapses its own field away. */
+   *  session never collapses its own field away (focus also REVEALS the
+   *  region if it was collapsed). */
   setFocused: (focused: boolean) => void
+  /** Force the region open (programmatic uses: focusing through the
+   *  keyboard restore, an external search affordance). */
+  reveal: () => void
   /** Whether the region is currently collapsed (drives pointerEvents and
    *  the accessibility hiding of the hidden field). */
   isCollapsed: boolean
   /** The single progress value the region interpolates from. */
   progress: Animated.Value
-  /** The measured natural height of the wrapped search box. */
+  /** The measured natural height of the wrapped header block. */
   naturalHeight: number
 }
 
@@ -98,67 +117,118 @@ export function useCollapsibleSearch(): CollapsibleSearchController {
   const collapsedRef = useRef(false)
   const focusedRef = useRef(false)
   const lastYRef = useRef<number | null>(null)
-  const sinceRef = useRef(0)
+  /** The extreme offset reached since the last toggle — the ANCHOR the net
+   *  directional movement is measured against: the highest offset reached
+   *  while expanded (it follows upward movement), the deepest offset
+   *  reached while collapsed (it follows downward movement). It is a
+   *  MOVEMENT extreme — never a stored transition position. */
+  const anchorRef = useRef(0)
   const progressRef = useRef(new Animated.Value(0))
   const [naturalHeight, setNaturalHeight] = useState(MIN_REGION)
+  const naturalHeightRef = useRef(MIN_REGION)
 
-  const setFocused = useCallback((focused: boolean) => {
-    focusedRef.current = focused
+  const applyCollapse = useCallback(() => {
+    if (collapsedRef.current) return
+    collapsedRef.current = true
+    setIsCollapsed(true)
+    Animated.timing(progressRef.current, {
+      toValue: 1,
+      duration: COLLAPSE_MS,
+      useNativeDriver: false, // height cannot run on the native driver
+    }).start()
   }, [])
+
+  const applyReveal = useCallback(() => {
+    if (!collapsedRef.current) return
+    collapsedRef.current = false
+    setIsCollapsed(false)
+    Animated.timing(progressRef.current, {
+      toValue: 0,
+      duration: COLLAPSE_MS,
+      useNativeDriver: false,
+    }).start()
+  }, [])
+
+  const reveal = useCallback(() => {
+    anchorRef.current = lastYRef.current ?? anchorRef.current
+    applyReveal()
+  }, [applyReveal])
+
+  const setFocused = useCallback(
+    (focused: boolean) => {
+      focusedRef.current = focused
+      // A focused search field must be visible and usable — focus reveals
+      // the region (and an active typing session never collapses it away).
+      if (focused) applyReveal()
+    },
+    [applyReveal],
+  )
 
   const measure = useCallback(
     (event: { nativeEvent: { layout: { height: number } } }) => {
       const height = event.nativeEvent.layout.height
-      if (height > 0) setNaturalHeight(height)
+      // The latch keeps the NATURAL height (the content's own layout): the
+      // region's animated clipping never shrinks the content's layout, so
+      // the monotonic max is the natural height even mid-animation.
+      if (height > naturalHeightRef.current) {
+        naturalHeightRef.current = height
+        setNaturalHeight(height)
+      }
     },
     [],
   )
 
-  const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const y = event.nativeEvent.contentOffset.y
-    const last = lastYRef.current
-    lastYRef.current = y
-    if (last == null) return
-    if (focusedRef.current) return // an active typing session stays in place
-    const since = sinceRef.current
-    if (!collapsedRef.current) {
-      if (y > TOP_ZONE && y - since > COLLAPSE_DELTA) {
-        collapsedRef.current = true
-        sinceRef.current = y
-        setIsCollapsed(true)
-        Animated.timing(progressRef.current, {
-          toValue: 1,
-          duration: COLLAPSE_MS,
-          useNativeDriver: false, // height cannot run on the native driver
-        }).start()
+  const onScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = event.nativeEvent.contentOffset.y
+      const last = lastYRef.current
+      lastYRef.current = y
+      if (last == null) return
+      if (focusedRef.current) return // an active typing session stays in place
+
+      if (!collapsedRef.current) {
+        // EXPANDED — the anchor is the highest offset reached while
+        // expanded: it follows any upward movement.
+        if (y < anchorRef.current) anchorRef.current = y
+        // Collapse on net DOWNWARD movement from that extreme, below the
+        // top zone.
+        if (y > TOP_ZONE && y - anchorRef.current >= COLLAPSE_DELTA) {
+          anchorRef.current = y
+          applyCollapse()
+        }
+      } else {
+        // COLLAPSED — the anchor is the deepest offset reached while
+        // collapsed: it follows any further downward movement.
+        if (y > anchorRef.current) anchorRef.current = y
+        // Reveal on net UPWARD movement from that extreme, or on arriving
+        // at the genuine top zone (pull-to-refresh included).
+        if (y <= TOP_ZONE || anchorRef.current - y >= REVEAL_DELTA) {
+          anchorRef.current = y
+          applyReveal()
+        }
       }
-    } else if (y <= TOP_ZONE || since - y > REVEAL_DELTA) {
-      collapsedRef.current = false
-      sinceRef.current = y
-      setIsCollapsed(false)
-      Animated.timing(progressRef.current, {
-        toValue: 0,
-        duration: COLLAPSE_MS,
-        useNativeDriver: false,
-      }).start()
-    }
-  }, [])
+    },
+    [applyCollapse, applyReveal],
+  )
 
   return {
     onScroll,
     scrollEventThrottle: 16,
     measure,
     setFocused,
+    reveal,
     isCollapsed,
     progress: progressRef.current,
     naturalHeight,
   }
 }
 
-/** The animated region that wraps the register's search box. The height
- *  and opacity interpolate from the single progress value; the content
- *  clips inside (overflow hidden), a fully hidden region stops
- *  intercepting touches and hides from accessibility traversal. */
+/** The animated region that wraps the register's fixed header block (the
+ *  title row + the search field — the block the scroll controller
+ *  collapses and reveals). The height and opacity interpolate from the
+ *  single progress value; the content clips inside (overflow hidden), a
+ *  fully hidden region stops intercepting touches and hides from
+ *  accessibility traversal. */
 export function CollapsibleSearchRegion({
   collapse,
   children,
@@ -189,10 +259,10 @@ export function CollapsibleSearchRegion({
 
 const styles = StyleSheet.create({
   region: {
-    // No margins of its own: the region replaces the search box IN PLACE
-    // inside the register's existing list-header layout (the surrounding
-    // header's gap and margins keep applying, so the expanded geometry is
-    // byte-identical to the unwrapped field).
+    // No margins of its own: the region replaces the header block IN PLACE
+    // in the screen's column (the block's own padding and the region's
+    // content keep applying, so the expanded geometry is byte-identical to
+    // the unwrapped block).
     overflow: 'hidden',
   },
 })

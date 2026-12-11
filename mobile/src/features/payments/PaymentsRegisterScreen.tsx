@@ -223,6 +223,54 @@ export function PaymentsRegisterScreen() {
   return (
     <View style={styles.screen}>
       <ScreenHeader title="Payments" fallbackHref="/more" />
+        <CollapsibleSearchRegion collapse={searchCollapse}>
+          <View style={styles.headerBlock} onLayout={searchCollapse.measure}>
+            <HistoricalFYBanner />
+            <SegmentedTabs
+              accessibilityLabel="Payment direction"
+              tabs={[
+                { value: 'in' as const, label: 'Payments In' },
+                { value: 'out' as const, label: 'Payments Out' },
+              ]}
+              value={activeTab}
+              onChange={setActiveTab}
+            />
+            <Text style={styles.subtitle}>
+              {fyLabel != null
+                ? `${fyLabel} · ${isIn ? 'received and made payments' : 'made purchase payments'}`
+                : isIn
+                  ? 'Received and made payments'
+                  : 'Made purchase payments'}
+            </Text>
+            {/* §8.3: the FIXED header + search region collapses while the
+                user browses deeper into the records and is immediately
+                reachable the moment the scroll direction reverses, at any
+                depth (query and filters never reset). */}
+              <View style={styles.searchBox}>
+                <Search size={16} color={TEXT_SECONDARY} />
+                <TextInput
+                  accessibilityLabel="Search by party or bill number"
+                  value={searchInput}
+                  onChangeText={setSearchInput}
+                  placeholder="Search by party or bill number"
+                  placeholderTextColor={TEXT_DISABLED}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="search"
+                  onFocus={() => searchCollapse.setFocused(true)}
+                  onBlur={() => searchCollapse.setFocused(false)}
+                  style={styles.searchInput}
+                />
+              </View>
+            {/* The read-only note while browsing a closed financial year —
+                the receipt sends stay disabled, exactly like the web. */}
+            {fy != null ? (
+              <Text style={styles.seamNote}>
+                Receipts cannot be sent while browsing a closed financial year.
+              </Text>
+            ) : null}
+          </View>
+        </CollapsibleSearchRegion>
       <FlatList
         style={styles.list}
         contentContainerStyle={[
@@ -246,55 +294,6 @@ export function PaymentsRegisterScreen() {
         onEndReachedThreshold={0.5}
         onScroll={searchCollapse.onScroll}
         scrollEventThrottle={searchCollapse.scrollEventThrottle}
-        ListHeaderComponent={
-          <View style={styles.header}>
-            <HistoricalFYBanner />
-            <SegmentedTabs
-              accessibilityLabel="Payment direction"
-              tabs={[
-                { value: 'in' as const, label: 'Payments In' },
-                { value: 'out' as const, label: 'Payments Out' },
-              ]}
-              value={activeTab}
-              onChange={setActiveTab}
-            />
-            <Text style={styles.subtitle}>
-              {fyLabel != null
-                ? `${fyLabel} · ${isIn ? 'received and made payments' : 'made purchase payments'}`
-                : isIn
-                  ? 'Received and made payments'
-                  : 'Made purchase payments'}
-            </Text>
-            {/* §8.3: the search collapses as the records scroll up and
-                reveals the moment the scroll reverses — the shared
-                scroll-synchronized region (query and filters never reset). */}
-            <CollapsibleSearchRegion collapse={searchCollapse}>
-              <View style={styles.searchBox} onLayout={searchCollapse.measure}>
-                <Search size={16} color={TEXT_SECONDARY} />
-                <TextInput
-                  accessibilityLabel="Search by party or bill number"
-                  value={searchInput}
-                  onChangeText={setSearchInput}
-                  placeholder="Search by party or bill number"
-                  placeholderTextColor={TEXT_DISABLED}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  returnKeyType="search"
-                  onFocus={() => searchCollapse.setFocused(true)}
-                  onBlur={() => searchCollapse.setFocused(false)}
-                  style={styles.searchInput}
-                />
-              </View>
-            </CollapsibleSearchRegion>
-            {/* The read-only note while browsing a closed financial year —
-                the receipt sends stay disabled, exactly like the web. */}
-            {fy != null ? (
-              <Text style={styles.seamNote}>
-                Receipts cannot be sent while browsing a closed financial year.
-              </Text>
-            ) : null}
-          </View>
-        }
         ListEmptyComponent={listEmpty()}
         ListFooterComponent={<ListStatusTail pagination={pagination} hasRows={payments.length > 0} />}
         refreshControl={
@@ -318,9 +317,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACE.lg,
     gap: SPACE.sm,
   },
-  header: {
+  headerBlock: {
+    paddingHorizontal: SPACE.lg,
     gap: SPACE.md,
-    marginBottom: SPACE.sm,
+    paddingBottom: SPACE.sm,
   },
   subtitle: {
     fontSize: FONT.caption,

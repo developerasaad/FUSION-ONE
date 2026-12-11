@@ -214,23 +214,11 @@ export function InventoryRegisterScreen() {
 
   return (
     <>
-      <FlatList
-        style={styles.screen}
-        contentContainerStyle={[
-          styles.content,
-          { paddingTop: contentInsets.top + SPACE.lg, paddingBottom: contentInsets.bottom + SPACE.xl },
-        ]}
-        data={items}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <InventoryListRow item={item} onPress={() => setDetailSheetItem(item)} />
-        )}
-        onEndReached={searchActive ? undefined : browsePagination.loadMore}
-        onEndReachedThreshold={0.5}
-        onScroll={searchCollapse.onScroll}
-        scrollEventThrottle={searchCollapse.scrollEventThrottle}
-        ListHeaderComponent={
-          <View style={styles.header}>
+        <CollapsibleSearchRegion collapse={searchCollapse}>
+          <View
+            style={[styles.headerBlock, { paddingTop: contentInsets.top }]}
+            onLayout={searchCollapse.measure}
+          >
             <View style={styles.headerRow}>
               <View style={styles.headerTextBlock}>
                 <Text accessibilityRole="header" style={styles.title}>
@@ -249,12 +237,11 @@ export function InventoryRegisterScreen() {
                 />
               ) : null}
             </View>
-            {/* §8.3: the search (with its status-filter toolbar — one
-                coordinated row) collapses as the records scroll up and
-                reveals the moment the scroll reverses; the query and the
-                selected filter are never reset. */}
-            <CollapsibleSearchRegion collapse={searchCollapse}>
-              <View style={styles.toolbarRow} onLayout={searchCollapse.measure}>
+            {/* §8.3: the FIXED search + status-filter toolbar (one
+                coordinated row) collapses while the user browses deeper and
+                is immediately reachable on a direction reversal; the query
+                and the selected filter are never reset. */}
+              <View style={styles.toolbarRow}>
                 <View style={styles.searchBox}>
                   <Search size={16} color={TEXT_SECONDARY} />
                   <TextInput
@@ -278,14 +265,28 @@ export function InventoryRegisterScreen() {
                   accessibilityLabel="Inventory status filter"
                 />
               </View>
-            </CollapsibleSearchRegion>
             {atSearchLimit ? (
               <Text style={styles.searchLimitNote}>
                 Showing top 50 matches — refine your search to narrow results.
               </Text>
             ) : null}
           </View>
-        }
+        </CollapsibleSearchRegion>
+      <FlatList
+        style={styles.screen}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: contentInsets.bottom + SPACE.xl },
+        ]}
+        data={items}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => (
+          <InventoryListRow item={item} onPress={() => setDetailSheetItem(item)} />
+        )}
+        onEndReached={searchActive ? undefined : browsePagination.loadMore}
+        onEndReachedThreshold={0.5}
+        onScroll={searchCollapse.onScroll}
+        scrollEventThrottle={searchCollapse.scrollEventThrottle}
         ListEmptyComponent={listEmpty()}
         ListFooterComponent={
           searchActive ? undefined : (
@@ -319,9 +320,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACE.lg,
     gap: SPACE.sm,
   },
-  header: {
+  headerBlock: {
+    paddingHorizontal: SPACE.lg,
     gap: SPACE.md,
-    marginBottom: SPACE.sm,
+    paddingBottom: SPACE.sm,
   },
   headerRow: {
     flexDirection: 'row',

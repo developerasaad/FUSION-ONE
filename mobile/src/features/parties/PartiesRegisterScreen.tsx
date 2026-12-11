@@ -167,21 +167,8 @@ export function PartiesRegisterScreen() {
   return (
     <View style={styles.screen}>
       <ScreenHeader title="Parties" fallbackHref="/more" />
-      <FlatList
-        style={styles.list}
-        contentContainerStyle={[
-          styles.content,
-          { paddingBottom: insets.bottom + SPACE.xl },
-        ]}
-        data={parties}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <PartyListRow party={item} />}
-        onEndReached={pagination.loadMore}
-        onEndReachedThreshold={0.5}
-        onScroll={searchCollapse.onScroll}
-        scrollEventThrottle={searchCollapse.scrollEventThrottle}
-        ListHeaderComponent={
-          <View style={styles.header}>
+        <CollapsibleSearchRegion collapse={searchCollapse}>
+          <View style={styles.headerBlock} onLayout={searchCollapse.measure}>
             <View style={styles.headerRow}>
               <Text style={styles.subtitle}>
                 Customers and suppliers — single shared directory
@@ -194,8 +181,7 @@ export function PartiesRegisterScreen() {
             {/* §8.3: the search collapses as the records scroll up and
                 reveals the moment the scroll reverses — the shared
                 scroll-synchronized region (the query is never reset). */}
-            <CollapsibleSearchRegion collapse={searchCollapse}>
-              <View style={styles.searchBox} onLayout={searchCollapse.measure}>
+              <View style={styles.searchBox}>
                 <Search size={16} color={TEXT_SECONDARY} />
                 <TextInput
                   accessibilityLabel="Search by name or number"
@@ -211,9 +197,21 @@ export function PartiesRegisterScreen() {
                   style={styles.searchInput}
                 />
               </View>
-            </CollapsibleSearchRegion>
           </View>
-        }
+        </CollapsibleSearchRegion>
+      <FlatList
+        style={styles.list}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: insets.bottom + SPACE.xl },
+        ]}
+        data={parties}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => <PartyListRow party={item} />}
+        onEndReached={pagination.loadMore}
+        onEndReachedThreshold={0.5}
+        onScroll={searchCollapse.onScroll}
+        scrollEventThrottle={searchCollapse.scrollEventThrottle}
         ListEmptyComponent={listEmpty()}
         ListFooterComponent={<ListStatusTail pagination={pagination} hasRows={parties.length > 0} />}
         refreshControl={
@@ -247,9 +245,10 @@ const styles = StyleSheet.create({
     paddingTop: SPACE.md,
     gap: SPACE.sm,
   },
-  header: {
+  headerBlock: {
+    paddingHorizontal: SPACE.lg,
     gap: SPACE.md,
-    marginBottom: SPACE.sm,
+    paddingBottom: SPACE.sm,
   },
   headerRow: {
     flexDirection: 'row',

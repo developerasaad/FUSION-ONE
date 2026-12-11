@@ -21,8 +21,10 @@
  *
  * The first load renders pending records through the SAME canonical row
  * card with placeholder slots (§8.2 — no independently styled
- * loading-only record layout), and the search collapses/reveals with
- * the scroll direction (§8.3 — the shared CollapsibleSearch region).
+ * loading-only record layout), and the header block + search collapses
+ * while browsing deeper and reveals the moment the scroll reverses
+ * (§8.3 — the shared CollapsibleSearch region, a FIXED header region
+ * outside the list, reachable at any scroll depth).
  *
  * FY CONTEXT (the seam): the register operates on the open year the
  * backend resolves (`fy` null — no historical browse on mobile yet); the
@@ -69,12 +71,18 @@ function SaleListRow({ sale }: { sale: SaleRow }) {
     deriveInvoiceStatus(sale.status, Number(sale.paid), Number(sale.due))
   ]
   const due = Number(sale.due)
+  const total = Number(sale.final_total)
+  // §8.1 (the redundancy correction): the due line renders only when it
+  // conveys something the total + status badge do not — a PARTIALLY paid
+  // record's REMAINING outstanding. A completely unpaid record's due IS its
+  // total (the Unpaid badge already states it); a paid record has none.
+  const showDue = due > 0 && due < total
   const partyName = sale.parties?.name ?? null
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Invoice ${sale.bill_number}${partyName != null ? `, ${partyName}` : ''}, ${formatMoney(sale.final_total)} rupees${due > 0 ? `, ${formatMoney(due)} due` : ''}`}
+      accessibilityLabel={`Invoice ${sale.bill_number}${partyName != null ? `, ${partyName}` : ''}, ${formatMoney(sale.final_total)} rupees${showDue ? `, ${formatMoney(due)} due` : ''}`}
       accessibilityHint="Open the invoice"
       onPress={() => router.push({ pathname: '/sales/[id]', params: { id: sale.id } } as Href)}
       style={({ pressed }) => [styles.rowCard, pressed && styles.rowPressed]}
@@ -99,7 +107,7 @@ function SaleListRow({ sale }: { sale: SaleRow }) {
         <MoneyText value={sale.final_total} tone={cancelled ? 'muted' : 'default'} />
         {/* §8.1: the due line renders only a MEANINGFUL positive balance —
             a zero due communicates nothing the status badge does not. */}
-        {due > 0 ? <Text style={styles.dueOwed}>Due ₹{formatMoney(due)}</Text> : null}
+        {showDue ? <Text style={styles.dueOwed}>Due ₹{formatMoney(due)}</Text> : null}
         <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
       </View>
     </Pressable>
@@ -202,21 +210,17 @@ export function SalesRegisterScreen() {
   }
 
   return (
-    <FlatList
-      style={styles.screen}
-      contentContainerStyle={[
-        styles.content,
-        { paddingTop: contentInsets.top + SPACE.lg, paddingBottom: contentInsets.bottom + SPACE.xl },
-      ]}
-      data={sales}
-      keyExtractor={(item) => item.id}
-      renderItem={({ item }) => <SaleListRow sale={item} />}
-      onEndReached={pagination.loadMore}
-      onEndReachedThreshold={0.5}
-      onScroll={searchCollapse.onScroll}
-      scrollEventThrottle={searchCollapse.scrollEventThrottle}
-      ListHeaderComponent={
-        <View style={styles.header}>
+    <View style={styles.screen}>
+      {/* §8.3: the FIXED header + search region — outside the scrolling
+          list. It collapses while the user browses deeper into the
+          records and is IMMEDIATELY visible and reachable the moment the
+          scroll direction reverses, at any scroll depth (query and
+          filters never reset; the focused field never hides). */}
+      <CollapsibleSearchRegion collapse={searchCollapse}>
+        <View
+          style={[styles.headerBlock, { paddingTop: contentInsets.top }]}
+          onLayout={searchCollapse.measure}
+        >
           <HistoricalFYBanner />
           <View style={styles.headerRow}>
             <View style={styles.headerTextBlock}>
@@ -234,36 +238,45 @@ export function SalesRegisterScreen() {
               <Button title="New Sale" onPress={() => router.push('/sales/new' as Href)} />
             ) : null}
           </View>
-          {/* §8.3: the search collapses as the records scroll up and
-              reveals the moment the scroll reverses — the shared
-              scroll-synchronized region (query and filters never reset). */}
-          <CollapsibleSearchRegion collapse={searchCollapse}>
-            <View style={styles.searchBox} onLayout={searchCollapse.measure}>
-              <Search size={16} color={TEXT_SECONDARY} />
-              <TextInput
-                accessibilityLabel="Search invoices or customers"
-                value={searchInput}
-                onChangeText={setSearchInput}
-                placeholder="Search invoices or customers…"
-                placeholderTextColor={TEXT_DISABLED}
-                autoCapitalize="none"
-                autoCorrect={false}
-                returnKeyType="search"
-                onFocus={() => searchCollapse.setFocused(true)}
-                onBlur={() => searchCollapse.setFocused(false)}
-                style={styles.searchInput}
-              />
-            </View>
-          </CollapsibleSearchRegion>
+          <View style={styles.searchBox}>
+            <Search size={16} color={TEXT_SECONDARY} />
+            <TextInput
+              accessibilityLabel="Search invoices or customers"
+              value={searchInput}
+              onChangeText={setSearchInput}
+              placeholder="Search invoices or customers…"
+              placeholderTextColor={TEXT_DISABLED}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+              onFocus={() => searchCollapse.setFocused(true)}
+              onBlur={() => searchCollapse.setFocused(false)}
+              style={styles.searchInput}
+            />
+          </View>
         </View>
-      }
-      ListEmptyComponent={listEmpty()}
-      ListFooterComponent={<ListStatusTail pagination={pagination} hasRows={sales.length > 0} />}
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />
-      }
-      keyboardShouldPersistTaps="handled"
-    />
+      </CollapsibleSearchRegion>
+      <FlatList
+        style={styles.list}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: contentInsets.bottom + SPACE.xl },
+        ]}
+        data={sales}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => <SaleListRow sale={item} />}
+        onEndReached={pagination.loadMore}
+        onEndReachedThreshold={0.5}
+        onScroll={searchCollapse.onScroll}
+        scrollEventThrottle={searchCollapse.scrollEventThrottle}
+        ListEmptyComponent={listEmpty()}
+        ListFooterComponent={<ListStatusTail pagination={pagination} hasRows={sales.length > 0} />}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />
+        }
+        keyboardShouldPersistTaps="handled"
+      />
+    </View>
   )
 }
 
@@ -272,13 +285,17 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: SURFACE_BACKGROUND,
   },
+  headerBlock: {
+    paddingHorizontal: SPACE.lg,
+    gap: SPACE.md,
+    paddingBottom: SPACE.sm,
+  },
+  list: {
+    flex: 1,
+  },
   content: {
     paddingHorizontal: SPACE.lg,
     gap: SPACE.sm,
-  },
-  header: {
-    gap: SPACE.md,
-    marginBottom: SPACE.sm,
   },
   headerRow: {
     flexDirection: 'row',
