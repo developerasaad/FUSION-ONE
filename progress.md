@@ -3946,3 +3946,72 @@ retrieved, no accounts touched by this session)
   (232249b) and the document lifecycle batch (16e1c0d) — pushed as
   developerasaad <developer.asaad@gmail.com>. The pushes trigger nothing
   by construction (dispatch-only workflows in fact).
+
+### 2026-12-11 — THE INTEGRATED REMOTE VERIFICATION COMPLETE: Android #48795131694 and Desktop #48795136494 GREEN at the stabilization-residue head 077a0d6 (test=true, publish=false); the release assessment recorded
+
+#### The dispatch discipline (inspected first)
+- No queued or running duplicates at the dispatch moment: the newest runs
+  (Android #48631263042 / Desktop #48631270555, green at 2d28f9d) were
+  completed 2026-12-10. ONE verification set dispatched for the new
+  integrated head 077a0d6 — Android + Desktop (test=true, publish=false,
+  ref=main). Server NOT dispatched: none of the four commits touches the
+  backend (mobile+web only), and the no-duplicate-build discipline holds.
+
+#### Android #48795131694 — GREEN at the resolved 077a0d6c
+- verify-mobile SUCCESS: mobile typecheck (the CollapsibleSearch region,
+  the eight canonical register rows, the document lifecycle corrections),
+  the shared-core contract suite, the Expo production web export.
+- native-startup-smoke SUCCESS on the KVM x86_64 emulator: install → cold
+  launch → splash dismissal → login surface → no fatal native or JavaScript
+  startup exceptions → offline recovery → warm restart, with the five native
+  document modules compiled in. The evidence artifact
+  (fusion-one-startup-smoke-evidence) is retained.
+- build-android-standalone SUCCESS:
+  `FUSION-ONE-build-077a0d6-android-arm64.apk` (42 MB) + `.sha256` —
+  the checksum companion verified in the live run log
+  (sha256sum -c → OK; APK SHA-256
+  469b15eea9734420bedd4f47e1e89ed669ab76913df76059aa8b183cb2edb5f8),
+  uploaded as the workflow artifact 'fusion-one-android-apk'.
+- Publication gating verified from the live log: publish=false — every
+  publication step skipped, nothing published, no tag, no release; the APK
+  is CI-debug-signed (the installable verification artifact, never the
+  distribution signing). The startup smoke validates the unauthenticated
+  lifecycle only (§13.4's honesty boundary).
+
+#### Desktop #48795136494 — GREEN at the resolved 077a0d6c
+- verify-frontend SUCCESS (web typecheck, lint, the complete Vitest suite —
+  550 tests including the corrected dashboard contracts — the shared-core
+  contract tests) + build-windows-x64 SUCCESS (the
+  fusionone-windows-installer artifact, 3,649,179 bytes uploaded).
+
+#### The release assessment (§15) — the exact remaining blockers
+The implementation, the version declarations (mobile 2.1.0, app.json 2.1.0,
+tauri.conf.json 2.1.0 — the declarations the release gates verify) and the
+CI verification are complete. The v2.1.0 coordinated release remains
+operator-owned on exactly these gates:
+1. The operator's AUTHENTICATED DEVICE ACCEPTANCE of the native document
+   actions (§13.3: open a real sales-invoice PDF, Save through the Android
+   storage selection, Share the readable attachment, the print interface)
+   — no legitimate authenticated test session exists in this environment
+   and authentication is operator-owned; nothing here logs in or touches
+   accounts.
+2. The operator's ANDROID RELEASE KEYSTORE secrets
+   (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+   ANDROID_KEYSTORE_ALIAS, ANDROID_KEY_PASSWORD) — the repository-secrets
+   API is not readable with the operator PAT (HTTP 403), and android.yml
+   by design refuses an unsigned publication (the loud error path). The
+   Windows installer needs no signing secret.
+3. The v2.1.0 tag itself — §15.2's immutable-release rule binds the tag to
+   the exact verified revision; the verified revision is 077a0d6c3d28cbe
+   (both runs green there). The tag is created at the release dispatch
+   (resolve-release requires an EXISTING strict version tag) by the
+   operator once gates 1–2 are satisfied — publishing before the
+   acceptance/signing gates would misrepresent an unaccepted artifact as
+   production-ready, which §15.4 explicitly forbids.
+
+#### Session state / handover
+- main == origin/main at 077a0d6, clean tree, commits authored exclusively
+  as developerasaad <developer.asaad@gmail.com>, no force-push, no history
+  rewrite, no AI co-author attribution.
+- The archive refreshed at the session head into /home/sync/repo.tar (the
+  boot-restored slot, outside the repository root).
