@@ -86,7 +86,7 @@ jobs:
   verify-frontend:
     name: verify-frontend
     if: ${{ inputs.test == true }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:
