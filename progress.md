@@ -4157,3 +4157,66 @@ operator-owned on exactly these gates:
 - The corrected standalone Android APK is built from this integrated
   commit through the existing android workflow (test=true,
   publish=false — the dispatch-only contract; nothing is published).
+
+### 2026-12-11 — THE CORRECTED BUILD DELIVERED: Android #48829304711 and Desktop #48822468864 GREEN at the integrated corrective head 7946159 (test=true, publish=false) — the rendered verification ran IN CI for the first time; the installable APK artifact staged with its verified checksum
+
+#### The dispatch discipline (inspected first)
+- No queued or running duplicates at any dispatch moment. The first
+  dispatch pair resolved at 381b39d (before the harness's checkout-relative
+  evidence path landed at 42b5997): the android verify-mobile of that run
+  died at `Playwright does not support chromium on ubuntu26.04-x64` —
+  today's ubuntu-latest image rolled past Playwright 1.57's build set —
+  and the linux runners of the android + desktop workflows are now PINNED
+  to ubuntu-24.04 (7946159; reproducibility maintenance of the three
+  established workflows, no architecture change). The superseded pair was
+  cancelled/failed and re-dispatched ONCE at the corrected tip.
+- Android run#6 (48822463851) then failed its startup smoke with a
+  `System UI isn't responding` ANR of the EMULATOR's own SystemUI process
+  — the app bundle had started cleanly (`Running "main"`, zero JS or native
+  fatal exceptions in the captured logcat; the login render was blocked BY
+  the frozen SystemUI, not causing it) — an environment-class failure of
+  the hosted runner allocation, not a source defect. One fresh-runner
+  re-dispatch (run#7) was the correction; it passed end to end.
+
+#### Android #48829304711 — GREEN at the resolved 7946159
+- verify-mobile SUCCESS: mobile typecheck, the shared-core contract
+  suite, the Expo production web export, and — FOR THE FIRST TIME IN CI —
+  the rendered verification harness over the intercepted fixture
+  transport (the login surface at every mandated viewport, the
+  authenticated dashboard's MEASURED period-selector geometry through a
+  delayed transition, the chart-label non-intersection, the internal tab
+  switches, empty data, the long amount, the register's collapse/reveal +
+  search retention + due-line rule, and the document pipeline's preview
+  embed of the real PDF bytes) — genuine-failure semantics live in the
+  gate.
+- native-startup-smoke SUCCESS on the KVM x86_64 emulator: install →
+  cold launch → splash dismissal → login surface → no fatal native or
+  JavaScript startup exceptions → offline recovery → warm restart, with
+  the five native document modules compiled in. The evidence artifact
+  (fusion-one-startup-smoke-evidence) is retained.
+- build-android-standalone SUCCESS:
+  `FUSION-ONE-build-7946159-android-arm64.apk` (42 MB) + `.sha256` —
+  the checksum companion verified in the live run log (sha256sum -c → OK;
+  APK SHA-256
+  203b4639bfb0e6d59384414de09bb1ab1425aa94fd70345e5f4abbb0f8584a0e),
+  uploaded as the workflow artifact `fusion-one-android-apk`
+  (artifact id 16550217380).
+- Publication gating verified from the live log: publish=false — every
+  publication step skipped, nothing published, no tag, no release; the
+  APK is CI-debug-signed (the installable verification artifact, never
+  the distribution signing).
+
+#### Desktop #48822468864 — GREEN at the resolved 7946159
+- verify-frontend SUCCESS (web typecheck, lint, the complete Vitest
+  suite — 550 tests including the corrected dashboard contracts — the
+  shared-core contract tests) + build-windows-x64 SUCCESS.
+
+#### Session state / handover
+- main == origin/main at 7946159, clean tree, commits authored
+  exclusively as developerasaad <developer.asaad@gmail.com>, no
+  force-push, no history rewrite, no AI co-author attribution.
+- The archive refreshed at the session head into /home/sync/repo.tar.
+- The operator's device acceptance of the corrected APK remains the
+  release gate (the v2.1.1 device-acceptance artifact); the release
+  keystore secrets remain operator-owned — the release publication path
+  is unchanged and untouched.
